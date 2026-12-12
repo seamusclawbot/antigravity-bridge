@@ -91,6 +91,7 @@ from attestation_evidence import (
     redact_secrets,
     verify_chat_completion,
 )
+import colab_hf
 
 VERSION = "1.2.1"
 
@@ -3924,6 +3925,8 @@ def cmd_doctor(args) -> int:
     if runner_bin.exists():
         print("  agent runner: %s (ok)" % runner_bin)
 
+    colab_hf.print_colab_doctor_section()
+
     try:
         from verifiers.e2ee import e2ee_sdk_version, is_e2ee_available
         if is_e2ee_available():
@@ -7301,6 +7304,55 @@ def main(argv=None) -> int:
     p_pro_led.add_argument("--clear", action="store_true", help="reset/clear the usage ledger")
     p_pro_led.set_defaults(func=cmd_pro_ledger)
 
+    p_colab = sub.add_parser("colab", parents=[common], help="manage Colab GPU & Hugging Face peer plugin and bridges")
+    colab_sub = p_colab.add_subparsers(dest="colab_command")
+
+    p_colab_status = colab_sub.add_parser("status", parents=[common], help="inspect uv/uvx, colab-mcp, google-colab-cli, and colab-hf plugin")
+    p_colab_status.add_argument("--workspace", action="store_true", help="check workspace (.agents/plugins/colab-hf)")
+    p_colab_status.add_argument("--path", help="custom plugin directory to inspect")
+    p_colab_status.add_argument("--json", dest="json_out", action="store_true", help="emit status as JSON")
+    p_colab_status.set_defaults(func=colab_hf.cmd_colab_status)
+
+    p_colab_setup = colab_sub.add_parser("setup", parents=[common], help="configure colab-mcp, colab-hf peer plugin, and google-colab-cli guidance")
+    p_colab_setup.add_argument("--mcp", action="store_true", help="register colab-mcp in ~/.gemini/config/mcp_config.json")
+    p_colab_setup.add_argument("--cli", action="store_true", help="check and print google-colab-cli install guidance")
+    p_colab_setup.add_argument("--plugin", action="store_true", help="install the colab-hf peer plugin")
+    p_colab_setup.add_argument("--workspace", action="store_true", help="install plugin to workspace (.agents/plugins/colab-hf)")
+    p_colab_setup.add_argument("--path", help="custom target plugin directory")
+    p_colab_setup.add_argument("--uvx-path", dest="uvx_path", help="explicit uvx command/path to record in mcp_config.json")
+    p_colab_setup.add_argument("--dry-run", action="store_true", help="preview changes without writing files")
+    p_colab_setup.add_argument("--force", action="store_true", help="overwrite existing mcp_config entry or plugin files")
+    p_colab_setup.set_defaults(func=lambda a: colab_hf.cmd_colab_setup(a, version=VERSION))
+
+    p_colab_uninst = colab_sub.add_parser("uninstall", parents=[common], help="remove colab-mcp entry and/or colab-hf peer plugin")
+    p_colab_uninst.add_argument("--mcp", action="store_true", help="remove colab-mcp from mcp_config.json")
+    p_colab_uninst.add_argument("--plugin", action="store_true", help="remove the colab-hf peer plugin directory")
+    p_colab_uninst.add_argument("--workspace", action="store_true", help="uninstall plugin from workspace")
+    p_colab_uninst.add_argument("--path", help="custom plugin directory to remove")
+    p_colab_uninst.add_argument("--dry-run", action="store_true", help="preview removal without deleting files")
+    p_colab_uninst.set_defaults(func=colab_hf.cmd_colab_uninstall)
+
+    p_colab_fit = colab_sub.add_parser("fit", parents=[common], help="estimate Hugging Face model VRAM/RAM fit across Colab GPUs, Apple Silicon, and Lenovo M90n-1")
+    p_colab_fit.add_argument("model_id", help="Hugging Face repo ID (e.g., Qwen/Qwen2.5-1.5B-Instruct)")
+    p_colab_fit.add_argument("--target", default="all", help="hardware target or comma-separated list (all, colab-t4, colab-l4, colab-a100-40, colab-a100-80, colab-h100, apple-silicon, m90n-edge)")
+    p_colab_fit.add_argument("--context", type=int, default=colab_hf.DEFAULT_CONTEXT_LENGTH, help="context length in tokens for KV-cache sizing (default: 4096)")
+    p_colab_fit.add_argument("--apple-ram-gb", dest="apple_ram_gb", type=float, default=colab_hf.DEFAULT_APPLE_RAM_GB, help="Apple Silicon unified memory in GB (default: 24)")
+    p_colab_fit.add_argument("--revision", default="main", help="Hugging Face git revision/branch (default: main)")
+    p_colab_fit.add_argument("--config-file", dest="config_file", help="read local config.json instead of fetching from Hugging Face Hub (offline mode)")
+    p_colab_fit.add_argument("--explain", action="store_true", help="include plain-English educational breakdown of params, quantization, KV cache, and headroom")
+    p_colab_fit.add_argument("--json", dest="json_out", action="store_true", help="emit full fit analysis as JSON")
+    p_colab_fit.set_defaults(func=colab_hf.cmd_colab_fit)
+
+    p_colab_script = colab_sub.add_parser("script-hf", parents=[common], help="generate a reproducible Mode A Colab GPU Python runner script for a Hugging Face model")
+    p_colab_script.add_argument("model_id", help="Hugging Face repo ID (e.g., Qwen/Qwen2.5-1.5B-Instruct)")
+    p_colab_script.add_argument("--prompt", default="Explain what quantization is in two clear sentences.", help="prompt to run on the model")
+    p_colab_script.add_argument("--quant", default="auto", choices=colab_hf.VALID_SCRIPT_QUANTS, help="precision/quantization mode (default: auto)")
+    p_colab_script.add_argument("--max-new-tokens", dest="max_new_tokens", type=int, default=256, help="maximum generated tokens (default: 256)")
+    p_colab_script.add_argument("--temperature", type=float, default=0.2, help="sampling temperature; 0 for greedy decoding (default: 0.2)")
+    p_colab_script.add_argument("--compare-tool-call", dest="compare_tool_call", action="store_true", help="append a structured JSON / tool-calling adherence probe")
+    p_colab_script.add_argument("--output", help="write generated script to a file instead of stdout")
+    p_colab_script.set_defaults(func=colab_hf.cmd_colab_script_hf)
+
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):
         parser.print_help()
@@ -7308,6 +7360,10 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "pro" and not getattr(args, "pro_command", None):
         p_pro.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "colab" and not getattr(args, "colab_command", None):
+        p_colab.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.

@@ -59,7 +59,7 @@ Issues = "https://github.com/seamusclawbot/nearai-antigravity/issues"
 nearai-agy = "nearai_agy:main"
 
 [tool.setuptools]
-py-modules = ["nearai_agy", "attestation_evidence"]
+py-modules = ["nearai_agy", "attestation_evidence", "colab_hf"]
 packages = ["verifiers"]
 
 [tool.pytest.ini_options]

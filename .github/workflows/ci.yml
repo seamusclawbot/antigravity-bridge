@@ -36,7 +36,7 @@ jobs:
 
       - name: Verify compilation (stdlib only)
         run: |
-          python -m py_compile nearai_agy.py attestation_evidence.py verifiers/*.py
+          python -m py_compile nearai_agy.py attestation_evidence.py colab_hf.py verifiers/*.py
 
       - name: Run core offline unit test suite (stdlib only)
         run: |
@@ -70,6 +70,9 @@ jobs:
         run: |
           python nearai_agy.py doctor
           python nearai_agy.py pro setup --dry-run
+          python nearai_agy.py colab status
+          python nearai_agy.py colab setup --dry-run
+          python nearai_agy.py colab script-hf Qwen/Qwen2.5-1.5B-Instruct --compare-tool-call > /dev/null
 
       - name: Run offline build dry-run check with seeded catalog cache
         run: |
