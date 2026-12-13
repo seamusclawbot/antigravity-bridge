@@ -661,6 +661,42 @@ def format_fit_report(report: dict[str, Any], explain: bool = False) -> str:
 
 
 VALID_SCRIPT_QUANTS = ("auto", "fp16", "bf16", "4bit", "8bit")
+VALID_GGUF_QUANTS = ("Q8_0", "Q6_K", "Q5_K_M", "Q4_K_M", "Q4_K_S", "Q3_K_M", "Q3_K_S", "Q2_K")
+DEFAULT_SHRINK_QUANTS = ("Q8_0", "Q4_K_M", "Q3_K_S", "Q2_K")
+SHRINK_REPORT_MARKER = "--- COLAB_SHRINK_REPORT_JSON ---"
+FINETUNE_REPORT_MARKER = "--- COLAB_FINETUNE_REPORT_JSON ---"
+
+DEFAULT_CALIBRATION_TEXT = """\
+Quantization maps high-precision floating-point neural network weights (FP16 or BF16) onto compact
+integer grids such as 8-bit, 4-bit, 3-bit, or 2-bit blocks. An importance matrix (imatrix) records
+which weights carry the highest activation magnitude across representative text so low-bit quantizers
+preserve salient channels and avoid perplexity collapse.
+
+During a utility grid outage, a local edge controller monitors battery state-of-charge, solar PV
+generation, and home load in kilowatts. If battery reserve falls below 20 percent while net load
+exceeds 2.5 kW, the operator should shed non-essential circuits (HVAC, EV charger, dryer) to extend
+overnight backup runway without relying on cloud connectivity.
+
+Structured tool call example:
+{"tool": "get_power_status", "args": {"site": "home", "include_runway_hours": true}}
+{"status": "off_grid", "battery_soc_pct": 64.5, "solar_kw": 1.8, "load_kw": 1.2, "runway_hours": 14.2}
+
+Python example:
+def estimate_runway_hours(usable_kwh: float, net_load_kw: float) -> float:
+    if net_load_kw <= 0:
+        return float("inf")
+    return round(usable_kwh / net_load_kw, 2)
+"""
+
+_DATASET_SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("private_key_block", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
+    ("api_key_sk", re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b")),
+    ("aws_access_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("github_token", re.compile(r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
+    ("xai_api_key", re.compile(r"\bxai-[A-Za-z0-9_-]{16,}\b")),
+    ("hf_token", re.compile(r"\bhf_[A-Za-z0-9]{20,}\b")),
+)
+_VALID_CHAT_ROLES = {"system", "user", "assistant", "tool"}
 
 
 def generate_hf_colab_script(
@@ -864,6 +900,818 @@ if __name__ == "__main__":
     main()
 '''
     return script
+
+
+def _normalize_gguf_quants(quants: Optional[list[str]]) -> list[str]:
+    raw_list = list(quants) if quants else list(DEFAULT_SHRINK_QUANTS)
+    cleaned: list[str] = []
+    for item in raw_list:
+        q = item.strip().upper()
+        if not q:
+            continue
+        if q not in VALID_GGUF_QUANTS:
+            raise ValueError(
+                f"Unsupported GGUF quant '{item}'. Valid options: {', '.join(VALID_GGUF_QUANTS)}"
+            )
+        if q not in cleaned:
+            cleaned.append(q)
+    if not cleaned:
+        raise ValueError("At least one GGUF quantization tier must be specified")
+    return cleaned
+
+
+def validate_sft_dataset(
+    dataset_path: str | Path,
+    max_bytes: int = 20 * 1024 * 1024,
+) -> dict[str, Any]:
+    """Validate a ChatML or Alpaca JSONL fine-tuning dataset and scan for leaked secrets.
+
+    Enforces the non-TEE Colab privacy boundary: rejects any line containing obvious
+    API keys, private key blocks, or access tokens before upload to Google Colab.
+    """
+    path = Path(dataset_path).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(f"Dataset file not found: {path}")
+    file_size = path.stat().st_size
+    if file_size > max_bytes:
+        raise ValueError(f"Dataset {path} exceeds {max_bytes} byte safety limit ({file_size} bytes)")
+
+    total_records = 0
+    formats: dict[str, int] = {"chatml": 0, "alpaca": 0}
+    char_lengths: list[int] = []
+    errors: list[str] = []
+    warnings: list[str] = []
+    secret_hits = 0
+
+    with path.open("r", encoding="utf-8") as fh:
+        for line_no, raw_line in enumerate(fh, start=1):
+            line = raw_line.strip()
+            if not line:
+                continue
+
+            # Secret hygiene check first (never leak credentials to non-TEE Colab VMs).
+            for pat_name, pat in _DATASET_SECRET_PATTERNS:
+                if pat.search(line):
+                    secret_hits += 1
+                    if len(errors) < 25:
+                        errors.append(
+                            f"line {line_no}: potential secret detected ({pat_name}); "
+                            "sanitize dataset before sending to non-TEE Google Colab"
+                        )
+                    break
+
+            try:
+                obj = json.loads(line)
+            except ValueError as exc:
+                if len(errors) < 25:
+                    errors.append(f"line {line_no}: invalid JSON ({exc})")
+                continue
+
+            if not isinstance(obj, dict):
+                if len(errors) < 25:
+                    errors.append(f"line {line_no}: expected JSON object")
+                continue
+
+            total_records += 1
+            if "messages" in obj:
+                msgs = obj.get("messages")
+                if not isinstance(msgs, list) or len(msgs) < 2:
+                    if len(errors) < 25:
+                        errors.append(f"line {line_no}: 'messages' must be a list of >=2 message objects")
+                    continue
+                roles_seen: set[str] = set()
+                record_chars = 0
+                bad_msg = False
+                for m_idx, msg in enumerate(msgs):
+                    if not isinstance(msg, dict):
+                        if len(errors) < 25:
+                            errors.append(f"line {line_no}: messages[{m_idx}] is not an object")
+                        bad_msg = True
+                        break
+                    role = str(msg.get("role") or "").strip().lower()
+                    content = msg.get("content")
+                    if role not in _VALID_CHAT_ROLES:
+                        if len(errors) < 25:
+                            errors.append(f"line {line_no}: invalid role '{role}' in messages[{m_idx}]")
+                        bad_msg = True
+                        break
+                    if not isinstance(content, str) or not content.strip():
+                        if len(errors) < 25:
+                            errors.append(f"line {line_no}: empty or non-string content in messages[{m_idx}]")
+                        bad_msg = True
+                        break
+                    roles_seen.add(role)
+                    record_chars += len(content)
+                if bad_msg:
+                    continue
+                if "user" not in roles_seen or "assistant" not in roles_seen:
+                    if len(errors) < 25:
+                        errors.append(f"line {line_no}: ChatML record must include both 'user' and 'assistant' turns")
+                    continue
+                formats["chatml"] += 1
+                char_lengths.append(record_chars)
+            elif "instruction" in obj and "output" in obj:
+                instr = obj.get("instruction")
+                out_val = obj.get("output")
+                inp = obj.get("input", "")
+                if not isinstance(instr, str) or not instr.strip():
+                    if len(errors) < 25:
+                        errors.append(f"line {line_no}: Alpaca 'instruction' must be a non-empty string")
+                    continue
+                if not isinstance(out_val, str) or not out_val.strip():
+                    if len(errors) < 25:
+                        errors.append(f"line {line_no}: Alpaca 'output' must be a non-empty string")
+                    continue
+                if inp is not None and not isinstance(inp, str):
+                    if len(errors) < 25:
+                        errors.append(f"line {line_no}: Alpaca 'input' must be a string if provided")
+                    continue
+                formats["alpaca"] += 1
+                char_lengths.append(len(instr) + len(out_val) + len(inp or ""))
+            else:
+                if len(errors) < 25:
+                    errors.append(
+                        f"line {line_no}: unsupported schema; expected ChatML ('messages') "
+                        "or Alpaca ('instruction' + 'output')"
+                    )
+
+    if total_records == 0:
+        errors.append("Dataset contains no records")
+    elif total_records < 20:
+        warnings.append(
+            f"Only {total_records} record(s) found; small datasets (<20) can overfit quickly—keep epochs low (1-3)."
+        )
+    if formats["chatml"] > 0 and formats["alpaca"] > 0:
+        warnings.append("Mixed ChatML and Alpaca schemas detected; consider normalizing to a single format.")
+
+    avg_chars = round(sum(char_lengths) / len(char_lengths), 1) if char_lengths else 0.0
+    max_chars = max(char_lengths) if char_lengths else 0
+
+    return {
+        "path": str(path),
+        "valid": len(errors) == 0 and total_records > 0,
+        "total_records": total_records,
+        "valid_records": formats["chatml"] + formats["alpaca"],
+        "formats": formats,
+        "avg_chars": avg_chars,
+        "max_chars": max_chars,
+        "secret_hits": secret_hits,
+        "errors": errors,
+        "warnings": warnings,
+    }
+
+
+def generate_hf_shrink_script(
+    model_id: str,
+    quants: Optional[list[str]] = None,
+    use_imatrix: bool = True,
+    calibration_text: Optional[str] = None,
+    eval_prompt: str = "Explain how a home battery backup helps during a grid outage in two clear sentences.",
+    target_budget_gb: float = 2.0,
+    include_mlx: bool = False,
+    run_perplexity: bool = False,
+    output_dir: str = "/content/shrink_out",
+) -> str:
+    """Emit a reproducible Colab Python script for llama.cpp GGUF + imatrix shrinking & benchmarking."""
+    repo_id = validate_hf_model_id(model_id)
+    quant_list = _normalize_gguf_quants(quants)
+    if target_budget_gb <= 0:
+        raise ValueError("target_budget_gb must be positive")
+    cal_text = (calibration_text or DEFAULT_CALIBRATION_TEXT).strip()
+    if not cal_text:
+        raise ValueError("calibration_text must not be empty")
+    out_dir = (output_dir or "/content/shrink_out").strip()
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", repo_id.split("/")[-1]).strip("-") or "model"
+
+    script = f'''#!/usr/bin/env python3
+"""Colab Model Shrinking & GGUF/imatrix Workshop script generated by nearai_agy.py colab shrink-hf.
+
+Target model    : {repo_id}
+Quant tiers     : {", ".join(quant_list)}
+Importance Mat  : {"enabled (llama-imatrix)" if use_imatrix else "disabled"}
+Edge RAM budget : {target_budget_gb:.2f} GiB (Lenovo M90n-1 Nano IoT target)
+Privacy note    : Google Colab is NOT a hardware-attested TEE. Use public/sanitized text only.
+"""
+
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+MODEL_ID = {json.dumps(repo_id)}
+MODEL_SLUG = {json.dumps(slug)}
+QUANTS = {json.dumps(quant_list)}
+USE_IMATRIX = {bool(use_imatrix)!r}
+CALIBRATION_TEXT = {json.dumps(cal_text)}
+EVAL_PROMPT = {json.dumps(eval_prompt)}
+TARGET_BUDGET_GB = {float(target_budget_gb)}
+INCLUDE_MLX = {bool(include_mlx)!r}
+RUN_PERPLEXITY = {bool(run_perplexity)!r}
+OUTPUT_DIR = Path({json.dumps(out_dir)})
+LLAMA_CPP_DIR = Path("/content/llama.cpp")
+REPORT_MARKER = {json.dumps(SHRINK_REPORT_MARKER)}
+
+
+def run_cmd(cmd, cwd=None, capture=False):
+    print("$", " ".join(str(c) for c in cmd), flush=True)
+    env = os.environ.copy()
+    if cmd:
+        bin_dir = str(Path(str(cmd[0])).parent)
+        if os.path.isdir(bin_dir):
+            prev_ld = env.get("LD_LIBRARY_PATH", "")
+            env["LD_LIBRARY_PATH"] = f"{{bin_dir}}:{{prev_ld}}" if prev_ld else bin_dir
+    if capture:
+        return subprocess.run(
+            cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True
+        )
+    # Stream subprocess output through Python stdout so Jupyter/colab-cli sees live progress.
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+    rc = proc.wait()
+    if rc != 0:
+        raise subprocess.CalledProcessError(rc, cmd)
+    return proc
+
+
+def ensure_packages(pkgs):
+    missing = [p for p in pkgs if importlib.util.find_spec(p) is None]
+    if missing:
+        print("Installing missing Python packages:", ", ".join(missing), flush=True)
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *missing])
+
+
+def find_llama_bin(name):
+    for cand in (
+        LLAMA_CPP_DIR / "prebuilt" / name,
+        LLAMA_CPP_DIR / "build" / "bin" / name,
+        LLAMA_CPP_DIR / "build" / name,
+    ):
+        if cand.is_file():
+            return str(cand)
+    prebuilt_dir = LLAMA_CPP_DIR / "prebuilt"
+    if prebuilt_dir.is_dir():
+        for cand in prebuilt_dir.rglob(name):
+            if cand.is_file() and os.access(cand, os.X_OK):
+                return str(cand)
+    found = shutil.which(name)
+    if found:
+        return found
+    raise FileNotFoundError(f"Could not locate llama.cpp binary: {{name}}")
+
+
+def _try_download_prebuilt_llama_cpp():
+    import tarfile
+    import urllib.request
+    import zipfile
+
+    prebuilt_dir = LLAMA_CPP_DIR / "prebuilt"
+    prebuilt_dir.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(
+        "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=8",
+        headers={{"User-Agent": "nearai-antigravity-colab-hf/1.2"}},
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        releases = json.loads(resp.read().decode("utf-8"))
+    chosen = None
+    for rel in releases if isinstance(releases, list) else []:
+        for a in rel.get("assets") or []:
+            aname = str(a.get("name") or "")
+            if aname.startswith("llama-") and (
+                aname.endswith("-bin-ubuntu-x64.tar.gz") or aname.endswith("-bin-ubuntu-x64.zip")
+            ):
+                chosen = a
+                break
+        if chosen:
+            break
+    if not chosen:
+        return False
+    dl_url = chosen["browser_download_url"]
+    archive_path = prebuilt_dir / chosen["name"]
+    print(f"Downloading prebuilt llama.cpp release: {{chosen['name']}} ...", flush=True)
+    urllib.request.urlretrieve(dl_url, str(archive_path))
+    if archive_path.name.endswith(".tar.gz"):
+        with tarfile.open(archive_path, "r:gz") as tf:
+            tf.extractall(prebuilt_dir)
+    else:
+        with zipfile.ZipFile(archive_path, "r") as zf:
+            zf.extractall(prebuilt_dir)
+    archive_path.unlink(missing_ok=True)
+    return True
+
+
+def ensure_llama_cpp(has_cuda):
+    targets = ["llama-quantize", "llama-cli"]
+    if USE_IMATRIX:
+        targets.append("llama-imatrix")
+    if RUN_PERPLEXITY:
+        targets.append("llama-perplexity")
+
+    if not LLAMA_CPP_DIR.is_dir():
+        run_cmd(["git", "clone", "--depth", "1", "https://github.com/ggml-org/llama.cpp.git", str(LLAMA_CPP_DIR)])
+
+    def _have_all():
+        for t in targets:
+            try:
+                find_llama_bin(t)
+            except FileNotFoundError:
+                return False
+        return True
+
+    if _have_all():
+        print("Reusing existing llama.cpp binaries", flush=True)
+        return
+
+    # Fast path: official prebuilt Linux x64 release binaries (~3s vs multi-minute compile on 2-vCPU Colab)
+    try:
+        if _try_download_prebuilt_llama_cpp() and _have_all():
+            print("Using prebuilt llama.cpp binaries (zero compilation).", flush=True)
+            return
+    except Exception as exc:
+        print(f"Prebuilt download skipped ({{exc}}); falling back to fast CPU CMake build...", flush=True)
+
+    cmake_args = [
+        "cmake", "-B", str(LLAMA_CPP_DIR / "build"), "-S", str(LLAMA_CPP_DIR),
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DLLAMA_BUILD_TESTS=OFF",
+        "-DLLAMA_BUILD_EXAMPLES=OFF",
+        "-DLLAMA_CURL=OFF",
+        "-DGGML_CUDA=OFF",
+    ]
+    run_cmd(cmake_args)
+    ncpu = str(max(2, os.cpu_count() or 2))
+    run_cmd(["cmake", "--build", str(LLAMA_CPP_DIR / "build"), "--target", *targets, "-j", ncpu])
+
+
+def main():
+    ensure_packages(["huggingface_hub", "gguf", "sentencepiece", "protobuf", "tiktoken"])
+    from huggingface_hub import snapshot_download
+
+    has_cuda = False
+    gpu_name = "cpu"
+    try:
+        import torch
+        has_cuda = torch.cuda.is_available()
+        if has_cuda:
+            gpu_name = torch.cuda.get_device_name(0)
+    except Exception:
+        has_cuda = False
+
+    print(f"Hardware: {{gpu_name}} (CUDA={{has_cuda}})", flush=True)
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    # 1. Download base HF model
+    hf_dir = OUTPUT_DIR / "hf_model"
+    t0 = time.perf_counter()
+    print(f"Downloading {{MODEL_ID}} -> {{hf_dir}} ...", flush=True)
+    snapshot_download(repo_id=MODEL_ID, local_dir=str(hf_dir))
+    dl_s = round(time.perf_counter() - t0, 2)
+
+    # 2. Build llama.cpp tools
+    ensure_llama_cpp(has_cuda)
+    convert_py = LLAMA_CPP_DIR / "convert_hf_to_gguf.py"
+    quantize_bin = find_llama_bin("llama-quantize")
+    cli_bin = find_llama_bin("llama-cli")
+
+    # 3. Convert HF weights to FP16 GGUF
+    f16_gguf = OUTPUT_DIR / f"{{MODEL_SLUG}}-f16.gguf"
+    if not f16_gguf.is_file():
+        run_cmd([sys.executable, str(convert_py), str(hf_dir), "--outfile", str(f16_gguf), "--outtype", "f16"])
+    f16_mb = round(f16_gguf.stat().st_size / (1024 * 1024), 1)
+    print(f"FP16 GGUF size: {{f16_mb}} MiB ({{f16_gguf}})", flush=True)
+
+    # 4. Optional importance matrix (imatrix) calibration
+    imatrix_path = OUTPUT_DIR / f"{{MODEL_SLUG}}-imatrix.dat"
+    cal_file = OUTPUT_DIR / "calibration.txt"
+    # llama-imatrix requires >= 2 * ctx tokens; repeat short calibration samples if needed.
+    cal_body = CALIBRATION_TEXT.strip()
+    while len(cal_body) < 4000:
+        cal_body = cal_body + "\\n\\n" + CALIBRATION_TEXT.strip()
+    cal_file.write_text(cal_body + "\\n", encoding="utf-8")
+    imatrix_used = False
+    if USE_IMATRIX:
+        imatrix_bin = find_llama_bin("llama-imatrix")
+        ngl = "99" if has_cuda else "0"
+        run_cmd([
+            imatrix_bin,
+            "-m", str(f16_gguf),
+            "-f", str(cal_file),
+            "-o", str(imatrix_path),
+            "--chunks", "4",
+            "-c", "256",
+            "-ngl", ngl,
+        ])
+        imatrix_used = imatrix_path.is_file()
+
+    # 5. Quantize & benchmark each tier
+    tier_results = []
+    ngl = "99" if has_cuda else "0"
+    for q in QUANTS:
+        out_gguf = OUTPUT_DIR / f"{{MODEL_SLUG}}-{{q}}.gguf"
+        q_cmd = [quantize_bin]
+        if imatrix_used:
+            q_cmd.extend(["--imatrix", str(imatrix_path)])
+        q_cmd.extend([str(f16_gguf), str(out_gguf), q])
+        tq0 = time.perf_counter()
+        run_cmd(q_cmd)
+        quant_s = round(time.perf_counter() - tq0, 2)
+
+        size_bytes = out_gguf.stat().st_size
+        size_mb = round(size_bytes / (1024 * 1024), 1)
+        size_gib = round(size_bytes / (1024 ** 3), 3)
+        est_edge_ram_gib = round(size_gib + max(0.25, 0.12 * size_gib) + 0.11, 2)
+        fits_budget = est_edge_ram_gib <= TARGET_BUDGET_GB
+
+        # Sample completion benchmark
+        t_gen = time.perf_counter()
+        proc = run_cmd(
+            [
+                cli_bin,
+                "-m", str(out_gguf),
+                "-p", EVAL_PROMPT,
+                "-n", "64",
+                "--temp", "0",
+                "--simple-io",
+                "--no-display-prompt",
+                "-ngl", ngl,
+                "-c", "2048",
+            ],
+            capture=True,
+        )
+        gen_s = round(max(time.perf_counter() - t_gen, 1e-3), 2)
+        sample_reply = (proc.stdout or "").strip()
+
+        ppl_val = None
+        if RUN_PERPLEXITY:
+            ppl_bin = find_llama_bin("llama-perplexity")
+            ppl_proc = run_cmd(
+                [ppl_bin, "-m", str(out_gguf), "-f", str(cal_file), "-c", "512", "--chunks", "4", "-ngl", ngl],
+                capture=True,
+            )
+            combined = (ppl_proc.stdout or "") + "\\n" + (ppl_proc.stderr or "")
+            for line in reversed(combined.splitlines()):
+                if "Final estimate: PPL =" in line:
+                    try:
+                        ppl_val = float(line.split("PPL =")[1].split()[0])
+                    except Exception:
+                        ppl_val = None
+                    break
+
+        tier_results.append({{
+            "quant": q,
+            "path": str(out_gguf),
+            "size_mb": size_mb,
+            "size_gib": size_gib,
+            "est_edge_ram_gib": est_edge_ram_gib,
+            "fits_target_budget": fits_budget,
+            "quant_seconds": quant_s,
+            "eval_seconds": gen_s,
+            "perplexity": ppl_val,
+            "sample_reply": sample_reply[:240],
+        }})
+
+    # Pick highest-fidelity tier that fits target budget
+    fitting = [r for r in tier_results if r["fits_target_budget"]]
+    recommended = fitting[0] if fitting else (tier_results[-1] if tier_results else None)
+    win_file = Path(recommended["path"]).name if recommended else f"{{MODEL_SLUG}}-Q4_K_M.gguf"
+
+    local_commands = {{
+        "apple_silicon_llama_cli": f"llama-cli -m ./{{win_file}} -ngl 99 -c 4096 -p {{json.dumps(EVAL_PROMPT)}}",
+        "apple_silicon_llama_server": f"llama-server -m ./{{win_file}} -ngl 99 -c 4096 --host 127.0.0.1 --port 8080",
+        "m90n_edge_llama_cli": f"llama-cli -m ./{{win_file}} -t 4 -c 2048 -p {{json.dumps(EVAL_PROMPT)}}",
+        "m90n_edge_llama_server": f"llama-server -m ./{{win_file}} -t 4 -c 2048 --host 127.0.0.1 --port 8080",
+    }}
+    if INCLUDE_MLX:
+        local_commands["apple_silicon_mlx_convert"] = (
+            f"python3 -m mlx_lm.convert --hf-path {{MODEL_ID}} -q --q-bits 4 --mlx-path ./{{MODEL_SLUG}}-mlx-4bit"
+        )
+        local_commands["apple_silicon_mlx_generate"] = (
+            f"python3 -m mlx_lm.generate --model ./{{MODEL_SLUG}}-mlx-4bit --prompt {{json.dumps(EVAL_PROMPT)}}"
+        )
+
+    report = {{
+        "model_id": MODEL_ID,
+        "gpu": gpu_name,
+        "cuda": has_cuda,
+        "download_seconds": dl_s,
+        "f16_size_mb": f16_mb,
+        "imatrix_used": imatrix_used,
+        "target_budget_gb": TARGET_BUDGET_GB,
+        "recommended_quant": recommended["quant"] if recommended else None,
+        "recommended_path": recommended["path"] if recommended else None,
+        "tiers": tier_results,
+        "local_commands": local_commands,
+    }}
+
+    print("\\n" + REPORT_MARKER)
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()
+'''
+    return script
+
+
+def generate_hf_finetune_script(
+    model_id: str,
+    dataset_path: str = "/content/dataset.jsonl",
+    lora_r: int = 16,
+    lora_alpha: int = 32,
+    epochs: int = 3,
+    learning_rate: float = 2e-4,
+    max_seq_len: int = 1024,
+    eval_prompt: str = "What should the Local Outage Cockpit report when battery state-of-charge drops below 20%?",
+    quant_gguf: Optional[str] = "Q4_K_M",
+    output_dir: str = "/content/finetune_out",
+) -> str:
+    """Emit a reproducible Colab LoRA fine-tuning & distillation script (Unsloth/TRL + merge + eval)."""
+    repo_id = validate_hf_model_id(model_id)
+    if lora_r <= 0 or lora_r > 256:
+        raise ValueError("lora_r must be between 1 and 256")
+    if lora_alpha <= 0 or lora_alpha > 512:
+        raise ValueError("lora_alpha must be between 1 and 512")
+    if epochs <= 0 or epochs > 20:
+        raise ValueError("epochs must be between 1 and 20")
+    if learning_rate <= 0 or learning_rate >= 1.0:
+        raise ValueError("learning_rate must be in (0, 1)")
+    if max_seq_len < 128 or max_seq_len > 32768:
+        raise ValueError("max_seq_len must be between 128 and 32768")
+
+    gguf_tier: Optional[str] = None
+    if quant_gguf and quant_gguf.strip().lower() != "none":
+        q_up = quant_gguf.strip().upper()
+        if q_up not in VALID_GGUF_QUANTS:
+            raise ValueError(
+                f"Unsupported quant_gguf '{quant_gguf}'. Valid options: none, {', '.join(VALID_GGUF_QUANTS)}"
+            )
+        gguf_tier = q_up
+
+    out_dir = (output_dir or "/content/finetune_out").strip()
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", repo_id.split("/")[-1]).strip("-") or "model"
+
+    script = f'''#!/usr/bin/env python3
+"""Colab Guided LoRA Fine-Tuning & Distillation script generated by nearai_agy.py colab finetune-hf.
+
+Base model    : {repo_id}
+Dataset path  : {dataset_path}
+LoRA config   : r={int(lora_r)}, alpha={int(lora_alpha)}, epochs={int(epochs)}, lr={learning_rate}
+Export GGUF   : {gguf_tier or "disabled"}
+Privacy note  : Google Colab is NOT a hardware-attested TEE. Upload ONLY synthetic or sanitized
+                datasets (pre-checked with `nearai_agy.py colab finetune-hf --validate-dataset`).
+"""
+
+import importlib.util
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+MODEL_ID = {json.dumps(repo_id)}
+MODEL_SLUG = {json.dumps(slug)}
+DATASET_PATH = Path({json.dumps(dataset_path)})
+LORA_R = {int(lora_r)}
+LORA_ALPHA = {int(lora_alpha)}
+EPOCHS = {int(epochs)}
+LEARNING_RATE = {float(learning_rate)}
+MAX_SEQ_LEN = {int(max_seq_len)}
+EVAL_PROMPT = {json.dumps(eval_prompt)}
+QUANT_GGUF = {json.dumps(gguf_tier)}
+OUTPUT_DIR = Path({json.dumps(out_dir)})
+REPORT_MARKER = {json.dumps(FINETUNE_REPORT_MARKER)}
+
+
+def ensure_packages(pkgs):
+    missing = [p for p in pkgs if importlib.util.find_spec(p) is None]
+    if missing:
+        print("Installing missing packages:", ", ".join(missing), flush=True)
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *missing])
+
+
+def load_jsonl_records(path):
+    if not path.is_file():
+        raise FileNotFoundError(f"Dataset not found at {{path}}. Upload your sanitized JSONL first.")
+    records = []
+    with path.open("r", encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            obj = json.loads(line)
+            if "messages" in obj:
+                records.append({{"messages": obj["messages"]}})
+            elif "instruction" in obj and "output" in obj:
+                user_msg = obj["instruction"]
+                if obj.get("input"):
+                    user_msg = user_msg + "\\n\\nInput:\\n" + obj["input"]
+                msgs = []
+                if obj.get("system"):
+                    msgs.append({{"role": "system", "content": obj["system"]}})
+                msgs.append({{"role": "user", "content": user_msg}})
+                msgs.append({{"role": "assistant", "content": obj["output"]}})
+                records.append({{"messages": msgs}})
+    if not records:
+        raise ValueError("No valid ChatML or Alpaca records loaded from dataset.")
+    return records
+
+
+def format_record(record, tokenizer):
+    if hasattr(tokenizer, "apply_chat_template") and getattr(tokenizer, "chat_template", None):
+        return tokenizer.apply_chat_template(record["messages"], tokenize=False, add_generation_prompt=False)
+    parts = []
+    for m in record["messages"]:
+        parts.append(f"{{m['role'].capitalize()}}: {{m['content']}}")
+    return "\\n".join(parts)
+
+
+def generate_reply(model, tokenizer, prompt, max_new_tokens=160):
+    import torch
+    msgs = [{{"role": "user", "content": prompt}}]
+    if hasattr(tokenizer, "apply_chat_template") and getattr(tokenizer, "chat_template", None):
+        text = tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+    else:
+        text = f"User: {{prompt}}\\nAssistant:"
+    inputs = tokenizer(text, return_tensors="pt").to(model.device)
+    with torch.no_grad():
+        out = model.generate(
+            **inputs,
+            max_new_tokens=max_new_tokens,
+            do_sample=False,
+            pad_token_id=tokenizer.eos_token_id,
+        )
+    return tokenizer.decode(out[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True).strip()
+
+
+def main():
+    ensure_packages(["transformers", "datasets", "peft", "trl", "accelerate"])
+    import torch
+    from datasets import Dataset
+    from peft import LoraConfig, get_peft_model
+    from transformers import AutoModelForCausalLM, AutoTokenizer, TrainingArguments
+    from trl import SFTTrainer
+
+    cuda_ok = torch.cuda.is_available()
+    gpu_name = torch.cuda.get_device_name(0) if cuda_ok else "cpu"
+    bf16_ok = cuda_ok and torch.cuda.is_bf16_supported()
+    print(f"Device: {{gpu_name}} (CUDA={{cuda_ok}}, BF16={{bf16_ok}})", flush=True)
+
+    print("\\n--- EDUCATIONAL CHECKPOINT: LoRA HYPERPARAMETERS ---")
+    print(f"  LoRA rank (r={{LORA_R}}): number of low-rank adaptation dimensions per projection (8-16 for narrow domain tasks).")
+    print(f"  LoRA alpha ({{LORA_ALPHA}}): scaling factor (alpha/r = {{LORA_ALPHA / LORA_R:.1f}}x update strength).")
+    print(f"  Learning rate ({{LEARNING_RATE}}): step size; 2e-4 is a safe LoRA default. Lower if loss spikes.")
+    print(f"  Epochs ({{EPOCHS}}): full passes over dataset. Watch for training loss dropping near 0 (overfitting).")
+
+    records = load_jsonl_records(DATASET_PATH)
+    print(f"Loaded {{len(records)}} training examples from {{DATASET_PATH}}", flush=True)
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    dtype = torch.bfloat16 if bf16_ok else (torch.float16 if cuda_ok else torch.float32)
+
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+    base_model = AutoModelForCausalLM.from_pretrained(MODEL_ID, torch_dtype=dtype, device_map="auto" if cuda_ok else None)
+
+    # 1. Base model evaluation BEFORE fine-tuning
+    print("\\n--- BASE MODEL EVAL (BEFORE LoRA) ---", flush=True)
+    base_reply = generate_reply(base_model, tokenizer, EVAL_PROMPT)
+    print(base_reply, flush=True)
+
+    # 2. Attach LoRA adapters & train
+    lora_cfg = LoraConfig(
+        r=LORA_R,
+        lora_alpha=LORA_ALPHA,
+        lora_dropout=0.05,
+        bias="none",
+        task_type="CAUSAL_LM",
+        target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+    )
+    peft_model = get_peft_model(base_model, lora_cfg)
+    peft_model.print_trainable_parameters()
+
+    formatted_texts = [format_record(r, tokenizer) for r in records]
+    train_ds = Dataset.from_dict({{"text": formatted_texts}})
+
+    train_args = TrainingArguments(
+        output_dir=str(OUTPUT_DIR / "checkpoints"),
+        num_train_epochs=EPOCHS,
+        per_device_train_batch_size=2,
+        gradient_accumulation_steps=4,
+        learning_rate=LEARNING_RATE,
+        logging_steps=1,
+        save_strategy="no",
+        bf16=bf16_ok,
+        fp16=cuda_ok and not bf16_ok,
+        report_to="none",
+    )
+    trainer = SFTTrainer(
+        model=peft_model,
+        train_dataset=train_ds,
+        args=train_args,
+        processing_class=tokenizer,
+    )
+
+    t0 = time.perf_counter()
+    train_result = trainer.train()
+    train_s = round(time.perf_counter() - t0, 2)
+    final_loss = round(float(train_result.training_loss), 4)
+
+    # 3. Fine-tuned model evaluation AFTER training
+    peft_model.eval()
+    print("\\n--- FINE-TUNED MODEL EVAL (AFTER LoRA) ---", flush=True)
+    ft_reply = generate_reply(peft_model, tokenizer, EVAL_PROMPT)
+    print(ft_reply, flush=True)
+
+    # 4. Save adapter & merged weights
+    adapter_dir = OUTPUT_DIR / "lora_adapter"
+    merged_dir = OUTPUT_DIR / "merged_model"
+    peft_model.save_pretrained(str(adapter_dir))
+    tokenizer.save_pretrained(str(adapter_dir))
+
+    merged_model = peft_model.merge_and_unload()
+    merged_model.save_pretrained(str(merged_dir))
+    tokenizer.save_pretrained(str(merged_dir))
+
+    next_gguf_cmd = None
+    if QUANT_GGUF:
+        next_gguf_cmd = (
+            f"python3 /content/llama.cpp/convert_hf_to_gguf.py {{merged_dir}} "
+            f"--outfile {{OUTPUT_DIR}}/{{MODEL_SLUG}}-ft-f16.gguf --outtype f16 && "
+            f"/content/llama.cpp/build/bin/llama-quantize {{OUTPUT_DIR}}/{{MODEL_SLUG}}-ft-f16.gguf "
+            f"{{OUTPUT_DIR}}/{{MODEL_SLUG}}-ft-{{QUANT_GGUF}}.gguf {{QUANT_GGUF}}"
+        )
+
+    report = {{
+        "model_id": MODEL_ID,
+        "gpu": gpu_name,
+        "dataset_records": len(records),
+        "lora_r": LORA_R,
+        "lora_alpha": LORA_ALPHA,
+        "epochs": EPOCHS,
+        "learning_rate": LEARNING_RATE,
+        "train_seconds": train_s,
+        "final_training_loss": final_loss,
+        "adapter_dir": str(adapter_dir),
+        "merged_dir": str(merged_dir),
+        "quant_gguf_target": QUANT_GGUF,
+        "next_gguf_command": next_gguf_cmd,
+        "eval_prompt": EVAL_PROMPT,
+        "base_reply": base_reply,
+        "finetuned_reply": ft_reply,
+    }}
+
+    print("\\n" + REPORT_MARKER)
+    print(json.dumps(report, indent=2))
+
+    del merged_model
+    del peft_model
+    if cuda_ok:
+        torch.cuda.empty_cache()
+
+
+if __name__ == "__main__":
+    main()
+'''
+    return script
+
+
+def parse_marked_json_report(output_text: str, marker: str) -> dict[str, Any]:
+    """Extract and parse a structured JSON report block following `marker` in Colab stdout."""
+    idx = output_text.rfind(marker)
+    if idx < 0:
+        raise ValueError(f"Report marker '{marker}' not found in output")
+    tail = output_text[idx + len(marker):].lstrip()
+    decoder = json.JSONDecoder()
+    obj, _ = decoder.raw_decode(tail)
+    if not isinstance(obj, dict):
+        raise ValueError(f"Expected JSON object after '{marker}'")
+    return obj
+
+
+def parse_shrink_benchmark_report(output_text: str) -> dict[str, Any]:
+    """Parse `--- COLAB_SHRINK_REPORT_JSON ---` from a Colab shrink-hf run."""
+    return parse_marked_json_report(output_text, SHRINK_REPORT_MARKER)
+
+
+def parse_finetune_report(output_text: str) -> dict[str, Any]:
+    """Parse `--- COLAB_FINETUNE_REPORT_JSON ---` from a Colab finetune-hf run."""
+    return parse_marked_json_report(output_text, FINETUNE_REPORT_MARKER)
 
 
 def _supports_color() -> bool:
@@ -1287,8 +2135,13 @@ def render_colab_hf_agent() -> str:
         "   ```\n"
         "   Execute it via `colab-mcp` (active signed-in browser tab) or `google-colab-cli` "
         "(`colab run --gpu T4 /tmp/run_hf.py`), right-sizing the GPU based on the fit report.\n"
-        "4. **Compare & Tear Down:** Parse `--- COLAB_HF_METRICS_JSON ---` (load time, tokens/sec, "
-        "peak VRAM, tool-calling JSON validity), compare side-by-side against Gemini / NEAR AI if requested, "
+        "4. **Shrink & Tailor for Edge / Apple Silicon:**\n"
+        "   - Use `./nearai_agy.py colab shrink-hf <hf-model-id> --quants Q8_0,Q4_K_M,Q3_K_S,Q2_K --output /tmp/shrink.py` "
+        "for `llama.cpp` GGUF + `imatrix` quantization targeting `<2.0 GiB` on `m90n-edge` or Apple Silicon.\n"
+        "   - Use `./nearai_agy.py colab finetune-hf <hf-model-id> --validate-dataset <data.jsonl> --output /tmp/finetune.py` "
+        "for sanitized LoRA fine-tuning & Base vs. Fine-Tuned evaluation.\n"
+        "5. **Compare & Tear Down:** Parse `--- COLAB_HF_METRICS_JSON ---` / `--- COLAB_SHRINK_REPORT_JSON ---` / "
+        "`--- COLAB_FINETUNE_REPORT_JSON ---`, compare side-by-side against Gemini / NEAR AI if requested, "
         "and ensure the Colab runtime is cleanly stopped/deleted when done.\n"
     )
 
@@ -1336,6 +2189,85 @@ def render_hf_model_lab_skill() -> str:
     )
 
 
+def render_hf_shrink_skill() -> str:
+    return (
+        "---\n"
+        "name: hf-shrink\n"
+        'description: "Shrink Hugging Face models into GGUF (with llama.cpp imatrix calibration across Q8_0/Q4_K_M/Q3_K_S/Q2_K) and optional Apple Silicon MLX formats, benchmark size/RAM/quality, and generate copy-paste run commands for Apple Silicon and the 8 GB Lenovo M90n-1."\n'
+        "---\n\n"
+        "# Model Shrinking & Quantization Workshop (`hf-shrink`)\n\n"
+        "Use this skill to shrink small Hugging Face models (`0.5B–3B`) on a Google Colab GPU into compact, "
+        "high-quality GGUF files (and optional Apple Silicon MLX weights) that run offline on Apple Silicon "
+        "and the 8 GB CPU-only **Lenovo ThinkCentre M90n-1 Nano IoT (`m90n-edge`, `<2.0 GiB` LLM budget)**.\n\n"
+        "## Pre-Flight Privacy Check\n\n"
+        "- Google Colab is **not** a hardware-attested TEE.\n"
+        "- Use **only public, synthetic, or sanitized calibration text** for `imatrix` generation.\n\n"
+        "## Step 1: Check Fit First\n\n"
+        "```bash\n"
+        "./nearai_agy.py colab fit Qwen/Qwen2.5-1.5B-Instruct --target colab-t4,apple-silicon,m90n-edge --explain\n"
+        "```\n\n"
+        "## Step 2: Generate a Reproducible Colab Shrinking Script\n\n"
+        "```bash\n"
+        "./nearai_agy.py colab shrink-hf Qwen/Qwen2.5-1.5B-Instruct \\\n"
+        "  --quants Q8_0,Q4_K_M,Q3_K_S,Q2_K \\\n"
+        "  --target-budget-gb 2.0 \\\n"
+        "  --mlx \\\n"
+        "  --output /tmp/shrink_qwen.py\n"
+        "```\n"
+        "- `llama-imatrix` calibration is enabled by default (`--no-imatrix` disables it) and significantly "
+        "protects quality at `Q3_K_S` and `Q2_K`.\n"
+        "- Add `--perplexity` to also measure `llama-perplexity` per tier.\n\n"
+        "## Step 3: Execute on Colab GPU & Pull Winning GGUF\n\n"
+        "```bash\n"
+        "colab run --gpu T4 --timeout 600 /tmp/shrink_qwen.py\n"
+        "```\n"
+        "Inspect `--- COLAB_SHRINK_REPORT_JSON ---` for each tier's `size_mb`, `est_edge_ram_gib`, "
+        "`fits_target_budget`, `sample_reply`, and `local_commands`.\n\n"
+        "## Step 4: Run Locally & Tear Down\n\n"
+        "- **Apple Silicon:** `llama-cli -m ./<model>-Q4_K_M.gguf -ngl 99 -c 4096 -p \"...\"` (or `mlx_lm.generate`).\n"
+        "- **Lenovo M90n-1 (`m90n-edge`):** `llama-cli -m ./<model>-Q4_K_M.gguf -t 4 -c 2048 -p \"...\"`.\n"
+        "- **Always tear down** the Colab runtime (`colab status` / stop or `delete_session`) after pulling artifacts.\n"
+    )
+
+
+def render_hf_finetune_skill() -> str:
+    return (
+        "---\n"
+        "name: hf-finetune\n"
+        'description: "Cross-peer LoRA fine-tuning and distillation workshop: synthesize sanitized JSONL datasets with NEAR AI, validate schema & secret hygiene locally, run guided LoRA training on Colab GPU, and compare Base vs. Fine-Tuned vs. Quantized GGUF."\n'
+        "---\n\n"
+        "# Guided LoRA Fine-Tuning & Distillation Workshop (`hf-finetune`)\n\n"
+        "Use this skill to specialize a small model (`0.5B–3B`) on a narrow domain task (such as offline "
+        "`OutageManagement` Local Outage Cockpit Q&A) using a cross-peer **NEAR AI → Colab GPU → Edge GGUF** pipeline.\n\n"
+        "## Pre-Flight Privacy Check\n\n"
+        "- Google Colab is **not** a hardware-attested TEE.\n"
+        "- **Always** run `--validate-dataset` locally before uploading any JSONL to Colab; it checks both "
+        "ChatML/Alpaca schema and scans for leaked API keys or private keys.\n\n"
+        "## Step 1: Synthesize a Sanitized Dataset via NEAR AI\n\n"
+        "Use `nearai-general` (`--budget cheap`) or `nearai-frontier` to generate 30–200 clean, synthetic "
+        "ChatML (`{\"messages\": [...]}`) or Alpaca (`{\"instruction\": ..., \"output\": ...}`) JSONL examples.\n\n"
+        "## Step 2: Validate Dataset Schema & Secret Hygiene Locally\n\n"
+        "```bash\n"
+        "./nearai_agy.py colab finetune-hf Qwen/Qwen2.5-1.5B-Instruct \\\n"
+        "  --validate-dataset ./dataset.jsonl \\\n"
+        "  --lora-r 16 --lora-alpha 32 --epochs 3 --lr 2e-4 \\\n"
+        "  --quant-gguf Q4_K_M \\\n"
+        "  --output /tmp/finetune_qwen.py\n"
+        "```\n\n"
+        "## Step 3: Run Guided LoRA Training on Colab GPU\n\n"
+        "Upload `./dataset.jsonl` to `/content/dataset.jsonl` (or pass `--dataset <colab-path>`), then run:\n"
+        "```bash\n"
+        "colab run --gpu T4 --timeout 600 /tmp/finetune_qwen.py\n"
+        "```\n"
+        "Review the educational hyperparameter checkpoints, training loss curve, and side-by-side "
+        "`base_reply` vs. `finetuned_reply` in `--- COLAB_FINETUNE_REPORT_JSON ---`.\n\n"
+        "## Step 4: Merge, Quantize to GGUF & Tear Down\n\n"
+        "- Use `next_gguf_command` from the report to quantize the merged weights to `Q4_K_M` for Apple Silicon "
+        "or the Lenovo M90n-1, then verify Base vs. Fine-Tuned vs. Quantized output.\n"
+        "- **Always tear down** the Colab runtime when finished.\n"
+    )
+
+
 def install_colab_plugin(
     target_dir: Optional[Path] = None,
     workspace: bool = False,
@@ -1353,6 +2285,8 @@ def install_colab_plugin(
         dest / "agents" / "colab-hf.md": render_colab_hf_agent(),
         dest / "skills" / "colab-runtime" / "SKILL.md": render_colab_runtime_skill(),
         dest / "skills" / "hf-model-lab" / "SKILL.md": render_hf_model_lab_skill(),
+        dest / "skills" / "hf-shrink" / "SKILL.md": render_hf_shrink_skill(),
+        dest / "skills" / "hf-finetune" / "SKILL.md": render_hf_finetune_skill(),
     }
 
     written: list[str] = []
@@ -1738,6 +2672,121 @@ def cmd_colab_script_hf(args) -> int:
             _atomic_write_text(out, script, make_backup=False, mode=0o755)
             print(f"Wrote Mode A Colab HF runner script: {out}")
             print(f"Run via google-colab-cli: colab run --gpu T4 --timeout 180 {out}")
+        else:
+            sys.stdout.write(script)
+    except (OSError, ValueError) as exc:
+        print(_red(f"error: {exc}"), file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_colab_shrink_hf(args) -> int:
+    model_id = getattr(args, "model_id", "")
+    quants_raw = getattr(args, "quants", None) or ",".join(DEFAULT_SHRINK_QUANTS)
+    use_imatrix = not bool(getattr(args, "no_imatrix", False))
+    cal_file = getattr(args, "calibration_file", None)
+    eval_prompt = getattr(args, "eval_prompt", None) or (
+        "Explain how a home battery backup helps during a grid outage in two clear sentences."
+    )
+    target_budget_gb = float(getattr(args, "target_budget_gb", 2.0))
+    include_mlx = bool(getattr(args, "mlx", False))
+    run_perplexity = bool(getattr(args, "perplexity", False))
+    output_dir = getattr(args, "output_dir", None) or "/content/shrink_out"
+    output_path = getattr(args, "output", None)
+
+    try:
+        quants = [q.strip() for q in quants_raw.split(",") if q.strip()]
+        cal_text: Optional[str] = None
+        if cal_file:
+            cal_text = Path(cal_file).expanduser().read_text(encoding="utf-8")
+        script = generate_hf_shrink_script(
+            model_id=model_id,
+            quants=quants,
+            use_imatrix=use_imatrix,
+            calibration_text=cal_text,
+            eval_prompt=eval_prompt,
+            target_budget_gb=target_budget_gb,
+            include_mlx=include_mlx,
+            run_perplexity=run_perplexity,
+            output_dir=output_dir,
+        )
+        if output_path:
+            out = Path(output_path).expanduser()
+            _atomic_write_text(out, script, make_backup=False, mode=0o755)
+            print(f"Wrote Colab GGUF/imatrix shrinking script: {out}")
+            print(f"Run via google-colab-cli: colab run --gpu T4 --timeout 600 {out}")
+        else:
+            sys.stdout.write(script)
+    except (OSError, ValueError) as exc:
+        print(_red(f"error: {exc}"), file=sys.stderr)
+        return 1
+    return 0
+
+
+def cmd_colab_finetune_hf(args) -> int:
+    model_id = getattr(args, "model_id", None)
+    validate_path = getattr(args, "validate_dataset", None)
+    validate_only = bool(getattr(args, "validate_only", False))
+    json_out = bool(getattr(args, "json_out", False))
+    dataset_path = getattr(args, "dataset", None) or "/content/dataset.jsonl"
+    lora_r = int(getattr(args, "lora_r", 16))
+    lora_alpha = int(getattr(args, "lora_alpha", 32))
+    epochs = int(getattr(args, "epochs", 3))
+    learning_rate = float(getattr(args, "lr", 2e-4))
+    max_seq_len = int(getattr(args, "max_seq_len", 1024))
+    eval_prompt = getattr(args, "eval_prompt", None) or (
+        "What should the Local Outage Cockpit report when battery state-of-charge drops below 20%?"
+    )
+    quant_gguf = getattr(args, "quant_gguf", "Q4_K_M")
+    output_dir = getattr(args, "output_dir", None) or "/content/finetune_out"
+    output_path = getattr(args, "output", None)
+
+    try:
+        if validate_path:
+            vrep = validate_sft_dataset(validate_path)
+            if json_out and validate_only:
+                print(json.dumps(vrep, indent=2))
+                return 0 if vrep["valid"] else 1
+            status_lbl = _green("VALID") if vrep["valid"] else _red("INVALID")
+            print(
+                f"Dataset validation ({vrep['path']}): {status_lbl} "
+                f"({vrep['valid_records']}/{vrep['total_records']} valid records; "
+                f"chatml={vrep['formats']['chatml']}, alpaca={vrep['formats']['alpaca']})",
+                file=sys.stderr if (not output_path and not validate_only) else sys.stdout,
+            )
+            for w in vrep["warnings"]:
+                print(
+                    "  " + _yellow(f"warning: {w}"),
+                    file=sys.stderr if (not output_path and not validate_only) else sys.stdout,
+                )
+            for e in vrep["errors"]:
+                print("  " + _red(f"error: {e}"), file=sys.stderr)
+            if not vrep["valid"]:
+                return 1
+            if validate_only:
+                return 0
+
+        if not model_id:
+            print(_red("error: model_id is required unless --validate-only is specified"), file=sys.stderr)
+            return 1
+
+        script = generate_hf_finetune_script(
+            model_id=model_id,
+            dataset_path=dataset_path,
+            lora_r=lora_r,
+            lora_alpha=lora_alpha,
+            epochs=epochs,
+            learning_rate=learning_rate,
+            max_seq_len=max_seq_len,
+            eval_prompt=eval_prompt,
+            quant_gguf=quant_gguf,
+            output_dir=output_dir,
+        )
+        if output_path:
+            out = Path(output_path).expanduser()
+            _atomic_write_text(out, script, make_backup=False, mode=0o755)
+            print(f"Wrote Colab LoRA fine-tuning script: {out}")
+            print(f"Run via google-colab-cli: colab run --gpu T4 --timeout 600 {out}")
         else:
             sys.stdout.write(script)
     except (OSError, ValueError) as exc:

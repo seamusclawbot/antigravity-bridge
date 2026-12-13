@@ -129,11 +129,11 @@ class TestColabPeerPlugin(unittest.TestCase):
 
     def test_install_generates_valid_plugin_and_canonical_tool_frontmatter(self):
         dry = colab_hf.install_colab_plugin(target_dir=self.plugin_dir, dry_run=True)
-        self.assertEqual(len(dry["written"]), 6)
+        self.assertEqual(len(dry["written"]), 8)
         self.assertFalse(self.plugin_dir.exists())
 
         res = colab_hf.install_colab_plugin(target_dir=self.plugin_dir, version="1.2.1")
-        self.assertEqual(len(res["written"]), 6)
+        self.assertEqual(len(res["written"]), 8)
         self.assertEqual(res["skipped"], [])
 
         manifest = json.loads((self.plugin_dir / "plugin.json").read_text(encoding="utf-8"))
@@ -168,13 +168,23 @@ class TestColabPeerPlugin(unittest.TestCase):
         self.assertIn("colab fit", hf_skill_md)
         self.assertIn("colab script-hf", hf_skill_md)
 
+        shrink_skill_md = (self.plugin_dir / "skills" / "hf-shrink" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("name: hf-shrink", shrink_skill_md)
+        self.assertIn("colab shrink-hf", shrink_skill_md)
+        self.assertIn("imatrix", shrink_skill_md)
+
+        ft_skill_md = (self.plugin_dir / "skills" / "hf-finetune" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("name: hf-finetune", ft_skill_md)
+        self.assertIn("colab finetune-hf", ft_skill_md)
+        self.assertIn("--validate-dataset", ft_skill_md)
+
         # Idempotent without force, overwrites with force
         res_skip = colab_hf.install_colab_plugin(target_dir=self.plugin_dir, force=False)
-        self.assertEqual(len(res_skip["skipped"]), 6)
+        self.assertEqual(len(res_skip["skipped"]), 8)
         self.assertEqual(res_skip["written"], [])
 
         res_force = colab_hf.install_colab_plugin(target_dir=self.plugin_dir, force=True)
-        self.assertEqual(len(res_force["written"]), 6)
+        self.assertEqual(len(res_force["written"]), 8)
 
         # Uninstall cleanly removes plugin directory
         un = colab_hf.uninstall_colab_plugin(target_dir=self.plugin_dir)
@@ -219,7 +229,10 @@ class TestColabCliAndDoctorIntegration(unittest.TestCase):
             self.assertTrue(st["colab_mcp"]["registered"])
             self.assertTrue(st["colab_hf_plugin"]["installed"])
             self.assertEqual(st["colab_hf_plugin"]["agents"], ["colab-gpu", "colab-hf"])
-            self.assertEqual(st["colab_hf_plugin"]["skills"], ["colab-runtime", "hf-model-lab"])
+            self.assertEqual(
+                st["colab_hf_plugin"]["skills"],
+                ["colab-runtime", "hf-finetune", "hf-model-lab", "hf-shrink"],
+            )
 
             buf_un = io.StringIO()
             with redirect_stdout(buf_un):
@@ -422,6 +435,178 @@ class TestHardwareRegistryAndFitAdvisor(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             colab_hf.generate_hf_colab_script("Qwen/Qwen2.5-1.5B-Instruct", quant="invalid")
+
+
+class TestShrinkingAndFinetuneWorkshop(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp_dir = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_validate_sft_dataset_chatml_and_alpaca(self):
+        ds_chat = self.tmp_dir / "chatml.jsonl"
+        rows = [
+            {
+                "messages": [
+                    {"role": "system", "content": "You are an offline outage assistant."},
+                    {"role": "user", "content": f"Battery is at {20 + i}% during outage."},
+                    {"role": "assistant", "content": "Shed non-essential circuits and monitor solar PV."},
+                ]
+            }
+            for i in range(25)
+        ]
+        ds_chat.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+        rep = colab_hf.validate_sft_dataset(ds_chat)
+        self.assertTrue(rep["valid"])
+        self.assertEqual(rep["total_records"], 25)
+        self.assertEqual(rep["formats"]["chatml"], 25)
+        self.assertEqual(rep["secret_hits"], 0)
+        self.assertEqual(rep["warnings"], [])
+
+        ds_alpaca = self.tmp_dir / "alpaca.jsonl"
+        ds_alpaca.write_text(
+            json.dumps({"instruction": "Summarize outage runway", "input": "10 kWh, 2 kW", "output": "5.0 hours"}) + "\n",
+            encoding="utf-8",
+        )
+        rep_a = colab_hf.validate_sft_dataset(ds_alpaca)
+        self.assertTrue(rep_a["valid"])
+        self.assertEqual(rep_a["formats"]["alpaca"], 1)
+        self.assertEqual(len(rep_a["warnings"]), 1)  # < 20 records warning
+
+    def test_validate_sft_dataset_rejects_secrets_and_bad_schema(self):
+        ds_bad = self.tmp_dir / "leaky.jsonl"
+        fake_key = "sk-" + "live1234567890abcdef123456"
+        ds_bad.write_text(
+            json.dumps(
+                {
+                    "messages": [
+                        {"role": "user", "content": f"My key is {fake_key}"},
+                        {"role": "assistant", "content": "Never send keys to Colab."},
+                    ]
+                }
+            )
+            + "\n"
+            + json.dumps({"foo": "bar"})
+            + "\n"
+            + "{bad json\n",
+            encoding="utf-8",
+        )
+        rep = colab_hf.validate_sft_dataset(ds_bad)
+        self.assertFalse(rep["valid"])
+        self.assertEqual(rep["secret_hits"], 1)
+        self.assertTrue(any("potential secret detected" in e for e in rep["errors"]))
+        self.assertTrue(any("unsupported schema" in e for e in rep["errors"]))
+        self.assertTrue(any("invalid JSON" in e for e in rep["errors"]))
+
+    def test_shrink_hf_script_generation_and_cli(self):
+        script = colab_hf.generate_hf_shrink_script(
+            "Qwen/Qwen2.5-0.5B-Instruct",
+            quants=["Q8_0", "Q4_K_M", "Q3_K_S"],
+            use_imatrix=True,
+            target_budget_gb=2.0,
+            include_mlx=True,
+            run_perplexity=True,
+        )
+        compile(script, "<generated_shrink_script>", "exec")
+        self.assertIn("llama-imatrix", script)
+        self.assertIn("llama-quantize", script)
+        self.assertIn("mlx_lm.convert", script)
+        self.assertIn("llama-perplexity", script)
+        self.assertIn(colab_hf.SHRINK_REPORT_MARKER, script)
+
+        out_path = self.tmp_dir / "shrink.py"
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = nearai_agy.main([
+                "colab", "shrink-hf", "Qwen/Qwen2.5-0.5B-Instruct",
+                "--quants", "Q4_K_M,Q2_K",
+                "--no-imatrix",
+                "--output", str(out_path),
+            ])
+        self.assertEqual(rc, 0)
+        self.assertTrue(out_path.is_file())
+        src = out_path.read_text(encoding="utf-8")
+        compile(src, str(out_path), "exec")
+        self.assertIn("USE_IMATRIX = False", src)
+
+        with self.assertRaises(ValueError):
+            colab_hf.generate_hf_shrink_script("Qwen/Qwen2.5-0.5B-Instruct", quants=["INVALID_Q"])
+
+    def test_finetune_hf_script_generation_and_cli_validation(self):
+        script = colab_hf.generate_hf_finetune_script(
+            "Qwen/Qwen2.5-1.5B-Instruct",
+            dataset_path="/content/outage.jsonl",
+            lora_r=8,
+            lora_alpha=16,
+            epochs=2,
+            learning_rate=1e-4,
+            quant_gguf="Q4_K_M",
+        )
+        compile(script, "<generated_finetune_script>", "exec")
+        self.assertIn("LoraConfig", script)
+        self.assertIn("SFTTrainer", script)
+        self.assertIn("merge_and_unload", script)
+        self.assertIn(colab_hf.FINETUNE_REPORT_MARKER, script)
+
+        ds_file = self.tmp_dir / "valid_ft.jsonl"
+        ds_file.write_text(
+            json.dumps({"instruction": "Check reserve", "output": "Reserve is healthy."}) + "\n",
+            encoding="utf-8",
+        )
+
+        buf_val = io.StringIO()
+        with redirect_stdout(buf_val):
+            rc_val = nearai_agy.main([
+                "colab", "finetune-hf",
+                "--validate-dataset", str(ds_file),
+                "--validate-only",
+                "--json",
+            ])
+        self.assertEqual(rc_val, 0)
+        vrep = json.loads(buf_val.getvalue())
+        self.assertTrue(vrep["valid"])
+
+        out_path = self.tmp_dir / "finetune.py"
+        buf_gen = io.StringIO()
+        with redirect_stdout(buf_gen):
+            rc_gen = nearai_agy.main([
+                "colab", "finetune-hf", "Qwen/Qwen2.5-1.5B-Instruct",
+                "--validate-dataset", str(ds_file),
+                "--output", str(out_path),
+            ])
+        self.assertEqual(rc_gen, 0)
+        self.assertTrue(out_path.is_file())
+        compile(out_path.read_text(encoding="utf-8"), str(out_path), "exec")
+
+        with self.assertRaises(ValueError):
+            colab_hf.generate_hf_finetune_script("Qwen/Qwen2.5-1.5B-Instruct", lora_r=0)
+
+    def test_parse_shrink_and_finetune_benchmark_reports(self):
+        shrink_stdout = (
+            "Building llama.cpp...\n"
+            f"{colab_hf.SHRINK_REPORT_MARKER}\n"
+            '{"model_id": "Qwen/Qwen2.5-0.5B-Instruct", "imatrix_used": true, '
+            '"recommended_quant": "Q4_K_M", "tiers": [{"quant": "Q4_K_M", "size_mb": 380.2}]}\n'
+            "Done.\n"
+        )
+        srep = colab_hf.parse_shrink_benchmark_report(shrink_stdout)
+        self.assertEqual(srep["recommended_quant"], "Q4_K_M")
+        self.assertTrue(srep["imatrix_used"])
+        self.assertEqual(srep["tiers"][0]["size_mb"], 380.2)
+
+        ft_stdout = (
+            "Training complete.\n"
+            f"{colab_hf.FINETUNE_REPORT_MARKER}\n"
+            '{"model_id": "Qwen/Qwen2.5-1.5B-Instruct", "final_training_loss": 0.42, "epochs": 3}\n'
+        )
+        frep = colab_hf.parse_finetune_report(ft_stdout)
+        self.assertEqual(frep["final_training_loss"], 0.42)
+        self.assertEqual(frep["epochs"], 3)
+
+        with self.assertRaises(ValueError):
+            colab_hf.parse_shrink_benchmark_report("no marker here")
 
 
 if __name__ == "__main__":
