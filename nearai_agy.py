@@ -92,6 +92,7 @@ from attestation_evidence import (
     verify_chat_completion,
 )
 import colab_hf
+import grok_peer
 
 VERSION = "1.2.1"
 
@@ -4193,6 +4194,7 @@ def cmd_doctor(args) -> int:
         print("  agent runner: %s (ok)" % runner_bin)
 
     colab_hf.print_colab_doctor_section()
+    grok_peer.print_grok_doctor_section()
 
     try:
         from verifiers.e2ee import e2ee_sdk_version, is_e2ee_available
@@ -7692,6 +7694,35 @@ def main(argv=None) -> int:
     p_local_run.add_argument("agy_args", nargs=argparse.REMAINDER, help="extra arguments forwarded to Antigravity")
     p_local_run.set_defaults(func=cmd_local_model_run)
 
+    p_grok = sub.add_parser("grok", parents=[common], help="manage Grok (xAI) Peer 3 plugin and dual auth detection")
+    grok_sub = p_grok.add_subparsers(dest="grok_command")
+
+    p_grok_status = grok_sub.add_parser("status", parents=[common], help="inspect xAI OAuth/grok-cli, XAI_API_KEY, and grok peer plugin")
+    p_grok_status.add_argument("--workspace", action="store_true", help="check workspace (.agents/plugins/grok)")
+    p_grok_status.add_argument("--path", help="custom plugin directory to inspect")
+    p_grok_status.add_argument("--json", dest="json_out", action="store_true", help="emit status as JSON")
+    p_grok_status.set_defaults(func=grok_peer.cmd_grok_status)
+
+    p_grok_setup = grok_sub.add_parser("setup", parents=[common], help="install the grok peer plugin and print dual auth guidance")
+    p_grok_setup.add_argument("--plugin", action="store_true", help="install the grok peer plugin (default)")
+    p_grok_setup.add_argument("--workspace", action="store_true", help="install plugin to workspace (.agents/plugins/grok)")
+    p_grok_setup.add_argument("--path", help="custom target plugin directory")
+    p_grok_setup.add_argument("--dry-run", action="store_true", help="preview changes without writing files")
+    p_grok_setup.add_argument("--force", action="store_true", help="overwrite existing plugin files")
+    p_grok_setup.set_defaults(func=lambda a: grok_peer.cmd_grok_setup(a, version=VERSION))
+
+    p_grok_uninst = grok_sub.add_parser("uninstall", parents=[common], help="remove the grok peer plugin directory")
+    p_grok_uninst.add_argument("--plugin", action="store_true", help="remove the grok peer plugin directory (default)")
+    p_grok_uninst.add_argument("--workspace", action="store_true", help="uninstall plugin from workspace")
+    p_grok_uninst.add_argument("--path", help="custom plugin directory to remove")
+    p_grok_uninst.add_argument("--dry-run", action="store_true", help="preview removal without deleting files")
+    p_grok_uninst.set_defaults(func=grok_peer.cmd_grok_uninstall)
+
+    p_grok_doctor = grok_sub.add_parser("doctor", parents=[common], help="run focused Grok (xAI) peer diagnostics")
+    p_grok_doctor.add_argument("--workspace", action="store_true", help="check workspace (.agents/plugins/grok)")
+    p_grok_doctor.add_argument("--path", help="custom plugin directory to inspect")
+    p_grok_doctor.set_defaults(func=grok_peer.cmd_grok_doctor)
+
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):
         parser.print_help()
@@ -7707,6 +7738,10 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "local-model" and not getattr(args, "local_command", None):
         p_local.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "grok" and not getattr(args, "grok_command", None):
+        p_grok.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.

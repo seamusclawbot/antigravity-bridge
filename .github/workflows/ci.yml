@@ -36,7 +36,7 @@ jobs:
 
       - name: Verify compilation (stdlib only)
         run: |
-          python -m py_compile nearai_agy.py attestation_evidence.py colab_hf.py verifiers/*.py
+          python -m py_compile nearai_agy.py attestation_evidence.py colab_hf.py grok_peer.py verifiers/*.py
 
       - name: Run core offline unit test suite (stdlib only)
         run: |
@@ -75,6 +75,8 @@ jobs:
           python nearai_agy.py colab script-hf Qwen/Qwen2.5-1.5B-Instruct --compare-tool-call > /dev/null
           python nearai_agy.py colab serve Qwen/Qwen2.5-1.5B-Instruct --backend llama-server > /dev/null
           python nearai_agy.py local-model run --url http://127.0.0.1:8080/v1 --model qwen2.5-0.5b-q4 --dry-run > /dev/null
+          python nearai_agy.py grok status
+          python nearai_agy.py grok setup --dry-run
 
       - name: Run offline build dry-run check with seeded catalog cache
         run: |
