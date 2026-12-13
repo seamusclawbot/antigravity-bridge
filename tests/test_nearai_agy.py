@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+from contextlib import redirect_stderr, redirect_stdout
 import http.server
+import io
 import json
 import os
 import re
@@ -14,6 +16,8 @@ import tempfile
 import threading
 import types
 import unittest
+import urllib.error
+import urllib.request
 from unittest import mock
 from pathlib import Path
 
@@ -2509,6 +2513,258 @@ class TestPhaseAHardeningAndE2EE(unittest.TestCase):
             self.assertEqual(len(lines), 2)
             rec0 = json.loads(lines[0])
             self.assertNotIn("secret_q", rec0.get("path", ""))
+
+
+class TestPhase13ModeBServingBridge(unittest.TestCase):
+    def test_validate_gateway_url_loopback_lan_https_and_ssrf(self):
+        # Loopback http:// allowed by default
+        self.assertEqual(n._validate_gateway_url("http://127.0.0.1:8080/v1/"), "http://127.0.0.1:8080/v1")
+        self.assertEqual(n._validate_gateway_url("http://localhost:11434/v1"), "http://localhost:11434/v1")
+        self.assertEqual(n._validate_gateway_url("http://[::1]:8080/v1"), "http://[::1]:8080/v1")
+
+        # Remote HTTPS allowed by default
+        self.assertEqual(
+            n._validate_gateway_url("https://demo-tunnel.trycloudflare.com/v1/"),
+            "https://demo-tunnel.trycloudflare.com/v1",
+        )
+
+        # Private RFC1918 & .local LAN http:// rejected by default, allowed with allow_lan=True
+        for lan_url in (
+            "http://192.168.1.50:8080/v1",
+            "http://10.0.0.12:8080/v1",
+            "http://172.16.5.10:8080/v1",
+            "http://m90n-edge.local:8080/v1",
+        ):
+            with self.assertRaises(ValueError, msg=f"expected {lan_url} rejected without allow_lan"):
+                n._validate_gateway_url(lan_url, allow_lan=False)
+            self.assertEqual(n._validate_gateway_url(lan_url, allow_lan=True), lan_url)
+
+        # Cloud metadata SSRF, unspecified, and public http:// ALWAYS rejected even with allow_lan=True
+        for bad_url in (
+            "http://169.254.169.254/latest/meta-data",
+            "https://169.254.169.254/v1",
+            "http://0.0.0.0:8080/v1",
+            "http://[::]:8080/v1",
+            "http://example.com/v1",
+            "http://8.8.8.8:8080/v1",
+        ):
+            with self.assertRaises(ValueError, msg=f"expected {bad_url} rejected even with allow_lan"):
+                n._validate_gateway_url(bad_url, allow_lan=True)
+
+    def test_gateway_proxy_keyless_and_authenticated_local_upstream(self):
+        captured = []
+
+        class MockLocalOpenAIHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                captured.append({"method": "GET", "path": self.path, "auth": self.headers.get("Authorization")})
+                payload = json.dumps({"object": "list", "data": [{"id": "qwen2.5-0.5b-q4"}]}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                captured.append({
+                    "method": "POST",
+                    "path": self.path,
+                    "auth": self.headers.get("Authorization"),
+                    "body": body,
+                })
+                if "reasoning_effort" in body:
+                    err = json.dumps({"error": {"message": "Extra inputs are not permitted: reasoning_effort"}}).encode("utf-8")
+                    self.send_response(400)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(err)))
+                    self.end_headers()
+                    self.wfile.write(err)
+                    return
+                resp = {
+                    "id": "chatcmpl-local",
+                    "object": "chat.completion",
+                    "choices": [{
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "tool_calls": [{
+                                "id": "call_1",
+                                "type": "function",
+                                "function": {"name": "get_runway", "arguments": '{"kwh": 10}'},
+                            }],
+                        },
+                        "finish_reason": "tool_calls",
+                    }],
+                }
+                raw = json.dumps(resp).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        class ThreadedServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
+            daemon_threads = True
+
+        srv = ThreadedServer(("127.0.0.1", 0), MockLocalOpenAIHandler)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            # 1. Keyless local server: upstream receives NO Authorization header; proxy still enforces session_token
+            with n.GatewayProxy(f"http://127.0.0.1:{port}/v1", "") as proxy:
+                # Missing client session_token rejected with 403
+                bad_req = urllib.request.Request(proxy.gateway_url + "/models", method="GET")
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(bad_req, timeout=5)
+                self.assertEqual(ctx.exception.code, 403)
+
+                # Valid client session_token -> upstream gets NO Authorization header + auto-strips reasoning_effort
+                req = urllib.request.Request(
+                    proxy.gateway_url + "/chat/completions",
+                    data=json.dumps({
+                        "model": "qwen2.5-0.5b-q4",
+                        "reasoning_effort": "medium",
+                        "messages": [{"role": "user", "content": "Check runway"}],
+                    }).encode("utf-8"),
+                    headers={"Authorization": "Bearer " + proxy.session_token, "Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(data["choices"][0]["message"]["tool_calls"][0]["function"]["name"], "get_runway")
+                self.assertEqual(len(captured), 2)  # initial 400 + stripped retry
+                self.assertIsNone(captured[-1]["auth"])
+                self.assertNotIn("reasoning_effort", captured[-1]["body"])
+
+            # 2. Authenticated upstream (e.g. Colab ephemeral bearer token)
+            captured.clear()
+            with n.GatewayProxy(f"http://127.0.0.1:{port}/v1", "ephemeral-tok-xyz") as proxy:
+                req = urllib.request.Request(
+                    proxy.gateway_url + "/models",
+                    headers={"Authorization": "Bearer " + proxy.session_token},
+                    method="GET",
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    self.assertEqual(resp.status, 200)
+                    resp.read()
+                self.assertEqual(captured[0]["auth"], "Bearer ephemeral-tok-xyz")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_local_model_run_dry_run_and_budget_sync(self):
+        # 1. Dry-run JSON for loopback server
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = n.main([
+                "local-model", "run",
+                "--url", "http://127.0.0.1:8080/v1",
+                "--model", "qwen2.5-0.5b-q4",
+                "--context", "4096",
+                "--max-output", "4096",  # should clamp to 2048 so summaryInputBudget > 0
+                "--dry-run", "--json",
+            ])
+        self.assertEqual(rc, 0)
+        plan = json.loads(buf.getvalue())
+        self.assertEqual(plan["maxTokens"], 4096)
+        self.assertEqual(plan["maxOutputTokens"], 2048)
+        self.assertEqual(plan["summaryInputBudget"], 2048)
+        self.assertFalse(plan["auth_configured"])
+
+        # 2. LAN host rejected without --allow-lan, accepted with --allow-lan
+        err_buf = io.StringIO()
+        with redirect_stderr(err_buf):
+            rc_deny = n.main([
+                "local-model", "run",
+                "--url", "http://192.168.1.50:8080/v1",
+                "--model", "qwen2.5-0.5b-q4",
+                "--dry-run",
+            ])
+        self.assertEqual(rc_deny, 1)
+        self.assertIn("--allow-lan", err_buf.getvalue())
+
+        buf_lan = io.StringIO()
+        with redirect_stdout(buf_lan):
+            rc_allow = n.main([
+                "local-model", "run",
+                "--url", "http://192.168.1.50:8080/v1",
+                "--model", "qwen2.5-0.5b-q4",
+                "--allow-lan",
+                "--dry-run", "--json",
+            ])
+        self.assertEqual(rc_allow, 0)
+        self.assertTrue(json.loads(buf_lan.getvalue())["allow_lan"])
+
+        # 3. End-to-end mocked local-model run with model auto-discovery & settings.json sync
+        class DiscoveryHandler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                payload = json.dumps({"data": [{"id": "m90n-qwen-0.5b"}]}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), DiscoveryHandler)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmpdir:
+                s_path = Path(tmpdir) / "settings.json"
+                p_path = Path(tmpdir) / "jetski_state.pbtxt"
+                seen_call = {}
+
+                def fake_subproc(cmd, env=None):
+                    seen_call["cmd"] = cmd
+                    seen_call["env"] = dict(env or {})
+                    return 0
+
+                args = types.SimpleNamespace(
+                    url=f"http://127.0.0.1:{port}/v1",
+                    model=None,  # triggers auto-discovery
+                    context=4096,
+                    max_output=None,
+                    api_key=None,
+                    api_key_env=None,
+                    allow_lan=False,
+                    target="cli",
+                    isolated=False,
+                    debug_proxy=False,
+                    proxy_log=None,
+                    dry_run=False,
+                    json_out=False,
+                    agy_args=[],
+                    settings_path=str(s_path),
+                    state_path=str(p_path),
+                )
+                with mock.patch.object(n, "resolve_target_executable", return_value=("/usr/local/bin/agy", False)), \
+                     mock.patch.object(n.subprocess, "call", side_effect=fake_subproc):
+                    rc_run = n.cmd_local_model_run(args)
+                self.assertEqual(rc_run, 0)
+                self.assertEqual(seen_call["env"]["AGY_LLM_GATEWAY_MODELS"], "m90n-qwen-0.5b")
+                self.assertTrue(seen_call["env"]["AGY_LLM_GATEWAY_URL"].startswith("http://127.0.0.1:"))
+                self.assertTrue(len(seen_call["env"]["AGY_LLM_GATEWAY_API_KEY"]) >= 20)
+                self.assertEqual(
+                    n.validate_custom_models_configured(["m90n-qwen-0.5b"], settings_path=s_path, state_path=p_path),
+                    [],
+                )
+                saved = json.loads(s_path.read_text(encoding="utf-8"))
+                self.assertEqual(saved["customModels"]["m90n-qwen-0.5b"]["maxTokens"], 4096)
+                self.assertEqual(saved["customModels"]["m90n-qwen-0.5b"]["maxOutputTokens"], 2048)
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
 
 if __name__ == "__main__":

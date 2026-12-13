@@ -608,6 +608,82 @@ class TestShrinkingAndFinetuneWorkshop(unittest.TestCase):
         with self.assertRaises(ValueError):
             colab_hf.parse_shrink_benchmark_report("no marker here")
 
+    def test_colab_serve_script_generation_and_cli(self):
+        # 1. llama-server backend
+        src_llama, tok_llama = colab_hf.generate_hf_serve_script(
+            "Qwen/Qwen2.5-1.5B-Instruct",
+            backend="llama-server",
+            quant="Q4_K_M",
+            context_length=4096,
+            port=8080,
+            tunnel="cloudflared",
+            max_minutes=45,
+            target="cli",
+        )
+        compile(src_llama, "<generated_serve_llama>", "exec")
+        self.assertGreaterEqual(len(tok_llama), 32)
+        self.assertIn("llama-server", src_llama)
+        self.assertIn("--api-key", src_llama)
+        self.assertIn("127.0.0.1", src_llama)
+        self.assertIn("cloudflared", src_llama)
+        self.assertIn(colab_hf.SERVE_INFO_MARKER, src_llama)
+
+        # 2. vllm backend
+        src_vllm, tok_vllm = colab_hf.generate_hf_serve_script(
+            "Qwen/Qwen2.5-1.5B-Instruct",
+            backend="vllm",
+            quant="4bit",
+            context_length=8192,
+            port=8088,
+            tunnel="none",
+            max_minutes=30,
+            target="ide",
+        )
+        compile(src_vllm, "<generated_serve_vllm>", "exec")
+        self.assertNotEqual(tok_llama, tok_vllm)
+        self.assertIn("vllm.entrypoints.openai.api_server", src_vllm)
+        self.assertIn("bitsandbytes", src_vllm)
+
+        # 3. Validation errors
+        with self.assertRaises(ValueError):
+            colab_hf.generate_hf_serve_script("Qwen/Qwen2.5-1.5B-Instruct", backend="invalid")
+        with self.assertRaises(ValueError):
+            colab_hf.generate_hf_serve_script("Qwen/Qwen2.5-1.5B-Instruct", port=80)
+        with self.assertRaises(ValueError):
+            colab_hf.generate_hf_serve_script("Qwen/Qwen2.5-1.5B-Instruct", max_minutes=999)
+        with self.assertRaises(ValueError):
+            colab_hf.generate_hf_serve_script("Qwen/Qwen2.5-1.5B-Instruct", bearer_token="bad token")
+
+        # 4. CLI --output writes chmod 600 file and prints connect guidance
+        out_path = self.tmp_dir / "serve_qwen.py"
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = nearai_agy.main([
+                "colab", "serve", "Qwen/Qwen2.5-1.5B-Instruct",
+                "--backend", "llama-server",
+                "--quant", "Q4_K_M",
+                "--context", "4096",
+                "--target", "cli",
+                "--output", str(out_path),
+            ])
+        self.assertEqual(rc, 0)
+        self.assertTrue(out_path.is_file())
+        self.assertEqual(out_path.stat().st_mode & 0o777, 0o600)
+        compile(out_path.read_text(encoding="utf-8"), str(out_path), "exec")
+        cli_out = buf.getvalue()
+        self.assertIn("COLAB_SERVE_TOKEN=", cli_out)
+        self.assertIn("local-model run", cli_out)
+
+        # 5. Report parser
+        sample_out = (
+            "Booting server...\n"
+            f"{colab_hf.SERVE_INFO_MARKER}\n"
+            '{"model_id": "Qwen/Qwen2.5-1.5B-Instruct", "openai_base_url": "https://abc.trycloudflare.com/v1", "auth_required": true}\n'
+        )
+        parsed = colab_hf.parse_serve_info_report(sample_out)
+        self.assertEqual(parsed["openai_base_url"], "https://abc.trycloudflare.com/v1")
+        self.assertTrue(parsed["auth_required"])
+
 
 if __name__ == "__main__":
     unittest.main()

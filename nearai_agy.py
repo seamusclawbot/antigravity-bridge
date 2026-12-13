@@ -479,6 +479,7 @@ def _append_private_line(path: Path, line: str, *, chmod_parent: bool = True) ->
 # ---------------------------------------------------------------------------
 
 _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+_LAN_MDNS_SUFFIXES = (".local", ".lan", ".home.arpa")
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -492,8 +493,38 @@ def _is_loopback_host(host: str) -> bool:
         return False
 
 
-def _validate_gateway_url(url: str) -> str:
-    """Validate that a gateway URL is a well-formed https:// (or loopback http://) URL."""
+def _is_blocked_ip_host(host: str) -> bool:
+    """Return True for link-local (cloud metadata SSRF), unspecified, or multicast IPs."""
+    h = (host or "").strip().lower()
+    if not h:
+        return True
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        return False
+    return bool(ip.is_link_local or ip.is_unspecified or ip.is_multicast)
+
+
+def _is_private_lan_host(host: str) -> bool:
+    """Return True for private RFC1918/ULA LAN IPs or local mDNS hostnames (excluding loopback/link-local)."""
+    h = (host or "").strip().lower()
+    if not h or _is_loopback_host(h) or _is_blocked_ip_host(h):
+        return False
+    try:
+        ip = ipaddress.ip_address(h)
+        return bool(ip.is_private and not ip.is_reserved)
+    except ValueError:
+        pass
+    if any(h.endswith(sfx) for sfx in _LAN_MDNS_SUFFIXES):
+        if not h.startswith(".") and ".." not in h and all(
+            c.isalnum() or c in ".-" for c in h
+        ):
+            return True
+    return False
+
+
+def _validate_gateway_url(url: str, *, allow_lan: bool = False) -> str:
+    """Validate that a gateway URL is a well-formed https:// (or loopback / opt-in LAN http://) URL."""
     u = (url or "").strip()
     if not u or any(ord(c) <= 0x20 or ord(c) == 0x7F for c in u):
         raise ValueError("gateway_url must be a non-empty URL without whitespace or control characters")
@@ -514,8 +545,23 @@ def _validate_gateway_url(url: str) -> str:
         raise ValueError("gateway_url contains an invalid port") from exc
     if port is not None and not (1 <= port <= 65535):
         raise ValueError("gateway_url port out of range")
-    if p.scheme == "http" and not _is_loopback_host(p.hostname):
-        raise ValueError("http:// gateway_url is only permitted for loopback hosts")
+    if _is_blocked_ip_host(p.hostname):
+        raise ValueError("gateway_url host is a blocked link-local, unspecified, or multicast address")
+    if p.scheme == "http":
+        if _is_loopback_host(p.hostname):
+            pass
+        elif allow_lan and _is_private_lan_host(p.hostname):
+            pass
+        elif allow_lan:
+            raise ValueError(
+                "http:// with --allow-lan is only permitted for loopback or private RFC1918/.local LAN hosts; "
+                "remote hosts must use https://"
+            )
+        else:
+            raise ValueError(
+                "http:// gateway_url is only permitted for loopback hosts "
+                "(pass --allow-lan for private LAN hosts, or use https://)"
+            )
     return urllib.parse.urlunsplit((p.scheme, p.netloc, p.path.rstrip("/"), p.query, ""))
 
 
@@ -2293,7 +2339,8 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 e2ee_transport, method, url, headers, body_bytes, meta, t0, _allow_effort_retry
             )
 
-        headers["Authorization"] = "Bearer " + self.server.upstream_key
+        if self.server.upstream_key:
+            headers["Authorization"] = "Bearer " + self.server.upstream_key
         req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
         try:
             with _NO_REDIRECT_OPENER.open(req, timeout=PROXY_UPSTREAM_TIMEOUT) as resp:
@@ -2567,19 +2614,21 @@ class GatewayProxy:
     def __init__(
         self,
         upstream_url: str,
-        upstream_key: str,
+        upstream_key: str = "",
         host: str = "127.0.0.1",
         port: int = 0,
         debug_log_path: Optional[Path] = None,
         e2ee: bool = False,
         e2ee_version: int = 4,
         e2ee_transport=None,
+        allow_lan: bool = False,
     ):
-        self.upstream_url = _validate_gateway_url(upstream_url).rstrip("/")
+        self.upstream_url = _validate_gateway_url(upstream_url, allow_lan=allow_lan).rstrip("/")
         self.upstream_parts = urllib.parse.urlsplit(self.upstream_url)
         if not _is_loopback_host(host):
             raise ValueError("GatewayProxy host must be loopback, got: %r" % host)
-        self.upstream_key = upstream_key
+        self.upstream_key = _validate_api_key(upstream_key) if upstream_key else ""
+        self.allow_lan = bool(allow_lan)
         self.host = host
         self.requested_port = port
         self.session_token = secrets.token_urlsafe(32)
@@ -3762,6 +3811,224 @@ def cmd_run(args) -> int:
             except KeyboardInterrupt:
                 return 130
     except RuntimeError as exc:
+        sys.stderr.write("nearai: %s\n" % redact_secrets(str(exc)))
+        return 1
+
+
+def _discover_openai_models(base_url: str, api_key: str = "", timeout: int = 5) -> list[str]:
+    """Query GET <base_url>/models on an OpenAI-compatible server to auto-discover served model IDs."""
+    url = base_url.rstrip("/") + "/models"
+    headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
+    if api_key:
+        headers["Authorization"] = "Bearer " + api_key
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
+        raw = _read_http_bounded(resp, MAX_API_RESPONSE_BYTES)
+    data = json.loads(raw.decode("utf-8"))
+    items = data.get("data") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return []
+    out: list[str] = []
+    seen = set()
+    for item in items:
+        mid = item.get("id") if isinstance(item, dict) else None
+        if isinstance(mid, str) and mid.strip() and mid.strip() not in seen:
+            seen.add(mid.strip())
+            out.append(mid.strip())
+    return out
+
+
+def cmd_local_model_run(args) -> int:
+    """Connect a local (Apple Silicon / Lenovo M90n-1) or remote HTTPS OpenAI-compatible server to Antigravity."""
+    target = getattr(args, "target", "cli") or "cli"
+    isolated = bool(getattr(args, "isolated", False))
+    allow_lan = bool(getattr(args, "allow_lan", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+    json_out = bool(getattr(args, "json_out", False))
+    debug_proxy = bool(getattr(args, "debug_proxy", False))
+    proxy_log = getattr(args, "proxy_log", None) or ""
+    agy_args = list(getattr(args, "agy_args", []) or [])
+    if agy_args and agy_args[0] == "--":
+        agy_args = agy_args[1:]
+
+    if target not in LAUNCH_TARGETS:
+        sys.stderr.write("nearai: unsupported target: %s (expected cli, ide, or app)\n" % target)
+        return 1
+
+    raw_url_arg = (getattr(args, "url", "") or "").strip()
+    try:
+        upstream_url = _validate_gateway_url(raw_url_arg, allow_lan=allow_lan)
+    except ValueError as exc:
+        sys.stderr.write("nearai: invalid --url: %s\n" % exc)
+        return 1
+
+    parsed_url = urllib.parse.urlsplit(upstream_url)
+    if not parsed_url.path:
+        warn("URL %s has no /v1 path suffix; OpenAI-compatible servers typically serve at %s/v1" % (upstream_url, upstream_url))
+
+    api_key_arg = getattr(args, "api_key", None) or ""
+    api_key_env = (getattr(args, "api_key_env", None) or "").strip()
+    if api_key_arg:
+        raw_key = api_key_arg
+    elif api_key_env:
+        raw_key = os.environ.get(api_key_env, "")
+        if not raw_key:
+            sys.stderr.write("nearai: environment variable %s is not set or empty\n" % api_key_env)
+            return 1
+    else:
+        raw_key = ""
+
+    try:
+        upstream_key = _validate_api_key(raw_key) if raw_key else ""
+    except ValueError as exc:
+        sys.stderr.write("nearai: invalid API key: %s\n" % exc)
+        return 1
+
+    context_raw = getattr(args, "context", 4096)
+    if not isinstance(context_raw, int) or context_raw < 256:
+        sys.stderr.write("nearai: --context must be an integer >= 256\n")
+        return 1
+    max_output_raw = getattr(args, "max_output", None)
+    if max_output_raw is None:
+        max_output_raw = min(8192, max(1, context_raw // 2))
+    ctx, out_tok = _clamp_token_limits(context_raw, max_output_raw)
+    summary_input_budget = ctx - out_tok
+
+    model_arg = (getattr(args, "model", None) or "").strip()
+    models = [m.strip() for m in model_arg.split(",") if m.strip()]
+    if not models:
+        if dry_run:
+            sys.stderr.write("nearai: --model is required with --dry-run (or omit --dry-run to auto-discover from /models)\n")
+            return 1
+        try:
+            models = _discover_openai_models(upstream_url, upstream_key)
+        except Exception as exc:
+            sys.stderr.write("nearai: could not auto-discover models from %s/models: %s\n" % (upstream_url, redact_secrets(str(exc))))
+            sys.stderr.write("  pass --model <name> explicitly\n")
+            return 1
+        if not models:
+            sys.stderr.write("nearai: no models returned by %s/models; pass --model <name> explicitly\n" % upstream_url)
+            return 1
+
+    if len(models) > 32:
+        warn("truncating model list from %d to agy's 32-model slot cap" % len(models))
+        models = models[:32]
+
+    default_model = models[0]
+    custom_catalog = {
+        mid: {"id": mid, "context": ctx, "max_output": out_tok}
+        for mid in models
+    }
+
+    if dry_run:
+        plan_summary = {
+            "upstream_url": upstream_url,
+            "allow_lan": allow_lan,
+            "auth_configured": bool(upstream_key),
+            "target": target,
+            "isolated": isolated,
+            "models": models,
+            "default_model": default_model,
+            "maxTokens": ctx,
+            "maxOutputTokens": out_tok,
+            "summaryInputBudget": summary_input_budget,
+        }
+        if json_out:
+            print(json.dumps(plan_summary, indent=2))
+        else:
+            print(bold("Local / Custom OpenAI Model Bridge (dry-run)"))
+            print("  Upstream URL:         %s" % upstream_url)
+            print("  LAN opt-in:           %s" % ("enabled (--allow-lan)" if allow_lan else "disabled (loopback or HTTPS only)"))
+            print("  Upstream Auth:        %s" % ("bearer token configured" if upstream_key else "none (keyless local server)"))
+            print("  Target:               %s%s" % (TARGET_DISPLAY_NAMES[target], " (isolated)" if isolated else ""))
+            print("  Models (%d):           %s" % (len(models), ", ".join(models)))
+            print("  Context budget sync:  maxTokens=%d, maxOutputTokens=%d (summaryInputBudget=%d)" % (ctx, out_tok, summary_input_budget))
+            print("  GatewayProxy:         ephemeral 127.0.0.1 loopback proxy with per-session bearer token")
+        return 0
+
+    executable, is_cli_wrapper = resolve_target_executable(target)
+    if not executable:
+        if target == "cli":
+            sys.stderr.write("nearai: agy not found on PATH\n")
+        elif target == "ide":
+            sys.stderr.write("nearai: Antigravity IDE not found (set AGY_IDE_BIN or AGY_IDE_APP).\n")
+        else:
+            sys.stderr.write("nearai: Antigravity Desktop App not found (set AGY_DESKTOP_BIN or AGY_DESKTOP_APP).\n")
+        return 127
+
+    has_explicit_udd = any(
+        a == "--user-data-dir" or a.startswith("--user-data-dir=") for a in agy_args
+    )
+    if target in ("ide", "app") and not isolated and not has_explicit_udd:
+        if is_gui_target_running(target, executable):
+            display = TARGET_DISPLAY_NAMES[target]
+            sys.stderr.write(
+                "nearai: %s is already running.\n"
+                "  Either quit %s first, or launch side-by-side with --isolated.\n" % (display, display)
+            )
+            return 1
+
+    settings_override = getattr(args, "settings_path", None)
+    state_override = getattr(args, "state_path", None)
+    try:
+        sync_custom_models(
+            custom_catalog,
+            models,
+            settings_path=Path(settings_override) if settings_override else None,
+            state_path=Path(state_override) if state_override else None,
+        )
+    except Exception as exc:
+        warn("could not sync customModels to settings.json: %s" % exc)
+
+    cmd = build_target_command(
+        target=target,
+        executable=executable,
+        is_cli_wrapper=is_cli_wrapper,
+        passthrough_args=agy_args,
+        default_model=default_model,
+        isolated=isolated,
+        profile_name="local-model",
+    )
+
+    env = dict(os.environ)
+    env["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] = "openai"
+    env["AGY_LLM_GATEWAY_MODELS"] = ",".join(models)
+    env["AGY_LLM_GATEWAY_TIER_PRO"] = default_model
+    env["AGY_LLM_GATEWAY_TIER_FLASH"] = default_model
+    env["AGY_LLM_GATEWAY_TIER_FLASH_LITE"] = default_model
+
+    debug_log_path = None
+    if proxy_log:
+        debug_log_path = Path(proxy_log).expanduser()
+    elif os.environ.get("NEARAI_PROXY_LOG", "").strip():
+        debug_log_path = Path(os.environ["NEARAI_PROXY_LOG"].strip()).expanduser()
+    elif debug_proxy or os.environ.get("NEARAI_PROXY_DEBUG", "").strip().lower() in ("1", "true", "yes"):
+        debug_log_path = CACHE_DIR / "proxy_debug.log"
+
+    if target in ("ide", "app"):
+        mode_note = "isolated" if (isolated or has_explicit_udd) else "attached"
+        info(
+            "launching %s (%s, local-model=%s, upstream=%s); keep this terminal open until you quit %s"
+            % (TARGET_DISPLAY_NAMES[target], mode_note, default_model, upstream_url, TARGET_DISPLAY_NAMES[target])
+        )
+    if debug_log_path:
+        info("proxy debug logging enabled -> %s" % debug_log_path)
+
+    try:
+        with GatewayProxy(
+            upstream_url,
+            upstream_key,
+            debug_log_path=debug_log_path,
+            allow_lan=allow_lan,
+        ) as proxy:
+            env["AGY_LLM_GATEWAY_URL"] = proxy.gateway_url
+            env["AGY_LLM_GATEWAY_API_KEY"] = proxy.session_token
+            env.pop("NEAR_AI_KEY", None)
+            try:
+                return subprocess.call(cmd, env=env)
+            except KeyboardInterrupt:
+                return 130
+    except (RuntimeError, ValueError) as exc:
         sys.stderr.write("nearai: %s\n" % redact_secrets(str(exc)))
         return 1
 
@@ -7383,6 +7650,48 @@ def main(argv=None) -> int:
     p_colab_ft.add_argument("--json", dest="json_out", action="store_true", help="emit dataset validation result as JSON (with --validate-only)")
     p_colab_ft.set_defaults(func=colab_hf.cmd_colab_finetune_hf)
 
+    p_colab_serve = colab_sub.add_parser("serve", parents=[common], help="generate a Mode B Colab GPU OpenAI-compatible serving script (llama-server or vLLM) with ephemeral bearer auth")
+    p_colab_serve.add_argument("model_id", help="Hugging Face repo ID (e.g., Qwen/Qwen2.5-1.5B-Instruct)")
+    p_colab_serve.add_argument("--backend", default="llama-server", choices=colab_hf.VALID_SERVE_BACKENDS, help="serving backend on Colab GPU: llama-server (default) or vllm")
+    p_colab_serve.add_argument("--quant", help="quantization tier (llama-server: Q4_K_M/Q8_0/Q3_K_S/Q2_K/FP16; vllm: auto/fp16/bf16/4bit/8bit)")
+    p_colab_serve.add_argument("--context", type=int, default=colab_hf.DEFAULT_CONTEXT_LENGTH, help="context window length in tokens (default: 4096)")
+    p_colab_serve.add_argument("--port", type=int, default=8080, help="local loopback port inside Colab runtime (default: 8080)")
+    p_colab_serve.add_argument("--tunnel", default="cloudflared", choices=colab_hf.VALID_SERVE_TUNNELS, help="HTTPS tunnel mode: cloudflared (default) or none")
+    p_colab_serve.add_argument("--max-minutes", dest="max_minutes", type=int, default=60, help="auto-shutdown timer in minutes to protect Colab compute units (default: 60)")
+    p_colab_serve.add_argument("--token", help="explicit ephemeral bearer token (auto-generated via secrets.token_urlsafe(32) if omitted)")
+    p_colab_serve.add_argument("--gguf-file", dest="gguf_file", help="optional path to an existing .gguf file on Colab when using llama-server")
+    p_colab_serve.add_argument("--target", choices=LAUNCH_TARGETS, default="cli", help="target Antigravity client printed in the connect command: cli (default), ide, or app")
+    p_colab_serve.add_argument("--output", help="write generated Mode B serving script to a chmod-600 file instead of stdout")
+    p_colab_serve.set_defaults(func=colab_hf.cmd_colab_serve)
+
+    p_local = sub.add_parser(
+        "local-model",
+        parents=[common],
+        help="connect a local (Apple Silicon / Lenovo M90n-1) or remote HTTPS OpenAI-compatible server to Antigravity",
+    )
+    local_sub = p_local.add_subparsers(dest="local_command")
+
+    p_local_run = local_sub.add_parser(
+        "run",
+        parents=[common],
+        help="route an OpenAI-compatible endpoint (llama-server, ollama, mlx_lm.server, vLLM) into Antigravity via GatewayProxy",
+    )
+    p_local_run.add_argument("--url", required=True, help="OpenAI-compatible base URL (e.g., http://127.0.0.1:8080/v1 or https://<tunnel>/v1)")
+    p_local_run.add_argument("--model", help="model name (or comma-separated list); if omitted, auto-discovers from GET <url>/models")
+    p_local_run.add_argument("--context", type=int, default=4096, help="context window tokens for settings.json budget sync (default: 4096)")
+    p_local_run.add_argument("--max-output", dest="max_output", type=int, help="max output tokens (clamped to <= context/2 to prevent ErrNoMessagesFit)")
+    p_local_run.add_argument("--api-key", dest="api_key", help="optional upstream bearer token (prefer --api-key-env to avoid shell history exposure)")
+    p_local_run.add_argument("--api-key-env", dest="api_key_env", help="environment variable name containing upstream bearer token (e.g., COLAB_SERVE_TOKEN)")
+    p_local_run.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow http:// for private RFC1918 or .local LAN hosts (e.g., Lenovo M90n-1)")
+    p_local_run.add_argument("--target", choices=LAUNCH_TARGETS, default="cli", help="Antigravity target: cli (default), ide, or app")
+    p_local_run.add_argument("--isolated", action="store_true", help="launch IDE/Desktop App with an isolated --user-data-dir")
+    p_local_run.add_argument("--debug-proxy", dest="debug_proxy", action="store_true", help="write redacted proxy request/response diagnostics JSONL")
+    p_local_run.add_argument("--proxy-log", dest="proxy_log", help="explicit file path for redacted proxy debug JSONL")
+    p_local_run.add_argument("--dry-run", dest="dry_run", action="store_true", help="validate URL, token budget, and settings without launching Antigravity")
+    p_local_run.add_argument("--json", dest="json_out", action="store_true", help="emit dry-run plan as JSON")
+    p_local_run.add_argument("agy_args", nargs=argparse.REMAINDER, help="extra arguments forwarded to Antigravity")
+    p_local_run.set_defaults(func=cmd_local_model_run)
+
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):
         parser.print_help()
@@ -7394,6 +7703,10 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "colab" and not getattr(args, "colab_command", None):
         p_colab.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "local-model" and not getattr(args, "local_command", None):
+        p_local.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.
