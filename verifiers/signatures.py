@@ -120,12 +120,15 @@ def verify_response_signature(
     req_hash = hash_exact_bytes(request_body)
     resp_hash = hash_exact_bytes(response_body)
 
+    signer_anchored = False
     if kind == "gateway":
         expected_text = f"{req_hash}:{resp_hash}"
         if not hmac.compare_digest(text, expected_text):
             return {"status": "failed", "verified": False, "reason": "gateway text hash mismatch", "signature_kind": kind}
-        if gateway_attestation is not None and not _matches_signer(gateway_attestation, signing_address, signing_algo):
-            return {"status": "failed", "verified": False, "reason": "signer does not match gateway_attestation", "signature_kind": kind}
+        if gateway_attestation is not None:
+            if not _matches_signer(gateway_attestation, signing_address, signing_algo):
+                return {"status": "failed", "verified": False, "reason": "signer does not match gateway_attestation", "signature_kind": kind}
+            signer_anchored = True
         provenance = "gateway_only"
     else:
         parts = text.rsplit(":", 2)
@@ -144,6 +147,7 @@ def verify_response_signature(
                     "reason": f"expected 1 matching model_attestation candidate, found {len(matches)}",
                     "signature_kind": kind,
                 }
+            signer_anchored = True
         provenance = "provider_tee"
 
     crypto_res = (
@@ -151,6 +155,13 @@ def verify_response_signature(
         if signing_algo == "ecdsa"
         else _verify_ed25519(text, signature, signing_address)
     )
+    if crypto_res.get("verified") and not signer_anchored:
+        crypto_res = {
+            "status": "unverified_signer",
+            "verified": False,
+            "signature_self_consistent": True,
+            "reason": "signature matches self-declared signer but no attestation anchor was provided",
+        }
     crypto_res["signature_kind"] = kind
     crypto_res["provenance"] = provenance
     crypto_res["request_hash"] = req_hash

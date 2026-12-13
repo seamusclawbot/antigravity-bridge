@@ -109,7 +109,17 @@ class TestResponseSignatures(unittest.TestCase):
             "signing_address": pub_hex,
             "signing_algo": "ed25519",
         }
-        self.assertTrue(verify_response_signature(payload, req, resp)["verified"])
+        # Without gateway_attestation anchor, must NOT report verified=True (H9)
+        unanchored = verify_response_signature(payload, req, resp)
+        self.assertFalse(unanchored["verified"])
+        self.assertEqual(unanchored["status"], "unverified_signer")
+        # With matching gateway_attestation anchor, succeeds
+        self.assertTrue(
+            verify_response_signature(
+                payload, req, resp,
+                gateway_attestation={"signing_address": pub_hex, "signing_algo": "ed25519"},
+            )["verified"]
+        )
 
         # 404, error_code, missing signature_kind -> unavailable
         self.assertEqual(verify_response_signature(payload, req, resp, http_status=404)["status"], "unavailable")
@@ -126,6 +136,11 @@ class TestOhttpAndComposeManager(unittest.TestCase):
         cfg = b"\x01\x00\x20" + b"\xaa" * 32
         sig = priv.sign(cfg).hex()
         att = {"signing_key": pub_hex, "key_config": cfg.hex(), "signature": sig}
+
+        # Without gateway_attestation anchor, OHTTP must not return verified=True (M1)
+        unanchored_ohttp = verify_ohttp_signature(att, ohttp_key_config=cfg.hex())
+        self.assertFalse(unanchored_ohttp["verified"])
+        self.assertEqual(unanchored_ohttp["status"], "self_consistent_unverified")
 
         self.assertTrue(
             verify_ohttp_signature(
@@ -179,8 +194,19 @@ class TestIntelTdxVerifier(unittest.TestCase):
         now_secs = int(datetime(2025, 6, 20, 0, 0, 0, tzinfo=timezone.utc).timestamp())
 
         res = verify_tdx_quote(raw_quote, collateral=collateral, now_secs=now_secs)
-        self.assertTrue(res["verified"])
+        # Nonce-free quote verification must not report verified=True (M3)
+        self.assertFalse(res["verified"])
+        self.assertEqual(res["status"], "verified_no_nonce")
         self.assertEqual(res["tcb_status"], "UpToDate")
+        # Measurement registers must always be returned (G-C1)
+        self.assertIn("measurements", res)
+        self.assertEqual(len(res["measurements"]["mr_td"]), 96)
+        # Caller-pinned mr_td mismatch must fail closed (G-C1)
+        bad_pin = verify_tdx_quote(
+            raw_quote, collateral=collateral, now_secs=now_secs, expected_mr_td="00" * 48
+        )
+        self.assertEqual(bad_pin["status"], "failed")
+        self.assertFalse(bad_pin["verified"])
 
         # Tampered quote body must fail ECDSA signature verification
         tampered = bytearray(raw_quote)
@@ -307,7 +333,12 @@ class TestNvidiaGpuVerifier(unittest.TestCase):
         ch_digest = hashlib.sha256((ch_nonce + ch_pub).encode("utf-8")).hexdigest()
         ch_item = {"nonce": ch_nonce, "e2e_pubkey": ch_pub, "report_data": ch_digest + "00" * 32, "gpu_evidence": [{}]}
         self.assertEqual(verify_chutes_gpu_evidence(ch_item)["status"], "unavailable")
-        self.assertTrue(verify_chutes_gpu_evidence(ch_item, spdm_verifier=lambda _e, _c: {"status": "verified", "verified": True})["verified"])
+        self.assertTrue(verify_chutes_gpu_evidence(ch_item, expected_nonce=ch_nonce, spdm_verifier=lambda _e, _c: {"status": "verified", "verified": True})["verified"])
+        # Mismatched expected_nonce must fail closed (G-M10)
+        self.assertEqual(
+            verify_chutes_gpu_evidence(ch_item, expected_nonce="00" * 32, spdm_verifier=lambda _e, _c: {"status": "verified", "verified": True})["status"],
+            "failed",
+        )
 
     def test_nras_rejects_alg_confusion_missing_nonce_and_bad_per_gpu_claims(self):
         priv = ec.generate_private_key(ec.SECP384R1())
@@ -449,10 +480,11 @@ class TestSummaryOverallGuardrail(unittest.TestCase):
             "label": "evidence",
             "status": "unverified",
             "errors": [],
+            "validation": {"valid": True, "checks": {"request_nonce": True, "report_data": True, "tls_fingerprint": True}},
             "freshness": {"fresh": True},
             "verification_summary": {
-                "request_binding": "verified",
-                "tls_binding": "verified",
+                "request_binding": "consistent",
+                "tls_binding": "pinned",
                 "ohttp_signature": "verified",
                 "gateway_quote": "verified",
                 "model_execution": "unverified",
@@ -501,9 +533,16 @@ class TestSummaryOverallGuardrail(unittest.TestCase):
             if "/attestation/report" in url:
                 qs = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
                 nonce = qs["nonce"][0]
+                prefix = bytes.fromhex(acct.address[2:]).ljust(32, b"\x00")
+                rd_hex = (prefix + bytes.fromhex(nonce)).hex()
                 return _FakeResp(json.dumps({
                     "request_nonce": nonce,
-                    "gateway_attestation": {"request_nonce": nonce},
+                    "gateway_attestation": {
+                        "request_nonce": nonce,
+                        "report_data": rd_hex,
+                        "signing_address": acct.address,
+                        "signing_algo": "ecdsa",
+                    },
                     "model_attestations": [{"model_name": model, "signing_address": acct.address, "signing_algo": "ecdsa"}],
                 }).encode("utf-8"))
             if "/attestation/pins" in url or "/attestation/ita-token" in url:
@@ -534,9 +573,34 @@ class TestSummaryOverallGuardrail(unittest.TestCase):
             opener=fake_opener,
         )
         self.assertEqual(out["chat_id"], "chatcmpl-123")
+        self.assertEqual(out["status"], "verified")
         self.assertTrue(out["signature_verification"]["verified"])
         self.assertEqual(out["signature_verification"]["provenance"], "provider_tee")
         self.assertEqual(out["verification_summary"]["overall"], "unverified")
+
+        # Preflight failure must abort BEFORE POSTing /chat/completions (G-H1)
+        chat_called = {"count": 0}
+        def failing_preflight_opener(req, timeout=20):
+            if "/attestation/report" in req.full_url:
+                return _FakeResp(json.dumps({"request_nonce": "00" * 32}).encode("utf-8"))
+            if "/attestation/pins" in req.full_url or "/attestation/ita-token" in req.full_url:
+                return _FakeResp(b"{}")
+            if req.full_url.endswith("/chat/completions"):
+                chat_called["count"] += 1
+                return _FakeResp(resp_bytes)
+            raise AssertionError(f"unexpected url: {req.full_url}")
+
+        aborted = verify_chat_completion(
+            "https://example.test/v1",
+            "sk-fake-example.invalid",
+            model,
+            include_tls_fingerprint=False,
+            verify_crypto=False,
+            opener=failing_preflight_opener,
+        )
+        self.assertEqual(chat_called["count"], 0)
+        self.assertIsNone(aborted["chat_id"])
+        self.assertEqual(aborted["status"], "unverified")
 
 
 if __name__ == "__main__":

@@ -25,6 +25,10 @@ def log(entry):
         log_path = Path(LOG)
         log_path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
         fd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            pass
         with os.fdopen(fd, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry) + "\n")
 
@@ -59,14 +63,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         cl_raw = (self.headers.get("Content-Length") or "0").strip()
         if not cl_raw.isdigit() or int(cl_raw) > 10 * 1024 * 1024:
+            self.close_connection = True
             self._json({"error": {"message": "invalid or oversized Content-Length"}}, 400)
             return
         n = int(cl_raw)
         raw = self.rfile.read(n).decode("utf-8", "replace")
         try:
-            body = json.loads(raw)
+            parsed = json.loads(raw)
         except ValueError:
-            body = {"_raw": raw}
+            parsed = {"_raw": raw}
+        body = parsed if isinstance(parsed, dict) else {"_value": parsed}
         model = body.get("model", "?")
         log({"method": "POST", "path": self.path, "model": model,
              "keys": sorted(body.keys()),

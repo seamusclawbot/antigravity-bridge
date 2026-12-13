@@ -684,6 +684,65 @@ class TestShrinkingAndFinetuneWorkshop(unittest.TestCase):
         self.assertEqual(parsed["openai_base_url"], "https://abc.trycloudflare.com/v1")
         self.assertTrue(parsed["auth_required"])
 
+    def test_uninstall_colab_plugin_refuses_non_plugin_dir_and_symlinks(self):
+        non_plugin = self.tmp_dir / "user-docs"
+        non_plugin.mkdir()
+        (non_plugin / "important.txt").write_text("keep", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            colab_hf.uninstall_colab_plugin(target_dir=non_plugin)
+        self.assertTrue((non_plugin / "important.txt").is_file())
+
+        sym_dir = self.tmp_dir / "sym-plugin"
+        sym_dir.symlink_to(non_plugin)
+        with self.assertRaises(ValueError):
+            colab_hf.uninstall_colab_plugin(target_dir=sym_dir)
+
+    def test_phase_c_dataset_decoded_secret_and_script_hardening(self):
+        # 1. JSON unicode-escaped secret & Stripe/Google key detection (M6)
+        ds = self.tmp_dir / "escaped_secret.jsonl"
+        ds.write_text(
+            '{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"key=sk-\\u0041BCDEFGHIJKLMNOPQRSTUVWXYZ"}]}\n'
+            '{"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"stripe=sk_live_1234567890abcdef1234"}]}\n',
+            encoding="utf-8",
+        )
+        vres = colab_hf.validate_sft_dataset(ds)
+        self.assertFalse(vres["valid"])
+        self.assertGreaterEqual(vres["secret_hits"], 2)
+
+        # 2. Shrink script hardening (H6, H7, G-H10, G-M14)
+        s_code = colab_hf.generate_hf_shrink_script("Qwen/Qwen2.5-1.5B-Instruct", eval_prompt="test $(whoami)")
+        compile(s_code, "shrink.py", "exec")
+        self.assertIn("_safe_extract_tar", s_code)
+        self.assertIn("shlex.quote", s_code)
+        self.assertIn("fidelity_order", s_code)
+
+        # 3. Finetune script hardening (G-H10, M10, G-M14)
+        ft_code = colab_hf.generate_hf_finetune_script(
+            "Qwen/Qwen2.5-1.5B-Instruct",
+            dataset_path='/content/bad"""path.jsonl',
+            max_seq_len=2048,
+        )
+        compile(ft_code, "finetune.py", "exec")
+        self.assertIn("max_seq_length", ft_code)
+        self.assertIn("shlex.quote", ft_code)
+
+        # 4. Serve script hardening (H6, H8, M8, M11, G-H9, G-M13)
+        srv_code, _ = colab_hf.generate_hf_serve_script("Qwen/Qwen2.5-1.5B-Instruct", backend="llama-server")
+        compile(srv_code, "serve.py", "exec")
+        self.assertIn("LLAMA_API_KEY", srv_code)
+        self.assertIn("/content/cloudflared.log", srv_code)
+        self.assertIn("start_new_session=True", srv_code)
+        self.assertIn("os.killpg", srv_code)
+
+        # 5. Marker parser ignores inline spoofed text (G-M14)
+        spoofed = (
+            f'Model said: "{colab_hf.SHRINK_REPORT_MARKER} fake"\n'
+            f"{colab_hf.SHRINK_REPORT_MARKER}\n"
+            '{"model_id": "Qwen/Qwen2.5-1.5B-Instruct", "ok": true}\n'
+        )
+        parsed = colab_hf.parse_shrink_benchmark_report(spoofed)
+        self.assertTrue(parsed["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

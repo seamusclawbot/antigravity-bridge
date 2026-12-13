@@ -13,6 +13,10 @@ import time
 import urllib.parse
 from typing import Any, Dict, List, Optional, Set
 
+MAX_TDX_QUOTE_BYTES = 256 * 1024        # 256 KiB
+MAX_EVENT_LOG_BYTES = 4 * 1024 * 1024   # 4 MiB
+MAX_EVENT_LOG_ENTRIES = 10_000
+
 
 def _validate_pccs_url(url: str) -> str:
     u = (url or "").strip()
@@ -38,19 +42,23 @@ def _validate_pccs_url(url: str) -> str:
 
 def _decode_quote_bytes(value: Any) -> Optional[bytes]:
     if isinstance(value, (bytes, bytearray)):
-        return bytes(value)
+        return bytes(value) if len(value) <= MAX_TDX_QUOTE_BYTES else None
     if not isinstance(value, str) or not value.strip():
+        return None
+    if len(value) > MAX_TDX_QUOTE_BYTES * 2 + 16:
         return None
     text = value.strip()
     if text.lower().startswith("0x"):
         text = text[2:]
     if len(text) % 2 == 0 and all(c in "0123456789abcdefABCDEF" for c in text):
         try:
-            return bytes.fromhex(text)
+            raw = bytes.fromhex(text)
+            return raw if len(raw) <= MAX_TDX_QUOTE_BYTES else None
         except ValueError:
             pass
     try:
-        return base64.b64decode(value.strip(), validate=True)
+        raw = base64.b64decode(value.strip(), validate=True)
+        return raw if len(raw) <= MAX_TDX_QUOTE_BYTES else None
     except Exception:
         return None
 
@@ -82,9 +90,13 @@ def compute_mr_config_id(app_compose: str) -> bytes:
 def replay_rtmr3(event_log: Any) -> bytes:
     """Replay RTMR3 over IMR=3 event_log entries using SHA-384."""
     if isinstance(event_log, str):
+        if len(event_log) > MAX_EVENT_LOG_BYTES:
+            raise ValueError("event_log exceeds maximum size")
         event_log = json.loads(event_log)
     if not isinstance(event_log, list):
         raise TypeError("event_log must be a list")
+    if len(event_log) > MAX_EVENT_LOG_ENTRIES:
+        raise ValueError("event_log exceeds maximum entry count")
     rtmr3 = b"\x00" * 48
     for entry in event_log:
         if not isinstance(entry, dict) or entry.get("imr") != 3:
@@ -134,6 +146,8 @@ def _check_report_data(
         return "missing signing_address for report_data check"
     ident = _parse_hex_bytes(signing_address)
     algo = signing_algo.lower() if isinstance(signing_algo, str) else None
+    if algo is not None and algo not in ("ecdsa", "ed25519"):
+        return f"unsupported signing_algo: {algo}"
     if ident is None or (algo == "ecdsa" and len(ident) != 20) or (algo == "ed25519" and len(ident) != 32) or (algo is None and len(ident) not in (20, 32)):
         return "invalid signing_address"
     if include_tls_fingerprint:
@@ -158,6 +172,9 @@ def verify_tdx_quote(
     include_tls_fingerprint: bool = True,
     app_compose: Optional[str] = None,
     event_log: Optional[List[Dict[str, Any]]] = None,
+    expected_mr_td: Optional[str] = None,
+    expected_mr_config_id: Optional[str] = None,
+    expected_rt_mr3: Optional[str] = None,
     collateral: Any = None,
     pccs_url: Optional[str] = None,
     now_secs: Optional[int] = None,
@@ -178,9 +195,18 @@ def verify_tdx_quote(
     except Exception as exc:
         return {"status": "failed", "verified": False, "reason": f"quote parse error: {type(exc).__name__}"}
 
+    mr_td_bytes = bytes(getattr(td_report, "mr_td", b""))
+    mr_config_bytes = bytes(getattr(td_report, "mr_config_id", b""))
+    rt_mr3_bytes = bytes(getattr(td_report, "rt_mr3", b""))
+    measurements = {
+        "mr_td": mr_td_bytes.hex(),
+        "mr_config_id": mr_config_bytes.hex(),
+        "rt_mr3": rt_mr3_bytes.hex(),
+    }
+
     td_attrs = bytes(getattr(td_report, "td_attributes", b""))
     if not td_attrs or (td_attrs[0] & 1) != 0:
-        return {"status": "failed", "verified": False, "reason": "TDX debug mode is enabled"}
+        return {"status": "failed", "verified": False, "reason": "TDX debug mode is enabled", "measurements": measurements}
 
     if collateral is not None:
         if isinstance(collateral, dcap_qvl.QuoteCollateralV3):
@@ -190,23 +216,23 @@ def verify_tdx_quote(
         elif isinstance(collateral, str):
             coll_obj = dcap_qvl.QuoteCollateralV3.from_json(collateral)
         else:
-            return {"status": "failed", "verified": False, "reason": "invalid collateral type"}
+            return {"status": "failed", "verified": False, "reason": "invalid collateral type", "measurements": measurements}
     else:
         raw_url = (pccs_url or "").strip() or dcap_qvl.PHALA_PCCS_URL
         try:
             url = _validate_pccs_url(raw_url)
         except ValueError as exc:
-            return {"status": "failed", "verified": False, "reason": str(exc)}
+            return {"status": "failed", "verified": False, "reason": str(exc), "measurements": measurements}
         try:
             coll_obj = _run_coro_factory(lambda: dcap_qvl.get_collateral(url, raw_quote))
         except Exception as exc:
-            return {"status": "unavailable", "verified": False, "reason": f"collateral fetch error: {type(exc).__name__}"}
+            return {"status": "unavailable", "verified": False, "reason": f"collateral fetch error: {type(exc).__name__}", "measurements": measurements}
 
     ts = int(time.time()) if now_secs is None else int(now_secs)
     try:
         vr = dcap_qvl.verify(raw_quote, coll_obj, ts)
     except Exception as exc:
-        return {"status": "failed", "verified": False, "reason": f"dcap-qvl verify error: {type(exc).__name__}: {exc}"}
+        return {"status": "failed", "verified": False, "reason": f"dcap-qvl verify error: {type(exc).__name__}: {exc}", "measurements": measurements}
 
     allowed_tcb = accepted_tcb_statuses if accepted_tcb_statuses is not None else {"UpToDate"}
     if vr.status not in allowed_tcb:
@@ -216,36 +242,69 @@ def verify_tdx_quote(
             "reason": f"unacceptable TCB status: {vr.status}",
             "tcb_status": vr.status,
             "advisory_ids": list(vr.advisory_ids),
+            "measurements": measurements,
         }
+
+    # Caller-pinned reference measurements (strict workload identity)
+    pinned_checks = False
+    for reg_name, actual_bytes, expected_hex in (
+        ("mr_td", mr_td_bytes, expected_mr_td),
+        ("mr_config_id", mr_config_bytes, expected_mr_config_id),
+        ("rt_mr3", rt_mr3_bytes, expected_rt_mr3),
+    ):
+        if expected_hex is not None:
+            pinned_checks = True
+            exp_bytes = _parse_hex_bytes(expected_hex, expected_len=48)
+            if exp_bytes is None or not hmac.compare_digest(actual_bytes, exp_bytes):
+                return {
+                    "status": "failed",
+                    "verified": False,
+                    "reason": f"pinned {reg_name} mismatch",
+                    "measurements": measurements,
+                }
 
     if app_compose is not None:
         expected_mr_config = compute_mr_config_id(app_compose)
-        if not hmac.compare_digest(bytes(td_report.mr_config_id), expected_mr_config):
-            return {"status": "failed", "verified": False, "reason": "mr_config_id mismatch with app_compose"}
+        if not hmac.compare_digest(mr_config_bytes, expected_mr_config):
+            return {"status": "failed", "verified": False, "reason": "mr_config_id mismatch with app_compose", "measurements": measurements}
 
     if event_log is not None:
         try:
             expected_rtmr3 = replay_rtmr3(event_log)
         except Exception as exc:
-            return {"status": "failed", "verified": False, "reason": f"event_log replay error: {exc}"}
-        if not hmac.compare_digest(bytes(td_report.rt_mr3), expected_rtmr3):
-            return {"status": "failed", "verified": False, "reason": "rt_mr3 mismatch with event_log"}
+            return {"status": "failed", "verified": False, "reason": f"event_log replay error: {exc}", "measurements": measurements}
+        if not hmac.compare_digest(rt_mr3_bytes, expected_rtmr3):
+            return {"status": "failed", "verified": False, "reason": "rt_mr3 mismatch with event_log", "measurements": measurements}
 
-    if nonce is not None:
-        rd_err = _check_report_data(
-            bytes(td_report.report_data),
-            nonce=nonce,
-            signing_address=signing_address,
-            signing_algo=signing_algo,
-            tls_cert_fingerprint=tls_cert_fingerprint,
-            include_tls_fingerprint=include_tls_fingerprint,
-        )
-        if rd_err is not None:
-            return {"status": "failed", "verified": False, "reason": rd_err}
+    if nonce is None:
+        return {
+            "status": "verified_no_nonce",
+            "verified": False,
+            "nonce_bound": False,
+            "measurements_pinned": pinned_checks,
+            "tcb_status": vr.status,
+            "advisory_ids": list(vr.advisory_ids),
+            "measurements": measurements,
+            "reason": "quote signature valid but no client nonce was bound",
+        }
+
+    rd_err = _check_report_data(
+        bytes(td_report.report_data),
+        nonce=nonce,
+        signing_address=signing_address,
+        signing_algo=signing_algo,
+        tls_cert_fingerprint=tls_cert_fingerprint,
+        include_tls_fingerprint=include_tls_fingerprint,
+    )
+    if rd_err is not None:
+        return {"status": "failed", "verified": False, "reason": rd_err, "measurements": measurements}
 
     return {
         "status": "verified",
         "verified": True,
+        "nonce_bound": True,
+        "measurements_pinned": pinned_checks,
         "tcb_status": vr.status,
         "advisory_ids": list(vr.advisory_ids),
+        "measurements": measurements,
     }

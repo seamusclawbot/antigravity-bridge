@@ -4,6 +4,24 @@ All notable changes to `nearai-antigravity` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-13
+
+### Security & Hardening (Dual-Peer NEAR AI + Grok `grok-4.7` Audit Remediation)
+- **Phase A — Critical Reliability, Crash & Data-Safety Fixes:**
+  - Prevented indefinite `nearai-agent-runner` / `pro exec` stdin hangs on idle non-TTY pipes (`os.fstat` + `select.select`), added Anthropic/thinking block extraction, bounded SSE line reading (`_iter_sse_lines_bounded`), fail-closed handling on truncated/premature-EOF streams, and plain-text `HTTPError` / `http.client.HTTPException` handling.
+  - Fixed `pick_curses()` `UnboundLocalError`, `_append_private_line()` double-close `fd`, and `smoke-test --e2ee` `TypeError` + string `--e2ee-version` parsing.
+  - Prevented `sync_custom_models()` from overwriting corrupt `settings.json`, propagated `sync_jetski_state()` errors, failed closed on unreadable/limit-less `jetski_state.pbtxt`, guarded `_fetch_catalog()` against empty/error overwrites, and fixed `_fetch_privacy_metadata()` auth/paging/`privacy_complete` caching.
+  - Hardened all 3 plugin installers/uninstallers (`nearai-pro`, `colab-hf`, `grok`) against arbitrary `shutil.rmtree`, symlinks, and unintended shared-launcher removal; fixed `--isolated` `..` traversal & dotted-stem collisions; enforced TEE filtering on `include` and `tiers` for `attestation_required` profiles.
+- **Phase B — Cryptography, Attestation, E2EE & `GatewayProxy` Hardening:**
+  - Returned TDX measurement registers (`mr_td`, `mr_config_id`, `rt_mr3`) with caller-pinned reference verification, removed server self-pinning of `app_compose`/`event_log`, required client nonce for `verified: True`, capped quote/event-log sizes, and enforced strict `signing_algo` allowlists.
+  - Required attestation anchors in `verifiers/signatures.py` and `verify_ohttp_signature()`, required per-GPU `secboot=True` and `dbgstat="disabled"` plus Chutes client-nonce binding in `verifiers/nvidia.py`, gated `verify_chat_completion()` on preflight attestation, bound live HTTPS TLS SPKI, and reserved `"verified"` labels for cryptographic checks.
+  - Hardened `E2EETransport` URL/origin/path/stream bounds and failed closed (`403`) on non-E2EE POST paths in `GatewayProxy --e2ee`; closed `HTTPError` sockets on retry; blocked IPv4-mapped IPv6 SSRF & unflagged HTTPS LAN URLs; rejected non-finite `1e309` JSON floats and duplicate `Content-Length` headers; wired profile `strip_effort` to `GatewayProxy`.
+- **Phase C — `colab_hf.py` & `grok_peer.py` Hardening:**
+  - Added TarSlip/ZipSlip-safe archive extraction, `shlex.quote` command escaping, `dataset_path` docstring sanitization, scoped `LD_LIBRARY_PATH`, `cloudflared` log-file draining & dual-process polling, `start_new_session=True` + `os.killpg` re-entrant cleanup, `LLAMA_API_KEY`/`VLLM_API_KEY` env-var auth, `SFTTrainer` `MAX_SEQ_LEN` forwarding, decoded-JSON secret scanning, and symlink-safe atomic `.bak` + `fcntl.flock` on `mcp_config.json`.
+  - Restricted `grok-live` agent to read-only codebase tools with prompt-injection guardrails, separated `installed` vs `authenticated` status in `detect_grok_auth()`, hardened binary probing, and updated `grok-second-opinion` `curl` example to keep `XAI_API_KEY` out of argv.
+- **Phase D — CLI Polish, Tooling, Packaging/CI & Regression Tests:**
+  - Fixed `pro benchmark` (`--offline`, `%` format crash, atomic cache merge, latency denominator, unknown cost, `--refresh`), word-boundary scoring in `pro recommend`, `parse_selection` range clamping, `--min-context` finite guard, `tools/mock_gateway.py` & `tools/check_gateway_openapi.py`, aligned `pyproject.toml` (`requires-python = ">=3.10"`) and CI `tools/*.py` compilation, cleaned up docs/scratch files, and expanded the offline test suite to **125 passing tests**.
+
 ## [1.3.0] - 2026-12-12
 
 ### Added

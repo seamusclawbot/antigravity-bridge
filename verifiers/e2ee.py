@@ -8,8 +8,11 @@ stdlib-only. Install with:
 from __future__ import annotations
 
 import asyncio
+import ipaddress
+import posixpath
 import threading
 import time
+import urllib.parse
 from typing import Dict, Iterator, Optional, Tuple
 
 
@@ -28,6 +31,36 @@ E2EE_SUPPORTED_SUFFIXES = (
 )
 
 MAX_E2EE_SSE_SECONDS = 600.0
+MAX_E2EE_RESPONSE_BYTES = 32 * 1024 * 1024  # 32 MiB
+
+
+def _validate_e2ee_url(url: str) -> str:
+    """Validate that an E2EE URL is https:// (or loopback http://) without userinfo/control chars."""
+    u = (url or "").strip()
+    if not u or any(ord(c) <= 0x20 or ord(c) == 0x7F for c in u):
+        raise ValueError("E2EE URL must be non-empty without whitespace or control characters")
+    p = urllib.parse.urlsplit(u)
+    if p.scheme not in ("https", "http") or not p.hostname:
+        raise ValueError("E2EE URL must use https:// (or loopback http://)")
+    if p.username is not None or p.password is not None or p.fragment:
+        raise ValueError("E2EE URL must not contain userinfo or fragment")
+    host = p.hostname.strip().lower()
+    is_loopback = host in ("localhost", "127.0.0.1", "::1")
+    if not is_loopback:
+        try:
+            ip = ipaddress.ip_address(host)
+            if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+                ip = ip.ipv4_mapped
+            is_loopback = ip.is_loopback
+            if ip.is_link_local or ip.is_unspecified or ip.is_multicast:
+                raise ValueError("E2EE URL host is a blocked link-local, unspecified, or multicast address")
+        except ValueError as exc:
+            if "blocked" in str(exc):
+                raise
+            is_loopback = False
+    if p.scheme == "http" and not is_loopback:
+        raise ValueError("E2EE URL requires https:// (http:// is only permitted for loopback hosts)")
+    return urllib.parse.urlunsplit((p.scheme, p.netloc, p.path.rstrip("/"), p.query, ""))
 
 
 def is_e2ee_available() -> bool:
@@ -50,9 +83,16 @@ def e2ee_sdk_version() -> str:
 
 
 def supports_e2ee_path(url: str) -> bool:
-    """Return True if the upstream URL path is an E2EE-capable inference endpoint."""
-    clean = url.split("?", 1)[0].rstrip("/")
-    return any(clean.endswith(sfx) for sfx in E2EE_SUPPORTED_SUFFIXES)
+    """Return True if the normalized upstream URL path is an E2EE-capable inference endpoint."""
+    raw = (url or "").strip()
+    if not raw:
+        return False
+    parsed = urllib.parse.urlsplit(raw)
+    decoded = urllib.parse.unquote(parsed.path or "")
+    if "\\" in decoded or any(seg in (".", "..") for seg in decoded.split("/")):
+        return False
+    norm = posixpath.normpath(decoded).rstrip("/").lower()
+    return any(norm.endswith(sfx) for sfx in E2EE_SUPPORTED_SUFFIXES)
 
 
 class E2EEUnavailableError(RuntimeError):
@@ -81,7 +121,8 @@ class E2EETransport:
             raise E2EEUnavailableError(_INSTALL_HINT)
         if e2ee_version not in (3, 4):
             raise ValueError("e2ee_version must be 3 or 4, got: %r" % (e2ee_version,))
-        self.base_url = base_url.rstrip("/")
+        self.base_url = _validate_e2ee_url(base_url).rstrip("/")
+        self._base_parts = urllib.parse.urlsplit(self.base_url)
         self.e2ee_version = int(e2ee_version)
         self.signing_algo = signing_algo
         self.timeout = float(timeout)
@@ -137,6 +178,12 @@ class E2EETransport:
         """
         if self._closed:
             raise RuntimeError("E2EETransport is closed")
+        safe_url = _validate_e2ee_url(url)
+        req_parts = urllib.parse.urlsplit(safe_url)
+        if (req_parts.scheme, req_parts.netloc) != (self._base_parts.scheme, self._base_parts.netloc):
+            raise ValueError("E2EE request URL origin does not match configured base_url")
+        if not supports_e2ee_path(safe_url):
+            raise ValueError("E2EE request path is not an E2EE-capable endpoint: %s" % req_parts.path)
 
         req_timeout = float(timeout if timeout is not None else self.timeout)
         req_headers = {
@@ -155,7 +202,7 @@ class E2EETransport:
                 try:
                     req = httpx.Request(
                         method=method,
-                        url=url,
+                        url=safe_url,
                         headers=req_headers,
                         content=body if body is not None else b"",
                     )
@@ -170,7 +217,7 @@ class E2EETransport:
                         while True:
                             rem = sse_deadline - time.monotonic()
                             if rem <= 0:
-                                break
+                                raise TimeoutError("E2EE SSE stream exceeded maximum duration")
                             try:
                                 chunk = await asyncio.wait_for(
                                     ait.__anext__(), timeout=min(req_timeout, rem)
@@ -180,9 +227,23 @@ class E2EETransport:
                             if chunk:
                                 await chunk_q.put((bytes(chunk), None))
                     else:
-                        data = await asyncio.wait_for(resp.aread(), timeout=req_timeout)
-                        if data:
-                            await chunk_q.put((bytes(data), None))
+                        deadline = time.monotonic() + req_timeout
+                        buf = bytearray()
+                        ait = resp.aiter_bytes().__aiter__()
+                        while True:
+                            rem = deadline - time.monotonic()
+                            if rem <= 0:
+                                raise TimeoutError("E2EE response read exceeded timeout")
+                            try:
+                                chunk = await asyncio.wait_for(ait.__anext__(), timeout=rem)
+                            except StopAsyncIteration:
+                                break
+                            if chunk:
+                                if len(buf) + len(chunk) > MAX_E2EE_RESPONSE_BYTES:
+                                    raise ValueError("E2EE response exceeded %d-byte limit" % MAX_E2EE_RESPONSE_BYTES)
+                                buf.extend(chunk)
+                        if buf:
+                            await chunk_q.put((bytes(buf), None))
                 except asyncio.CancelledError:
                     raise
                 except BaseException as exc:
@@ -190,7 +251,7 @@ class E2EETransport:
                         meta_fut.set_exception(exc)
                     else:
                         try:
-                            await chunk_q.put((None, exc))
+                            await asyncio.wait_for(chunk_q.put((None, exc)), timeout=5.0)
                         except Exception:
                             pass
                 finally:
@@ -200,8 +261,8 @@ class E2EETransport:
                         except Exception:
                             pass
                     try:
-                        chunk_q.put_nowait((None, None))
-                    except asyncio.QueueFull:
+                        await asyncio.wait_for(chunk_q.put((None, None)), timeout=5.0)
+                    except Exception:
                         pass
 
             task = self._loop.create_task(_drive())

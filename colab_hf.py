@@ -15,12 +15,15 @@ Google Colab GPU integration for Antigravity:
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
 import re
 import secrets
+import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -29,6 +32,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, Optional
+
+try:
+    import fcntl as _fcntl
+except ImportError:  # Windows
+    _fcntl = None
 
 COLAB_PLUGIN_NAME = "colab-hf"
 COLAB_MCP_SERVER_KEY = "colab-mcp"
@@ -421,9 +429,9 @@ def estimate_kv_cache_gb(
         # 2 tensors (K and V) * layers * kv_heads * head_dim * context_length * bytes_per_elem
         kv_bytes = 2 * layers * kv_heads * head_dim * context_length * kv_bytes_per_elem * batch_size
         return kv_bytes / (1024 ** 3)
-    # Conservative fallback when architecture dims are missing (~0.08 GiB per 1B params at 4096 ctx)
+    # Conservative fallback when architecture dims are missing (~0.15 GiB per 1B params at 4096 ctx)
     params_b = max(0.1, float(arch.get("params_billions") or 1.0))
-    return 0.08 * params_b * (context_length / 4096.0) * batch_size
+    return 0.15 * params_b * (context_length / 4096.0) * batch_size
 
 
 def estimate_model_fit(
@@ -692,11 +700,26 @@ def estimate_runway_hours(usable_kwh: float, net_load_kw: float) -> float:
 _DATASET_SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("private_key_block", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
     ("api_key_sk", re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b")),
+    ("stripe_live_key", re.compile(r"\bsk_live_[A-Za-z0-9]{16,}\b")),
+    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
     ("aws_access_key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     ("github_token", re.compile(r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
     ("xai_api_key", re.compile(r"\bxai-[A-Za-z0-9_-]{16,}\b")),
     ("hf_token", re.compile(r"\bhf_[A-Za-z0-9]{20,}\b")),
 )
+
+
+def _iter_json_strings(obj: Any):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            if isinstance(k, str):
+                yield k
+            yield from _iter_json_strings(v)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from _iter_json_strings(item)
 _VALID_CHAT_ROLES = {"system", "user", "assistant", "tool"}
 
 
@@ -951,9 +974,11 @@ def validate_sft_dataset(
                 continue
 
             # Secret hygiene check first (never leak credentials to non-TEE Colab VMs).
+            line_secret_hit = False
             for pat_name, pat in _DATASET_SECRET_PATTERNS:
                 if pat.search(line):
                     secret_hits += 1
+                    line_secret_hit = True
                     if len(errors) < 25:
                         errors.append(
                             f"line {line_no}: potential secret detected ({pat_name}); "
@@ -967,6 +992,22 @@ def validate_sft_dataset(
                 if len(errors) < 25:
                     errors.append(f"line {line_no}: invalid JSON ({exc})")
                 continue
+
+            # Also scan decoded JSON strings so unicode escapes (e.g. sk-\u0041...) cannot bypass scanning.
+            if not line_secret_hit:
+                for decoded_s in _iter_json_strings(obj):
+                    for pat_name, pat in _DATASET_SECRET_PATTERNS:
+                        if pat.search(decoded_s):
+                            secret_hits += 1
+                            line_secret_hit = True
+                            if len(errors) < 25:
+                                errors.append(
+                                    f"line {line_no}: potential secret detected in decoded JSON ({pat_name}); "
+                                    "sanitize dataset before sending to non-TEE Google Colab"
+                                )
+                            break
+                    if line_secret_hit:
+                        break
 
             if not isinstance(obj, dict):
                 if len(errors) < 25:
@@ -1097,6 +1138,7 @@ Privacy note    : Google Colab is NOT a hardware-attested TEE. Use public/saniti
 import importlib.util
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1121,10 +1163,16 @@ def run_cmd(cmd, cwd=None, capture=False):
     print("$", " ".join(str(c) for c in cmd), flush=True)
     env = os.environ.copy()
     if cmd:
-        bin_dir = str(Path(str(cmd[0])).parent)
-        if os.path.isdir(bin_dir):
-            prev_ld = env.get("LD_LIBRARY_PATH", "")
-            env["LD_LIBRARY_PATH"] = f"{{bin_dir}}:{{prev_ld}}" if prev_ld else bin_dir
+        try:
+            exe_path = Path(str(cmd[0]))
+            if exe_path.is_absolute():
+                resolved_parent = exe_path.parent.resolve()
+                resolved_llama = LLAMA_CPP_DIR.resolve()
+                resolved_parent.relative_to(resolved_llama)
+                prev_ld = env.get("LD_LIBRARY_PATH", "")
+                env["LD_LIBRARY_PATH"] = f"{{resolved_parent}}:{{prev_ld}}" if prev_ld else str(resolved_parent)
+        except (OSError, ValueError):
+            pass
     if capture:
         return subprocess.run(
             cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True
@@ -1206,12 +1254,30 @@ def _try_download_prebuilt_llama_cpp():
     archive_path = prebuilt_dir / chosen["name"]
     print(f"Downloading prebuilt llama.cpp release: {{chosen['name']}} ...", flush=True)
     urllib.request.urlretrieve(dl_url, str(archive_path))
+    def _safe_extract_tar(tf, dest_dir):
+        dest_resolved = Path(dest_dir).resolve()
+        for member in tf.getmembers():
+            if member.issym() or member.islnk() or member.isdev():
+                raise ValueError(f"Refusing unsafe tar member: {{member.name}}")
+            target = (dest_resolved / member.name).resolve()
+            target.relative_to(dest_resolved)
+        tf.extractall(dest_resolved)
+
+    def _safe_extract_zip(zf, dest_dir):
+        dest_resolved = Path(dest_dir).resolve()
+        for info in zf.infolist():
+            if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                raise ValueError(f"Refusing symlink zip member: {{info.filename}}")
+            target = (dest_resolved / info.filename).resolve()
+            target.relative_to(dest_resolved)
+        zf.extractall(dest_resolved)
+
     if archive_path.name.endswith(".tar.gz"):
         with tarfile.open(archive_path, "r:gz") as tf:
-            tf.extractall(prebuilt_dir)
+            _safe_extract_tar(tf, prebuilt_dir)
     else:
         with zipfile.ZipFile(archive_path, "r") as zf:
-            zf.extractall(prebuilt_dir)
+            _safe_extract_zip(zf, prebuilt_dir)
     archive_path.unlink(missing_ok=True)
     return True
 
@@ -1252,7 +1318,7 @@ def ensure_llama_cpp(has_cuda):
         "-DLLAMA_BUILD_TESTS=OFF",
         "-DLLAMA_BUILD_EXAMPLES=OFF",
         "-DLLAMA_CURL=OFF",
-        "-DGGML_CUDA=OFF",
+        f"-DGGML_CUDA={{'ON' if has_cuda else 'OFF'}}",
     ]
     run_cmd(cmake_args)
     ncpu = str(max(2, os.cpu_count() or 2))
@@ -1386,23 +1452,29 @@ def main():
             "sample_reply": sample_reply[:240],
         }})
 
-    # Pick highest-fidelity tier that fits target budget
-    fitting = [r for r in tier_results if r["fits_target_budget"]]
-    recommended = fitting[0] if fitting else (tier_results[-1] if tier_results else None)
+    # Pick highest-fidelity tier that fits target budget (independent of caller ordering)
+    fidelity_order = {{"Q8_0": 0, "Q6_K": 1, "Q5_K_M": 2, "Q4_K_M": 3, "Q4_K_S": 4, "Q3_K_M": 5, "Q3_K_S": 6, "Q2_K": 7}}
+    ordered_tiers = sorted(tier_results, key=lambda r: fidelity_order.get(r["quant"], 99))
+    fitting = [r for r in ordered_tiers if r["fits_target_budget"]]
+    recommended = fitting[0] if fitting else (ordered_tiers[-1] if ordered_tiers else None)
     win_file = Path(recommended["path"]).name if recommended else f"{{MODEL_SLUG}}-Q4_K_M.gguf"
+    q_win = shlex.quote(f"./{{win_file}}")
+    q_prompt = shlex.quote(EVAL_PROMPT)
+    q_model = shlex.quote(MODEL_ID)
+    q_mlx = shlex.quote(f"./{{MODEL_SLUG}}-mlx-4bit")
 
     local_commands = {{
-        "apple_silicon_llama_cli": f"llama-cli -m ./{{win_file}} -ngl 99 -c 4096 -p {{json.dumps(EVAL_PROMPT)}}",
-        "apple_silicon_llama_server": f"llama-server -m ./{{win_file}} -ngl 99 -c 4096 --host 127.0.0.1 --port 8080",
-        "m90n_edge_llama_cli": f"llama-cli -m ./{{win_file}} -t 4 -c 2048 -p {{json.dumps(EVAL_PROMPT)}}",
-        "m90n_edge_llama_server": f"llama-server -m ./{{win_file}} -t 4 -c 2048 --host 127.0.0.1 --port 8080",
+        "apple_silicon_llama_cli": f"llama-cli -m {{q_win}} -ngl 99 -c 4096 -p {{q_prompt}}",
+        "apple_silicon_llama_server": f"llama-server -m {{q_win}} -ngl 99 -c 4096 --host 127.0.0.1 --port 8080",
+        "m90n_edge_llama_cli": f"llama-cli -m {{q_win}} -t 4 -c 2048 -p {{q_prompt}}",
+        "m90n_edge_llama_server": f"llama-server -m {{q_win}} -t 4 -c 2048 --host 127.0.0.1 --port 8080",
     }}
     if INCLUDE_MLX:
         local_commands["apple_silicon_mlx_convert"] = (
-            f"python3 -m mlx_lm.convert --hf-path {{MODEL_ID}} -q --q-bits 4 --mlx-path ./{{MODEL_SLUG}}-mlx-4bit"
+            f"python3 -m mlx_lm.convert --hf-path {{q_model}} -q --q-bits 4 --mlx-path {{q_mlx}}"
         )
         local_commands["apple_silicon_mlx_generate"] = (
-            f"python3 -m mlx_lm.generate --model ./{{MODEL_SLUG}}-mlx-4bit --prompt {{json.dumps(EVAL_PROMPT)}}"
+            f"python3 -m mlx_lm.generate --model {{q_mlx}} --prompt {{q_prompt}}"
         )
 
     report = {{
@@ -1465,12 +1537,13 @@ def generate_hf_finetune_script(
 
     out_dir = (output_dir or "/content/finetune_out").strip()
     slug = re.sub(r"[^A-Za-z0-9._-]+", "-", repo_id.split("/")[-1]).strip("-") or "model"
+    safe_ds_doc = str(dataset_path).replace('"""', "'''").replace("\r", " ").replace("\n", " ")
 
     script = f'''#!/usr/bin/env python3
 """Colab Guided LoRA Fine-Tuning & Distillation script generated by nearai_agy.py colab finetune-hf.
 
 Base model    : {repo_id}
-Dataset path  : {dataset_path}
+Dataset path  : {safe_ds_doc}
 LoRA config   : r={int(lora_r)}, alpha={int(lora_alpha)}, epochs={int(epochs)}, lr={learning_rate}
 Export GGUF   : {gguf_tier or "disabled"}
 Privacy note  : Google Colab is NOT a hardware-attested TEE. Upload ONLY synthetic or sanitized
@@ -1478,7 +1551,9 @@ Privacy note  : Google Colab is NOT a hardware-attested TEE. Upload ONLY synthet
 """
 
 import importlib.util
+import inspect
 import json
+import shlex
 import subprocess
 import sys
 import time
@@ -1621,12 +1696,20 @@ def main():
         fp16=cuda_ok and not bf16_ok,
         report_to="none",
     )
-    trainer = SFTTrainer(
-        model=peft_model,
-        train_dataset=train_ds,
-        args=train_args,
-        processing_class=tokenizer,
-    )
+    trainer_kwargs = {{
+        "model": peft_model,
+        "train_dataset": train_ds,
+        "args": train_args,
+        "processing_class": tokenizer,
+    }}
+    sft_params = inspect.signature(SFTTrainer.__init__).parameters
+    if "max_seq_length" in sft_params:
+        trainer_kwargs["max_seq_length"] = MAX_SEQ_LEN
+    elif "max_length" in sft_params:
+        trainer_kwargs["max_length"] = MAX_SEQ_LEN
+    else:
+        tokenizer.model_max_length = MAX_SEQ_LEN
+    trainer = SFTTrainer(**trainer_kwargs)
 
     t0 = time.perf_counter()
     train_result = trainer.train()
@@ -1651,11 +1734,13 @@ def main():
 
     next_gguf_cmd = None
     if QUANT_GGUF:
+        f16_out = f"{{OUTPUT_DIR}}/{{MODEL_SLUG}}-ft-f16.gguf"
+        q_out = f"{{OUTPUT_DIR}}/{{MODEL_SLUG}}-ft-{{QUANT_GGUF}}.gguf"
         next_gguf_cmd = (
-            f"python3 /content/llama.cpp/convert_hf_to_gguf.py {{merged_dir}} "
-            f"--outfile {{OUTPUT_DIR}}/{{MODEL_SLUG}}-ft-f16.gguf --outtype f16 && "
-            f"/content/llama.cpp/build/bin/llama-quantize {{OUTPUT_DIR}}/{{MODEL_SLUG}}-ft-f16.gguf "
-            f"{{OUTPUT_DIR}}/{{MODEL_SLUG}}-ft-{{QUANT_GGUF}}.gguf {{QUANT_GGUF}}"
+            f"python3 /content/llama.cpp/convert_hf_to_gguf.py {{shlex.quote(str(merged_dir))}} "
+            f"--outfile {{shlex.quote(f16_out)}} --outtype f16 && "
+            f"/content/llama.cpp/build/bin/llama-quantize {{shlex.quote(f16_out)}} "
+            f"{{shlex.quote(q_out)}} {{shlex.quote(str(QUANT_GGUF))}}"
         )
 
     report = {{
@@ -1693,16 +1778,21 @@ if __name__ == "__main__":
 
 
 def parse_marked_json_report(output_text: str, marker: str) -> dict[str, Any]:
-    """Extract and parse a structured JSON report block following `marker` in Colab stdout."""
-    idx = output_text.rfind(marker)
-    if idx < 0:
+    """Extract and parse a structured JSON report block following a standalone `marker` line."""
+    pattern = re.compile(r"^" + re.escape(marker) + r"[ \t]*$", re.MULTILINE)
+    matches = list(pattern.finditer(output_text or ""))
+    if not matches:
         raise ValueError(f"Report marker '{marker}' not found in output")
-    tail = output_text[idx + len(marker):].lstrip()
     decoder = json.JSONDecoder()
-    obj, _ = decoder.raw_decode(tail)
-    if not isinstance(obj, dict):
-        raise ValueError(f"Expected JSON object after '{marker}'")
-    return obj
+    for match in reversed(matches):
+        tail = output_text[match.end():].lstrip()
+        try:
+            obj, _ = decoder.raw_decode(tail)
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            return obj
+    raise ValueError(f"Expected JSON object after '{marker}'")
 
 
 def parse_shrink_benchmark_report(output_text: str) -> dict[str, Any]:
@@ -1764,6 +1854,25 @@ def default_colab_plugin_dir(workspace: bool = False, custom_path: Optional[str]
     return default_gemini_config_dir() / "plugins" / COLAB_PLUGIN_NAME
 
 
+@contextlib.contextmanager
+def _mcp_config_lock(cfg_path: Path):
+    """Advisory file lock around mcp_config.json read-modify-write operations."""
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = cfg_path.with_name(cfg_path.name + ".lock")
+    fh = open(lock_path, "a+", encoding="utf-8")
+    try:
+        if _fcntl is not None:
+            _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            if _fcntl is not None:
+                _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN)
+        except OSError:
+            pass
+        fh.close()
+
+
 def _atomic_write_text(
     path: Path,
     content: str,
@@ -1782,7 +1891,34 @@ def _atomic_write_text(
             existing_mode = None
         if make_backup:
             backup_path = path.with_name(path.name + ".bak")
-            shutil.copy2(path, backup_path)
+            # Symlink-safe atomic backup creation (never follow an existing .bak symlink).
+            raw_existing = path.read_bytes()
+            b_tmp: Optional[Path] = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="wb",
+                    dir=str(path.parent),
+                    prefix=f".{backup_path.name}.",
+                    suffix=".tmp",
+                    delete=False,
+                ) as bfh:
+                    b_tmp = Path(bfh.name)
+                    bfh.write(raw_existing)
+                    bfh.flush()
+                    os.fsync(bfh.fileno())
+                if existing_mode is not None:
+                    try:
+                        os.chmod(b_tmp, existing_mode)
+                    except OSError:
+                        pass
+                os.replace(b_tmp, backup_path)
+                b_tmp = None
+            finally:
+                if b_tmp is not None and b_tmp.exists():
+                    try:
+                        b_tmp.unlink()
+                    except OSError:
+                        pass
 
     tmp_path: Optional[Path] = None
     try:
@@ -1891,51 +2027,52 @@ def register_colab_mcp(
     cfg_path = mcp_config_path or default_mcp_config_path()
     entry = build_colab_mcp_entry(uvx_command=uvx_command)
 
-    data: dict[str, Any]
-    if cfg_path.is_file():
-        try:
-            loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise ValueError(f"Cannot parse {cfg_path}: {exc}") from exc
-        if not isinstance(loaded, dict):
-            raise ValueError(f"Expected JSON object in {cfg_path}")
-        data = loaded
-    else:
-        data = {}
+    with _mcp_config_lock(cfg_path):
+        data: dict[str, Any]
+        if cfg_path.is_file():
+            try:
+                loaded = json.loads(cfg_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"Cannot parse {cfg_path}: {exc}") from exc
+            if not isinstance(loaded, dict):
+                raise ValueError(f"Expected JSON object in {cfg_path}")
+            data = loaded
+        else:
+            data = {}
 
-    servers = data.get("mcpServers")
-    if servers is None:
-        servers = {}
-        data["mcpServers"] = servers
-    elif not isinstance(servers, dict):
-        raise ValueError(f"Expected 'mcpServers' object in {cfg_path}")
+        servers = data.get("mcpServers")
+        if servers is None:
+            servers = {}
+            data["mcpServers"] = servers
+        elif not isinstance(servers, dict):
+            raise ValueError(f"Expected 'mcpServers' object in {cfg_path}")
 
-    existing = servers.get(COLAB_MCP_SERVER_KEY)
-    if existing is not None and not force:
+        existing = servers.get(COLAB_MCP_SERVER_KEY)
+        if existing is not None and not force:
+            return {
+                "path": str(cfg_path),
+                "action": "unchanged",
+                "entry": existing,
+                "backup": None,
+            }
+
+        action = "updated" if existing is not None else "added"
+        servers[COLAB_MCP_SERVER_KEY] = entry
+        if dry_run:
+            return {
+                "path": str(cfg_path),
+                "action": f"dry-run:{action}",
+                "entry": entry,
+                "backup": str(cfg_path.with_name(cfg_path.name + ".bak")) if cfg_path.is_file() else None,
+            }
+
+        backup = _atomic_write_json(cfg_path, data, make_backup=True)
         return {
             "path": str(cfg_path),
-            "action": "unchanged",
-            "entry": existing,
-            "backup": None,
-        }
-
-    action = "updated" if existing is not None else "added"
-    servers[COLAB_MCP_SERVER_KEY] = entry
-    if dry_run:
-        return {
-            "path": str(cfg_path),
-            "action": f"dry-run:{action}",
+            "action": action,
             "entry": entry,
-            "backup": str(cfg_path.with_name(cfg_path.name + ".bak")) if cfg_path.is_file() else None,
+            "backup": str(backup) if backup else None,
         }
-
-    backup = _atomic_write_json(cfg_path, data, make_backup=True)
-    return {
-        "path": str(cfg_path),
-        "action": action,
-        "entry": entry,
-        "backup": str(backup) if backup else None,
-    }
 
 
 def unregister_colab_mcp(
@@ -1944,37 +2081,38 @@ def unregister_colab_mcp(
 ) -> dict[str, Any]:
     """Atomically remove colab-mcp from mcp_config.json (preserving other servers)."""
     cfg_path = mcp_config_path or default_mcp_config_path()
-    if not cfg_path.is_file():
-        return {"path": str(cfg_path), "action": "not_found", "backup": None}
+    with _mcp_config_lock(cfg_path):
+        if not cfg_path.is_file():
+            return {"path": str(cfg_path), "action": "not_found", "backup": None}
 
-    try:
-        data = json.loads(cfg_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"Cannot parse {cfg_path}: {exc}") from exc
+        try:
+            data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"Cannot parse {cfg_path}: {exc}") from exc
 
-    if not isinstance(data, dict):
-        raise ValueError(f"Expected JSON object in {cfg_path}")
-    servers = data.get("mcpServers")
-    if not isinstance(servers, dict) or COLAB_MCP_SERVER_KEY not in servers:
-        return {"path": str(cfg_path), "action": "absent", "backup": None}
+        if not isinstance(data, dict):
+            raise ValueError(f"Expected JSON object in {cfg_path}")
+        servers = data.get("mcpServers")
+        if not isinstance(servers, dict) or COLAB_MCP_SERVER_KEY not in servers:
+            return {"path": str(cfg_path), "action": "absent", "backup": None}
 
-    if dry_run:
+        if dry_run:
+            return {
+                "path": str(cfg_path),
+                "action": "dry-run:removed",
+                "backup": str(cfg_path.with_name(cfg_path.name + ".bak")),
+            }
+
+        del servers[COLAB_MCP_SERVER_KEY]
+        backup = _atomic_write_json(cfg_path, data, make_backup=True)
         return {
             "path": str(cfg_path),
-            "action": "dry-run:removed",
-            "backup": str(cfg_path.with_name(cfg_path.name + ".bak")),
+            "action": "removed",
+            "backup": str(backup) if backup else None,
         }
 
-    del servers[COLAB_MCP_SERVER_KEY]
-    backup = _atomic_write_json(cfg_path, data, make_backup=True)
-    return {
-        "path": str(cfg_path),
-        "action": "removed",
-        "backup": str(backup) if backup else None,
-    }
 
-
-def render_colab_plugin_json(version: str = "1.3.0") -> str:
+def render_colab_plugin_json(version: str = "1.3.1") -> str:
     manifest = {
         "name": COLAB_PLUGIN_NAME,
         "displayName": "Colab GPU & Hugging Face Model Lab",
@@ -2275,7 +2413,7 @@ def install_colab_plugin(
     custom_path: Optional[str] = None,
     dry_run: bool = False,
     force: bool = False,
-    version: str = "1.3.0",
+    version: str = "1.3.1",
 ) -> dict[str, Any]:
     """Install the colab-hf peer plugin into ~/.gemini/config/plugins/colab-hf/."""
     dest = target_dir or default_colab_plugin_dir(workspace=workspace, custom_path=custom_path)
@@ -2314,10 +2452,25 @@ def uninstall_colab_plugin(
     custom_path: Optional[str] = None,
     dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Remove the colab-hf peer plugin directory."""
+    """Remove the colab-hf peer plugin directory after verifying plugin ownership."""
     dest = target_dir or default_colab_plugin_dir(workspace=workspace, custom_path=custom_path)
+    if dest.is_symlink():
+        raise ValueError(f"Refusing to remove symlinked plugin directory: {dest}")
     if not dest.exists():
         return {"target_dir": str(dest), "action": "not_found"}
+    if not dest.is_dir():
+        raise ValueError(f"Refusing to remove non-directory path: {dest}")
+    manifest = dest / "plugin.json"
+    if manifest.is_symlink() or not manifest.is_file():
+        raise ValueError(f"Refusing to remove {dest}: missing valid colab-hf plugin.json manifest")
+    try:
+        mdata = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Refusing to remove {dest}: unreadable plugin.json ({exc})") from exc
+    if not isinstance(mdata, dict) or mdata.get("name") != COLAB_PLUGIN_NAME:
+        raise ValueError(
+            f"Refusing to remove {dest}: plugin.json name does not match '{COLAB_PLUGIN_NAME}'"
+        )
     if dry_run:
         return {"target_dir": str(dest), "action": "dry-run:removed"}
     shutil.rmtree(dest)
@@ -2462,9 +2615,12 @@ def cmd_colab_status(args) -> int:
 
     mcp = st["colab_mcp"]
     if mcp["registered"]:
-        entry = mcp.get("entry") or {}
+        entry = mcp.get("entry")
         print(f"  colab-mcp        : {_green('registered')} in {mcp['path']}")
-        print(f"                     command={entry.get('command')} args={entry.get('args')}")
+        if isinstance(entry, dict):
+            print(f"                     command={entry.get('command')} args={entry.get('args')}")
+        else:
+            print(f"                     {_yellow('malformed entry')}: {entry!r}")
     elif not mcp["valid_json"]:
         print(f"  colab-mcp        : {_red('invalid json')} ({mcp['error']})")
     else:
@@ -2494,7 +2650,7 @@ def cmd_colab_status(args) -> int:
     return 0
 
 
-def cmd_colab_setup(args, version: str = "1.3.0") -> int:
+def cmd_colab_setup(args, version: str = "1.3.1") -> int:
     do_mcp = getattr(args, "mcp", False)
     do_cli = getattr(args, "cli", False)
     do_plugin = getattr(args, "plugin", False)
@@ -2600,11 +2756,15 @@ def cmd_colab_uninstall(args) -> int:
             print(f"                     backup: {res['backup']}")
 
     if do_plugin:
-        pres = uninstall_colab_plugin(
-            workspace=workspace,
-            custom_path=custom_path,
-            dry_run=dry_run,
-        )
+        try:
+            pres = uninstall_colab_plugin(
+                workspace=workspace,
+                custom_path=custom_path,
+                dry_run=dry_run,
+            )
+        except (ValueError, OSError) as exc:
+            print(_red(f"error: {exc}"), file=sys.stderr)
+            return 1
         print(f"  colab-hf plugin  : {pres['action']} ({pres['target_dir']})")
 
     print()
@@ -2902,7 +3062,12 @@ def ensure_llama_cpp():
     bin_dir.mkdir(parents=True, exist_ok=True)
     urllib.request.urlretrieve(asset_url, str(tar_path))
     with tarfile.open(str(tar_path), "r:gz") as tf:
-        tf.extractall(str(bin_dir))
+        bin_resolved = bin_dir.resolve()
+        for member in tf.getmembers():
+            if member.issym() or member.islnk() or member.isdev():
+                raise ValueError(f"Refusing unsafe tar member: {{member.name}}")
+            (bin_resolved / member.name).resolve().relative_to(bin_resolved)
+        tf.extractall(str(bin_resolved))
     for p in bin_dir.rglob("llama-*"):
         if p.is_file():
             os.chmod(str(p), 0o755)
@@ -2971,60 +3136,82 @@ def start_cloudflared(port):
         print(f"[colab-serve] Downloading cloudflared from {{url}}", flush=True)
         urllib.request.urlretrieve(url, str(cf_bin))
         os.chmod(str(cf_bin), 0o755)
+    cf_log_path = Path("/content/cloudflared.log")
+    cf_log_fh = open(cf_log_path, "w", encoding="utf-8")
     proc = subprocess.Popen(
         [str(cf_bin), "tunnel", "--url", f"http://127.0.0.1:{{port}}", "--no-autoupdate"],
-        stdout=subprocess.PIPE,
+        stdout=cf_log_fh,
         stderr=subprocess.STDOUT,
-        text=True,
+        start_new_session=True,
     )
     tunnel_url = None
     deadline = time.monotonic() + 45
-    assert proc.stdout is not None
     while time.monotonic() < deadline:
-        line = proc.stdout.readline()
-        if not line:
-            if proc.poll() is not None:
+        if cf_log_path.is_file():
+            text = cf_log_path.read_text(encoding="utf-8", errors="replace")
+            m = re.search(r"https://[a-zA-Z0-9.-]+\\.trycloudflare\\.com", text)
+            if m:
+                tunnel_url = m.group(0)
                 break
-            time.sleep(0.2)
-            continue
-        m = re.search(r"https://[a-zA-Z0-9.-]+\\.trycloudflare\\.com", line)
-        if m:
-            tunnel_url = m.group(0)
+        if proc.poll() is not None:
             break
+        time.sleep(0.3)
     if not tunnel_url:
-        proc.terminate()
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+        except Exception:
+            proc.terminate()
+        cf_log_fh.close()
         raise RuntimeError("Timed out waiting for cloudflared quick-tunnel HTTPS URL")
-    return proc, tunnel_url
+    return proc, tunnel_url, cf_log_fh
 
 
 def main():
     procs = []
+    open_fhs = []
+    cleaned = False
+    stop_at = time.monotonic() + (MAX_MINUTES * 60)
 
     def _cleanup(*_args):
+        nonlocal cleaned
+        if cleaned:
+            return
+        cleaned = True
         print("\\n[colab-serve] Shutting down server and tunnel...", flush=True)
         for p in reversed(procs):
             try:
-                p.terminate()
+                os.killpg(os.getpgid(p.pid), signal.SIGTERM)
             except Exception:
-                pass
+                try:
+                    p.terminate()
+                except Exception:
+                    pass
         for p in reversed(procs):
             try:
                 p.wait(timeout=10)
             except Exception:
                 try:
-                    p.kill()
+                    os.killpg(os.getpgid(p.pid), signal.SIGKILL)
                 except Exception:
-                    pass
+                    try:
+                        p.kill()
+                    except Exception:
+                        pass
+        for fh in open_fhs:
+            try:
+                fh.close()
+            except Exception:
+                pass
         print("[colab-serve] Clean shutdown complete. Remember to disconnect the Colab runtime to save compute units.", flush=True)
 
     signal.signal(signal.SIGINT, lambda *a: (_cleanup(), sys.exit(0)))
     signal.signal(signal.SIGTERM, lambda *a: (_cleanup(), sys.exit(0)))
 
     srv_log_path = Path("/content/serve_backend.log")
-    srv_log_fh = None
 
     try:
         srv_log_fh = open(srv_log_path, "w", encoding="utf-8")
+        open_fhs.append(srv_log_fh)
         if BACKEND == "llama-server":
             ensure_llama_cpp()
             gguf_path = prepare_gguf_model()
@@ -3034,22 +3221,26 @@ def main():
             env = dict(os.environ)
             lib_dir = str(Path(srv_bin).parent)
             env["LD_LIBRARY_PATH"] = lib_dir + ":" + env.get("LD_LIBRARY_PATH", "")
+            env["LLAMA_API_KEY"] = BEARER_TOKEN
             srv_cmd = [
                 srv_bin,
                 "-m", gguf_path,
                 "--host", "127.0.0.1",
                 "--port", str(PORT),
                 "--ctx-size", str(CONTEXT_LENGTH),
-                "--api-key", BEARER_TOKEN,
                 "--alias", MODEL_ID,
                 "-ngl", "99",
                 "--jinja",
             ]
             print(f"[colab-serve] Starting llama-server on 127.0.0.1:{{PORT}}...", flush=True)
-            srv_proc = subprocess.Popen(srv_cmd, env=env, stdout=srv_log_fh, stderr=subprocess.STDOUT)
+            srv_proc = subprocess.Popen(
+                srv_cmd, env=env, stdout=srv_log_fh, stderr=subprocess.STDOUT, start_new_session=True
+            )
             procs.append(srv_proc)
         else:
             ensure_packages(["vllm"])
+            env = dict(os.environ)
+            env["VLLM_API_KEY"] = BEARER_TOKEN
             srv_cmd = [
                 sys.executable, "-m", "vllm.entrypoints.openai.api_server",
                 "--model", MODEL_ID,
@@ -3057,31 +3248,36 @@ def main():
                 "--host", "127.0.0.1",
                 "--port", str(PORT),
                 "--max-model-len", str(CONTEXT_LENGTH),
-                "--api-key", BEARER_TOKEN,
             ]
             if QUANT == "4bit":
                 srv_cmd.extend(["--quantization", "bitsandbytes", "--load-format", "bitsandbytes"])
+            elif QUANT == "8bit":
+                srv_cmd.extend(["--quantization", "fp8"])
             elif QUANT in ("fp16", "bf16"):
                 srv_cmd.extend(["--dtype", "float16" if QUANT == "fp16" else "bfloat16"])
             print(f"[colab-serve] Starting vLLM OpenAI server on 127.0.0.1:{{PORT}}...", flush=True)
-            srv_proc = subprocess.Popen(srv_cmd, stdout=srv_log_fh, stderr=subprocess.STDOUT)
+            srv_proc = subprocess.Popen(
+                srv_cmd, env=env, stdout=srv_log_fh, stderr=subprocess.STDOUT, start_new_session=True
+            )
             procs.append(srv_proc)
 
         if not wait_for_server(PORT, BEARER_TOKEN, proc=srv_proc, log_path=srv_log_path):
             raise RuntimeError(f"{{BACKEND}} did not become ready on http://127.0.0.1:{{PORT}}/v1/models")
 
         if TUNNEL == "cloudflared":
-            cf_proc, tunnel_url = start_cloudflared(PORT)
+            cf_proc, tunnel_url, cf_log_fh = start_cloudflared(PORT)
             procs.append(cf_proc)
+            open_fhs.append(cf_log_fh)
             openai_base_url = tunnel_url.rstrip("/") + "/v1"
         else:
             tunnel_url = f"http://127.0.0.1:{{PORT}}"
             openai_base_url = f"http://127.0.0.1:{{PORT}}/v1"
 
+        import shlex as _shlex
         connect_cmd = (
-            f"./nearai_agy.py local-model run --url {{openai_base_url}} "
-            f"--model {{MODEL_ID}} --context {{CONTEXT_LENGTH}} "
-            f"--api-key-env COLAB_SERVE_TOKEN --target {{AGY_TARGET}}"
+            f"./nearai_agy.py local-model run --url {{_shlex.quote(openai_base_url)}} "
+            f"--model {{_shlex.quote(MODEL_ID)}} --context {{CONTEXT_LENGTH}} "
+            f"--api-key-env COLAB_SERVE_TOKEN --target {{_shlex.quote(AGY_TARGET)}}"
         )
         info_obj = {{
             "model_id": MODEL_ID,
@@ -3101,19 +3297,15 @@ def main():
         print(f"\\n[colab-serve] Server live for up to {{MAX_MINUTES}} minutes. Press Ctrl+C to stop.", flush=True)
         print(f"[colab-serve] Connect from your Mac with:\\n  {{connect_cmd}}", flush=True)
 
-        stop_at = time.monotonic() + (MAX_MINUTES * 60)
         while time.monotonic() < stop_at:
-            if procs[0].poll() is not None:
-                raise RuntimeError(f"{{BACKEND}} exited unexpectedly with code {{procs[0].returncode}}")
+            for idx, p in enumerate(procs):
+                if p.poll() is not None:
+                    name = BACKEND if idx == 0 else "cloudflared"
+                    raise RuntimeError(f"{{name}} exited unexpectedly with code {{p.returncode}}")
             time.sleep(5)
         print(f"[colab-serve] Auto-shutdown timer ({{MAX_MINUTES}}m) reached.", flush=True)
     finally:
         _cleanup()
-        if srv_log_fh is not None:
-            try:
-                srv_log_fh.close()
-            except Exception:
-                pass
 
 
 if __name__ == "__main__":
@@ -3165,8 +3357,8 @@ def cmd_colab_serve(args) -> int:
             print(f"  2. Export bearer token:  export COLAB_SERVE_TOKEN={ephemeral_auth}")
             print(
                 f"  3. Connect Antigravity:  ./nearai_agy.py local-model run "
-                f"--url https://<trycloudflare-host>/v1 --model {model_id} "
-                f"--context {context_length} --api-key-env COLAB_SERVE_TOKEN --target {target}"
+                f"--url https://<trycloudflare-host>/v1 --model {shlex.quote(model_id)} "
+                f"--context {context_length} --api-key-env COLAB_SERVE_TOKEN --target {shlex.quote(target)}"
             )
             print("  4. Teardown when done:   Ctrl+C the Colab run and verify `colab status` shows no active sessions.")
         else:

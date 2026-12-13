@@ -64,7 +64,9 @@ from __future__ import annotations
 import argparse
 import getpass
 import hmac
+import http.client
 import http.server
+import io
 import ipaddress
 import json
 import os
@@ -72,6 +74,7 @@ import posixpath
 import random
 import re
 import secrets
+import select
 import shlex
 import shutil
 import stat
@@ -94,7 +97,7 @@ from attestation_evidence import (
 import colab_hf
 import grok_peer
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 
 DEFAULT_GATEWAY = "https://cloud-api.near.ai/v1"
 DEFAULT_TTL = 3600
@@ -459,7 +462,6 @@ def _append_private_line(path: Path, line: str, *, chmod_parent: bool = True) ->
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
-            os.close(fd)
             raise OSError("refusing to append to non-regular file: %s" % path)
         try:
             os.fchmod(fd, 0o600)
@@ -483,13 +485,24 @@ _LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 _LAN_MDNS_SUFFIXES = (".local", ".lan", ".home.arpa")
 
 
+def _unwrap_ip(host: str):
+    """Parse an IP literal and unwrap IPv4-mapped / 6to4 IPv6 addresses to IPv4."""
+    ip = ipaddress.ip_address(host)
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return ip.ipv4_mapped
+        if ip.sixtofour is not None:
+            return ip.sixtofour
+    return ip
+
+
 def _is_loopback_host(host: str) -> bool:
     """Return True only when host is localhost or a loopback IP address."""
     h = (host or "").strip().lower()
     if h in _LOOPBACK_HOSTS:
         return True
     try:
-        return ipaddress.ip_address(h).is_loopback
+        return _unwrap_ip(h).is_loopback
     except ValueError:
         return False
 
@@ -500,7 +513,7 @@ def _is_blocked_ip_host(host: str) -> bool:
     if not h:
         return True
     try:
-        ip = ipaddress.ip_address(h)
+        ip = _unwrap_ip(h)
     except ValueError:
         return False
     return bool(ip.is_link_local or ip.is_unspecified or ip.is_multicast)
@@ -512,7 +525,7 @@ def _is_private_lan_host(host: str) -> bool:
     if not h or _is_loopback_host(h) or _is_blocked_ip_host(h):
         return False
     try:
-        ip = ipaddress.ip_address(h)
+        ip = _unwrap_ip(h)
         return bool(ip.is_private and not ip.is_reserved)
     except ValueError:
         pass
@@ -563,6 +576,10 @@ def _validate_gateway_url(url: str, *, allow_lan: bool = False) -> str:
                 "http:// gateway_url is only permitted for loopback hosts "
                 "(pass --allow-lan for private LAN hosts, or use https://)"
             )
+    elif p.scheme == "https" and not allow_lan and _is_private_lan_host(p.hostname):
+        raise ValueError(
+            "https:// to private RFC1918/.local LAN hosts requires --allow-lan"
+        )
     return urllib.parse.urlunsplit((p.scheme, p.netloc, p.path.rstrip("/"), p.query, ""))
 
 
@@ -614,8 +631,7 @@ def load_config() -> dict:
     try:
         cfg["gateway_url"] = _validate_gateway_url(str(cfg.get("gateway_url") or DEFAULT_GATEWAY))
     except ValueError as exc:
-        warn("invalid gateway_url in %s (%s); falling back to default" % (CONFIG_PATH, exc))
-        cfg["gateway_url"] = DEFAULT_GATEWAY
+        die("invalid gateway_url in %s (%s); refusing to fall back to default gateway" % (CONFIG_PATH, exc))
     return cfg
 
 
@@ -695,49 +711,64 @@ def resolve_api_key(cfg: dict, prompt: bool = False, save: bool = None) -> str:
 # ---------------------------------------------------------------------------
 
 
-def _fetch_privacy_metadata(url: str, timeout: int = 15) -> dict:
+def _fetch_privacy_metadata(url: str, key: str = "", timeout: int = 15, *, return_status: bool = False):
     """Fetch TEE / privacy tier metadata from GET {gateway}/model/list.
 
     Returns {model_id: {"provider_type": str, "verifiable": bool,
-                        "attestation_supported": bool}}.
-    Best-effort: if the endpoint fails, returns {} so catalog loading never breaks.
+                        "attestation_supported": bool}} (or (dict, ok_bool) when return_status=True).
+    Best-effort: if the endpoint fails, returns {} (and ok=False) so catalog loading never breaks.
     """
     try:
         base = _validate_gateway_url(url).rstrip("/")
     except ValueError:
-        return {}
+        return ({}, False) if return_status else {}
     out = {}
     offset = 0
     limit = 100
     max_pages = 50
+    headers = {"Accept": "application/json"}
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    ok = False
     try:
         for _ in range(max_pages):
             req = urllib.request.Request(
                 "%s/model/list?limit=%d&offset=%d" % (base, limit, offset),
-                headers={"Accept": "application/json"},
+                headers=headers,
             )
             with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
                 payload = json.loads(_read_http_bounded(resp).decode("utf-8"))
-            items = payload.get("models") or []
+            if not isinstance(payload, dict):
+                break
+            items = payload.get("models")
+            if not isinstance(items, list):
+                break
+            ok = True
             for item in items:
+                if not isinstance(item, dict):
+                    continue
                 mid = item.get("modelId") or item.get("id")
                 meta = item.get("metadata") or {}
-                if mid:
+                if mid and isinstance(meta, dict):
                     out[mid] = {
                         "provider_type": meta.get("providerType") or "",
                         "verifiable": bool(meta.get("verifiable")),
                         "attestation_supported": bool(meta.get("attestationSupported")),
                     }
-            total = int(payload.get("total") or 0)
+            raw_total = payload.get("total")
+            try:
+                total = int(raw_total) if raw_total is not None else 0
+            except (TypeError, ValueError):
+                total = 0
             offset += len(items)
-            if not items or offset >= total:
+            if not items or len(items) < limit or (total > 0 and offset >= total):
                 break
-    except (urllib.error.URLError, urllib.error.HTTPError, OSError, ValueError):
-        pass
-    return out
+    except (urllib.error.URLError, urllib.error.HTTPError, http.client.HTTPException, OSError, ValueError):
+        ok = False
+    return (out, ok) if return_status else out
 
 
-def _fetch_catalog(url: str, key: str, timeout: int = 20) -> list:
+def _fetch_catalog(url: str, key: str, timeout: int = 20, *, return_privacy_ok: bool = False):
     safe_url = _validate_gateway_url(url).rstrip("/")
     req = urllib.request.Request(
         safe_url + "/models",
@@ -745,14 +776,24 @@ def _fetch_catalog(url: str, key: str, timeout: int = 20) -> list:
     )
     with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
         payload = json.loads(_read_http_bounded(resp).decode("utf-8"))
-    raw = payload.get("data") or []
-    privacy = _fetch_privacy_metadata(safe_url, timeout=timeout)
+    if not isinstance(payload, dict):
+        raise ValueError("catalog response is not a JSON object")
+    if payload.get("error"):
+        raise ValueError("catalog response returned error: %s" % redact_secrets(str(payload.get("error"))[:200]))
+    raw = payload.get("data")
+    if not isinstance(raw, list):
+        raise ValueError("catalog response missing 'data' list")
+    privacy, privacy_ok = _fetch_privacy_metadata(safe_url, key=key, timeout=timeout, return_status=True)
     models = []
     for entry in raw:
+        if not isinstance(entry, dict):
+            continue
         mid = entry.get("id")
         if mid:
             models.append(_normalize_model(entry, privacy.get(mid)))
-    return models
+    if not models:
+        raise ValueError("catalog response contained no valid models")
+    return (models, privacy_ok) if return_privacy_ok else models
 
 
 def _is_chat_model(mid: str, inputs: list, outputs: list) -> bool:
@@ -809,10 +850,11 @@ def load_catalog(cfg: dict, force_refresh: bool = False, offline: bool = False) 
         cache = None
 
     ttl = int(cfg.get("cache_ttl") or DEFAULT_TTL)
-    has_privacy = bool(cache) and any(
+    has_privacy_field = bool(cache) and any(
         "provider_type" in m for m in (cache.get("models") or [])[:1]
     )
-    fresh = bool(cache) and has_privacy and (time.time() - cache.get("fetched_at", 0)) < ttl
+    privacy_complete = bool(cache) and cache.get("privacy_complete", has_privacy_field)
+    fresh = bool(cache) and privacy_complete and (time.time() - cache.get("fetched_at", 0)) < ttl
 
     if cache and fresh and not force_refresh:
         for m in cache["models"]:
@@ -832,8 +874,10 @@ def load_catalog(cfg: dict, force_refresh: bool = False, offline: bool = False) 
         raise SystemExit("error: no API key. Run `./nearai_agy.py init` or set NEAR_AI_KEY.")
 
     try:
-        models = _fetch_catalog(cfg.get("gateway_url") or DEFAULT_GATEWAY, key)
-    except (urllib.error.URLError, urllib.error.HTTPError, OSError, ValueError) as exc:
+        models, privacy_ok = _fetch_catalog(
+            cfg.get("gateway_url") or DEFAULT_GATEWAY, key, return_privacy_ok=True
+        )
+    except (urllib.error.URLError, urllib.error.HTTPError, http.client.HTTPException, OSError, ValueError) as exc:
         safe_exc = redact_secrets(str(exc))
         if cache:
             warn("catalog refresh failed (%s); using cached copy" % safe_exc)
@@ -844,7 +888,7 @@ def load_catalog(cfg: dict, force_refresh: bool = False, offline: bool = False) 
     try:
         _atomic_write_text(
             CACHE_PATH,
-            json.dumps({"fetched_at": stamp, "models": models}),
+            json.dumps({"fetched_at": stamp, "models": models, "privacy_complete": bool(privacy_ok)}),
             mode=0o600,
             dir_mode=0o700,
         )
@@ -1233,6 +1277,13 @@ def provider_trust_class(model: dict) -> str:
     return "external"
 
 
+def _is_tee_model(model: dict) -> bool:
+    """Canonical TEE eligibility predicate shared by filters, profiles, and pro subcommands."""
+    if not isinstance(model, dict):
+        return False
+    return bool(model.get("attestable") and provider_trust_class(model) == "tee")
+
+
 def apply_filters(models: list, args) -> list:
     """Apply list/build filters in a fixed, predictable order."""
     out = []
@@ -1250,7 +1301,7 @@ def apply_filters(models: list, args) -> list:
             continue
         if tools_verified and (not probe_cache or (probe_cache.get(m["id"]) or {}).get("tool_call_ok") is not True):
             continue
-        if tee_only and (not m.get("attestable") or provider_trust_class(m) != "tee"):
+        if tee_only and not _is_tee_model(m):
             continue
         if getattr(args, "ready_only", False) and m["is_ready"] is not True:
             continue
@@ -1566,7 +1617,8 @@ def _skip_brace_block(tokens: list, open_pos: int) -> int:
     return (k - 1) if depth == 0 else -1
 
 
-def _parse_entry_tokens(tokens: list, start: int, end: int, models_map: dict) -> None:
+def _parse_entry_tokens(tokens: list, start: int, end: int, models_map: dict,
+                        default_limits: bool = True) -> None:
     key = None
     val_span = None
     i = start
@@ -1598,8 +1650,8 @@ def _parse_entry_tokens(tokens: list, start: int, end: int, models_map: dict) ->
         return
 
     model_name = key
-    max_tokens = 131072
-    max_output_tokens = 8192
+    max_tokens = 131072 if default_limits else 0
+    max_output_tokens = 8192 if default_limits else -1
     if val_span is not None:
         vi, vend = val_span
         vdepth = 0
@@ -1635,7 +1687,8 @@ def _parse_entry_tokens(tokens: list, start: int, end: int, models_map: dict) ->
     }
 
 
-def _parse_custom_models_tokens(tokens: list, start: int, end: int, models_map: dict) -> None:
+def _parse_custom_models_tokens(tokens: list, start: int, end: int, models_map: dict,
+                                default_limits: bool = True) -> None:
     """Parse all top-level `custom_models [:]{ ... }` entries in tokens[start:end]."""
     i = start
     depth = 0
@@ -1652,7 +1705,7 @@ def _parse_custom_models_tokens(tokens: list, start: int, end: int, models_map: 
             if j < end and tokens[j].lastgroup == "lbrace":
                 close_pos = _skip_brace_block(tokens, j)
                 if close_pos != -1 and close_pos < end:
-                    _parse_entry_tokens(tokens, j + 1, close_pos, models_map)
+                    _parse_entry_tokens(tokens, j + 1, close_pos, models_map, default_limits=default_limits)
                     i = close_pos + 1
                     continue
         i += 1
@@ -1836,14 +1889,20 @@ def sync_custom_models(catalog, model_ids: list, settings_path: Path = None, sta
                 meta_map[m["id"]] = m
 
     settings = {}
-    if target.is_file():
-        try:
-            with open(target, "r", encoding="utf-8") as fh:
-                settings = json.load(fh)
-        except Exception:
-            settings = {}
-    if not isinstance(settings, dict):
+    try:
+        with open(target, "r", encoding="utf-8") as fh:
+            settings = json.load(fh)
+    except FileNotFoundError:
         settings = {}
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(
+            "refusing to overwrite unreadable or invalid JSON settings file %s: %s"
+            % (target, exc)
+        ) from exc
+    if not isinstance(settings, dict):
+        raise RuntimeError(
+            "refusing to overwrite %s: expected a JSON object at top level" % target
+        )
 
     # `customModels` in settings.json must be a dictionary mapping model IDs to config dicts.
     # If it was erroneously set to a boolean (e.g. True), reset to dict.
@@ -1883,10 +1942,7 @@ def sync_custom_models(catalog, model_ids: list, settings_path: Path = None, sta
     _atomic_write_text(target, json.dumps(settings, indent=2) + "\n")
 
     state_target = Path(state_path) if state_path else (target.parent / "jetski_state.pbtxt" if settings_path else AGY_STATE_PATH)
-    try:
-        sync_jetski_state(catalog, model_ids, state_path=state_target)
-    except Exception:
-        pass
+    sync_jetski_state(catalog, model_ids, state_path=state_target)
 
     return count
 
@@ -1970,18 +2026,22 @@ def validate_custom_models_configured(model_ids: list, settings_path: Path = Non
                     if j < n_tok and tokens[j].lastgroup == "lbrace":
                         close_pos = _skip_brace_block(tokens, j)
                         if close_pos != -1:
-                            _parse_custom_models_tokens(tokens, j + 1, close_pos, parsed_state)
+                            _parse_custom_models_tokens(
+                                tokens, j + 1, close_pos, parsed_state, default_limits=False
+                            )
                             i = close_pos + 1
                             continue
                 i += 1
             valid_state = {
                 k for k, v in parsed_state.items()
                 if isinstance(v, dict)
-                and (v.get("max_tokens") or 0) > 0
-                and 0 <= (v.get("max_output_tokens") or 0) < (v.get("max_tokens") or 0)
+                and isinstance(v.get("max_tokens"), int)
+                and isinstance(v.get("max_output_tokens"), int)
+                and v["max_tokens"] > 0
+                and 0 <= v["max_output_tokens"] < v["max_tokens"]
             }
         except Exception:
-            valid_state = None
+            valid_state = set()
 
     missing = []
     for mid in deduped:
@@ -2036,6 +2096,13 @@ def _read_bounded_stream(stream, max_bytes: int, deadline: float) -> bytes:
 
 def _reject_json_constant(val: str):
     raise ValueError("Invalid JSON constant: %s" % val)
+
+
+def _reject_nonfinite_float(val: str) -> float:
+    f = float(val)
+    if not (f == f and abs(f) != float("inf")):
+        raise ValueError("Non-finite JSON float: %s" % val)
+    return f
 
 
 def _strict_object_pairs_hook(pairs: list) -> dict:
@@ -2121,9 +2188,16 @@ def _create_e2ee_transport(upstream_url: str, upstream_key: str, e2ee_version: i
 
 
 def _supports_e2ee_url(url: str) -> bool:
-    clean = (url or "").split("?", 1)[0].rstrip("/")
+    raw = (url or "").strip()
+    if not raw:
+        return False
+    parsed = urllib.parse.urlsplit(raw)
+    decoded = urllib.parse.unquote(parsed.path or "")
+    if "\\" in decoded or any(seg in (".", "..") for seg in decoded.split("/")):
+        return False
+    norm = posixpath.normpath(decoded).rstrip("/").lower()
     return any(
-        clean.endswith(sfx)
+        norm.endswith(sfx)
         for sfx in (
             "/chat/completions",
             "/responses",
@@ -2137,7 +2211,7 @@ def _supports_e2ee_url(url: str) -> bool:
 
 class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    timeout = 30
+    timeout = 10
 
     def log_message(self, *a):
         # Keep agy terminal clean
@@ -2167,7 +2241,8 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(msg)
 
     def _reject_unexpected_body(self) -> bool:
-        if self.headers.get_all("Transfer-Encoding") or (self.headers.get("Content-Length") not in (None, "0")):
+        cl_vals = self.headers.get_all("Content-Length") or []
+        if self.headers.get_all("Transfer-Encoding") or len(cl_vals) > 1 or any(v.strip() != "0" for v in cl_vals):
             self._reject(400, "Request body not allowed for this method")
             return True
         return False
@@ -2234,6 +2309,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             payload = json.loads(
                 raw.decode("utf-8"),
                 parse_constant=_reject_json_constant,
+                parse_float=_reject_nonfinite_float,
                 object_pairs_hook=_strict_object_pairs_hook,
             )
         except (UnicodeDecodeError, ValueError):
@@ -2335,7 +2411,9 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             headers["Content-Type"] = "application/json"
 
         e2ee_transport = getattr(self.server, "e2ee_transport", None)
-        if e2ee_transport is not None and method == "POST" and _supports_e2ee_url(url):
+        if e2ee_transport is not None and (method == "POST" or body_bytes):
+            if not _supports_e2ee_url(url):
+                return self._reject(403, "E2EE mode does not permit plaintext requests to non-E2EE endpoints")
             return self._forward_e2ee(
                 e2ee_transport, method, url, headers, body_bytes, meta, t0, _allow_effort_retry
             )
@@ -2396,17 +2474,25 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     })
         except urllib.error.HTTPError as exc:
             try:
-                err_data = _read_bounded_stream(exc, MAX_PROXY_UPSTREAM_BODY, time.monotonic() + 30)
-            except _UpstreamBodyTooLarge:
-                self._debug_log({
-                    "method": method, "path": self.path, "status": 502,
-                    "error": "upstream error response too large", "ms": int((time.monotonic() - t0) * 1000), **meta,
-                })
-                return self._reject(502, "Upstream error response too large")
-            err_text = err_data.decode("utf-8", "replace")
+                try:
+                    err_data = _read_bounded_stream(exc, MAX_PROXY_UPSTREAM_BODY, time.monotonic() + 30)
+                except _UpstreamBodyTooLarge:
+                    self._debug_log({
+                        "method": method, "path": self.path, "status": 502,
+                        "error": "upstream error response too large", "ms": int((time.monotonic() - t0) * 1000), **meta,
+                    })
+                    return self._reject(502, "Upstream error response too large")
+                err_text = err_data.decode("utf-8", "replace")
+                raw_ct = exc.headers.get("Content-Type") if exc.headers else None
+                exc_code = exc.code
+            finally:
+                try:
+                    exc.close()
+                except Exception:
+                    pass
             if (
                 _allow_effort_retry
-                and exc.code == 400
+                and exc_code == 400
                 and method == "POST"
                 and body_bytes
                 and "reasoning_effort" in err_text.lower()
@@ -2415,18 +2501,17 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 if retry_body is not None:
                     self._debug_log({
                         "method": method, "path": self.path, "status": 400,
-                        "action": action, "error": err_text[:200], **retry_meta,
+                        "action": action, "error": "upstream_400_effort_retry", **retry_meta,
                     })
                     return self._forward(method, retry_body, meta=retry_meta, _allow_effort_retry=False)
             self._debug_log({
-                "method": method, "path": self.path, "status": exc.code,
-                "error": err_text[:300], "ms": int((time.monotonic() - t0) * 1000), **meta,
+                "method": method, "path": self.path, "status": exc_code,
+                "error": "upstream_http_%d" % exc_code, "ms": int((time.monotonic() - t0) * 1000), **meta,
             })
-            raw_ct = exc.headers.get("Content-Type") if exc.headers else None
             ct = _sanitize_header_value(raw_ct, "application/json")
             if not ct.lower().startswith(("application/json", "text/plain")):
                 ct = "text/plain; charset=utf-8"
-            self.send_response(exc.code)
+            self.send_response(exc_code)
             self.send_header("Content-Type", ct)
             self.send_header("Content-Length", str(len(err_data)))
             self.send_header("Connection", "close")
@@ -2485,7 +2570,10 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             ct = _sanitize_header_value(raw_ct, "application/json")
             if status >= 400:
                 err_buf = bytearray()
+                err_deadline = time.monotonic() + 30.0
                 for chunk in chunks:
+                    if time.monotonic() >= err_deadline:
+                        raise TimeoutError("E2EE error body exceeded deadline")
                     if len(err_buf) + len(chunk) > MAX_PROXY_UPSTREAM_BODY:
                         return self._reject(502, "Upstream error response too large")
                     err_buf.extend(chunk)
@@ -2501,14 +2589,14 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     if retry_body is not None:
                         self._debug_log({
                             "method": method, "path": self.path, "status": 400,
-                            "action": action, "error": err_text[:200], **retry_meta, "e2ee": True,
+                            "action": action, "error": "upstream_400_effort_retry", **retry_meta, "e2ee": True,
                         })
                         return self._forward_e2ee(
                             transport, method, url, headers, retry_body, retry_meta, t0, False
                         )
                 self._debug_log({
                     "method": method, "path": self.path, "status": status,
-                    "error": err_text[:300], "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
+                    "error": "upstream_http_%d" % status, "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
                 })
                 if not ct.lower().startswith(("application/json", "text/plain")):
                     ct = "text/plain; charset=utf-8"
@@ -2544,7 +2632,10 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 })
             else:
                 buf = bytearray()
+                body_deadline = time.monotonic() + PROXY_UPSTREAM_TIMEOUT
                 for chunk in chunks:
+                    if time.monotonic() >= body_deadline:
+                        raise TimeoutError("E2EE response body exceeded deadline")
                     if len(buf) + len(chunk) > MAX_PROXY_UPSTREAM_BODY:
                         raise _UpstreamBodyTooLarge()
                     buf.extend(chunk)
@@ -2602,7 +2693,9 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         raw = self._read_request_body()
         if raw is None:
             return
-        normalized, err, meta = self._normalize_post_body(raw)
+        normalized, err, meta = self._normalize_post_body(
+            raw, force_strip=bool(getattr(self.server, "force_strip_effort", False))
+        )
         if err:
             self._debug_log({"method": "POST", "path": self.path, "status": 400, "error": err})
             return self._reject(400, err)
@@ -2623,6 +2716,7 @@ class GatewayProxy:
         e2ee_version: int = 4,
         e2ee_transport=None,
         allow_lan: bool = False,
+        force_strip_effort: bool = False,
     ):
         self.upstream_url = _validate_gateway_url(upstream_url, allow_lan=allow_lan).rstrip("/")
         self.upstream_parts = urllib.parse.urlsplit(self.upstream_url)
@@ -2630,6 +2724,7 @@ class GatewayProxy:
             raise ValueError("GatewayProxy host must be loopback, got: %r" % host)
         self.upstream_key = _validate_api_key(upstream_key) if upstream_key else ""
         self.allow_lan = bool(allow_lan)
+        self.force_strip_effort = bool(force_strip_effort)
         self.host = host
         self.requested_port = port
         self.session_token = secrets.token_urlsafe(32)
@@ -2655,6 +2750,7 @@ class GatewayProxy:
         self.server.session_token = self.session_token
         self.server.debug_log_path = self.debug_log_path
         self.server.e2ee_transport = self._e2ee_transport
+        self.server.force_strip_effort = self.force_strip_effort
         self.server.effort_cache_lock = threading.Lock()
         self.server.strip_effort_models = set()
         self.server.inject_effort_models = {}
@@ -2817,10 +2913,33 @@ def is_gui_target_running(target: str, executable_path: Optional[str] = None) ->
     return False
 
 
-def isolated_user_data_dir(target: str, profile_name: str) -> Path:
+def isolated_user_data_dir(target: str, profile_name: str, *, unique: bool = False) -> Path:
     """Return a clean isolated --user-data-dir path for a GUI target + profile."""
-    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(profile_name).stem or "default").strip("-") or "default"
-    return CONFIG_DIR / ("%s-profiles" % target) / safe
+    raw_target = (target or "gui").strip()
+    if raw_target not in LAUNCH_TARGETS:
+        raise ValueError("unsupported target for isolated user-data-dir: %r" % target)
+    raw_name = str(profile_name or "default").strip()
+    if raw_name in ("", ".", ".."):
+        raise ValueError("unsafe profile name for isolated user-data-dir: %r" % profile_name)
+    if "/" in raw_name or "\\" in raw_name:
+        base_name = Path(raw_name).name
+        if base_name in ("", ".", ".."):
+            raise ValueError("unsafe profile path for isolated user-data-dir: %r" % profile_name)
+        raw_name = base_name
+    if raw_name.endswith(".json"):
+        raw_name = raw_name[:-5]
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "-", raw_name).strip("-")
+    if not safe or safe in (".", ".."):
+        raise ValueError("unsafe profile name for isolated user-data-dir: %r" % profile_name)
+    if unique:
+        safe = "%s-%s" % (safe, secrets.token_hex(4))
+    base_dir = (CONFIG_DIR / ("%s-profiles" % raw_target)).resolve()
+    candidate = (base_dir / safe).resolve()
+    try:
+        candidate.relative_to(base_dir)
+    except ValueError as exc:
+        raise ValueError("isolated user-data-dir escapes profile root: %r" % profile_name) from exc
+    return candidate
 
 
 def build_target_command(
@@ -2864,7 +2983,7 @@ def build_target_command(
             os.chmod(CONFIG_DIR, 0o700)
         except OSError:
             pass
-        udd = isolated_user_data_dir(target, profile_name)
+        udd = isolated_user_data_dir(target, profile_name, unique=True)
         udd.mkdir(parents=True, exist_ok=True, mode=0o700)
         try:
             os.chmod(udd, 0o700)
@@ -2972,7 +3091,7 @@ def detect_cap() -> int:
         env.pop(var, None)
     try:
         proc = subprocess.run(["agy", "models"], env=env, capture_output=True,
-                              text=True, timeout=45)
+                              text=True, encoding="utf-8", errors="replace", timeout=45)
         lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
         if lines:
             return len(lines)
@@ -3096,7 +3215,10 @@ def parse_selection(text: str, count: int) -> list:
                 continue
             if a > b:
                 a, b = b, a
-            picked.extend(range(a - 1, b))
+            lo_idx = max(0, a - 1)
+            hi_idx = min(count, b)
+            if lo_idx < hi_idx:
+                picked.extend(range(lo_idx, hi_idx))
         else:
             try:
                 picked.append(int(chunk) - 1)
@@ -3134,7 +3256,7 @@ def pick_numbered(models: list, preselected: list, cap: int, reserved: int,
     if raw.lower() == "f":
         return [m["id"] for m in models[:usable]]
     if raw.lower() == "l":
-        return [m["id"] for m in models[-usable:]]
+        return [m["id"] for m in models[-usable:]] if usable > 0 else []
     return [models[i]["id"] for i in parse_selection(raw, len(models))]
 
 
@@ -3260,9 +3382,10 @@ def pick_curses(models: list, preselected: list, cap: int, reserved: int,
                     mid = rows[cursor]["id"]
                     chosen.symmetric_difference_update({mid})
             elif key == ord("a"):
-                chosen = {m["id"] for m in rows[:usable]}
+                chosen.clear()
+                chosen.update(m["id"] for m in rows[:usable])
             elif key == ord("n"):
-                chosen = set()
+                chosen.clear()
             elif key == ord("/"):
                 searching = True
                 query = ""
@@ -3336,12 +3459,13 @@ def _build(args, cfg, chosen_ids, tiers, name, catalog=None) -> int:
                              strip_effort=strip_effort, target=target)
 
     outdir = Path(args.output_dir).expanduser() if args.output_dir else LAUNCHER_DIR
-    outdir.mkdir(parents=True, exist_ok=True)
     path = outdir / launcher_filename(name, target)
 
     if args.dry_run:
         print(script)
         return 0
+
+    outdir.mkdir(parents=True, exist_ok=True)
 
     path.write_text(script, encoding="utf-8")
     try:
@@ -3484,20 +3608,33 @@ def resolve_profile_models(profile: dict, catalog: dict, cfg: dict,
 
     by_id = {m["id"]: m for m in catalog["models"]}
     ordered = []
+    valid_include = []
     for mid in include:
         if mid in by_id:
+            if (attestation_required or tee_only) and not _is_tee_model(by_id[mid]):
+                if attestation_required:
+                    raise SystemExit(
+                        "error: attestation_required profile includes non-TEE model %s" % mid
+                    )
+                warn("include: skipping non-TEE model %s (tee_only active)" % mid)
+                continue
+            valid_include.append(mid)
             ordered.append(by_id[mid])
         else:
+            if attestation_required:
+                raise SystemExit(
+                    "error: attestation_required profile includes unknown model %s" % mid
+                )
             warn("include: %s is not in the catalog any more" % mid)
     for m in models:
-        if m["id"] not in include:
+        if m["id"] not in valid_include:
             ordered.append(m)
 
     ordered = sort_models(ordered, sort_how)
 
-    if include and sort_how != "catalog":
-        head = [by_id[mid] for mid in include if mid in by_id]
-        ordered = head + [m for m in ordered if m["id"] not in include]
+    if valid_include and sort_how != "catalog":
+        head = [by_id[mid] for mid in valid_include if mid in by_id]
+        ordered = head + [m for m in ordered if m["id"] not in valid_include]
 
     drop_probes = (overrides and getattr(overrides, "drop_probe_failures", False)) or \
         bool((profile.get("probe") or {}).get("drop_failures"))
@@ -3515,6 +3652,8 @@ def resolve_profile_models(profile: dict, catalog: dict, cfg: dict,
             cached_probe = load_probe_cache()
             if cached_probe:
                 results = cached_probe
+            else:
+                raise
         rejected = {m["id"] for m in candidates
                     if probe_verdict(results.get(m["id"])) == "incompatible"}
         if rejected:
@@ -3537,6 +3676,19 @@ def resolve_profile_models(profile: dict, catalog: dict, cfg: dict,
         "flash": (overrides and getattr(overrides, "tier_flash", None)) if (overrides and getattr(overrides, "tier_flash", None) is not None) else tiers.get("flash", ""),
         "flash_lite": (overrides and getattr(overrides, "tier_flash_lite", None)) if (overrides and getattr(overrides, "tier_flash_lite", None) is not None) else tiers.get("flash_lite", ""),
     }
+    if attestation_required or tee_only:
+        for tkey, tid in list(tier_vals.items()):
+            if not tid:
+                continue
+            tmeta = by_id.get(tid)
+            if not _is_tee_model(tmeta):
+                if attestation_required:
+                    raise SystemExit(
+                        "error: attestation_required profile tier %s=%s is not a recognized TEE model"
+                        % (tkey, tid)
+                    )
+                warn("tier %s=%s is not a TEE model; clearing tier (tee_only active)" % (tkey, tid))
+                tier_vals[tkey] = ""
 
     cap = int(cfg.get("model_cap") or CAP_FALLBACK)
     plan = plan_slots(chosen, tier_vals, cap)
@@ -3803,6 +3955,7 @@ def cmd_run(args) -> int:
             debug_log_path=debug_log_path,
             e2ee=e2ee,
             e2ee_version=e2ee_version,
+            force_strip_effort=strip_effort,
         ) as proxy:
             env["AGY_LLM_GATEWAY_URL"] = proxy.gateway_url
             env["AGY_LLM_GATEWAY_API_KEY"] = proxy.session_token
@@ -4271,12 +4424,16 @@ def cmd_doctor(args) -> int:
                     built = line.split(" on ", 1)[1].strip()
                     break
             ids = _extract_models(text)
-            dead = [m for m in ids if live and m not in live]
-            status = green("ok") if not dead else yellow("%d stale" % len(dead))
+            if not live:
+                status = dim("unchecked (no catalog)")
+            else:
+                dead = [m for m in ids if m not in live]
+                status = green("ok") if not dead else yellow("%d stale" % len(dead))
             print("  %-28s %2d models  built %s  %s"
                   % (path.name, len(ids), built, status))
-            for mid in dead[:5]:
-                print(dim("      - %s" % mid))
+            if live:
+                for mid in dead[:5]:
+                    print(dim("      - %s" % mid))
         all_launcher_models = []
         for path in launchers:
             text = path.read_text(encoding="utf-8", errors="replace")
@@ -4313,7 +4470,8 @@ def cmd_sync_settings(args) -> int:
                 pdata = json.loads(pf.read_text(encoding="utf-8"))
             except Exception:
                 continue
-            for mid in (pdata.get("include") or []):
+            sel_inc = (pdata.get("select") or {}).get("include") if isinstance(pdata.get("select"), dict) else []
+            for mid in list(pdata.get("include") or []) + list(sel_inc or []):
                 if mid and mid not in seen:
                     seen.add(mid)
                     target_ids.append(mid)
@@ -4645,7 +4803,7 @@ def cmd_systems_test(args) -> int:
                     entry["status"] = "CHAT_ONLY"
             elif entry["ping_code"] == 400:
                 entry["status"] = "INCOMPATIBLE"
-            elif entry["ping_code"] in (429, 502, 503, 504) or entry["ping_code"] == 0:
+            elif entry["ping_code"] in (429, 502, 503, 504):
                 entry["status"] = "TRANSIENT"
             else:
                 entry["status"] = "FAILED"
@@ -4754,7 +4912,7 @@ def cmd_systems_test(args) -> int:
                 "code": r["ping_code"],
                 "error": r["ping_error"],
                 "verdict": (r["ping_code"] == 400),
-                "tool_call_ok": bool(r["tool_ok"]),
+                "tool_call_ok": r["tool_ok"],
                 "tool_call_error": r["tool_error"],
                 "at": time.time(),
             }
@@ -4783,6 +4941,93 @@ def cmd_systems_test(args) -> int:
 
     # Return 0 if at least some models passed, 1 only if 0 passed
     return 0 if (agent_ready + chat_only > 0) else 1
+
+
+def _parse_e2ee_version(raw):
+    """Parse --e2ee-version from CLI (accepts int or str '3'/'4', or None)."""
+    if raw is None or raw == "":
+        return None
+    try:
+        iv = int(str(raw).strip())
+    except (TypeError, ValueError) as exc:
+        raise ValueError("invalid --e2ee-version: %r (expected 3 or 4)" % (raw,)) from exc
+    if iv not in (3, 4):
+        raise ValueError("unsupported --e2ee-version: %d (expected 3 or 4)" % iv)
+    return iv
+
+
+def _iter_sse_lines_bounded(resp, max_bytes: int, deadline: float, max_line_bytes: int = 1024 * 1024):
+    """Yield SSE lines from an HTTP response with strict total, line, and time bounds.
+
+    Yields (line_bytes, truncation_reason). When a limit is hit, yields (b"", reason) and stops.
+    """
+    buf = bytearray()
+    total_bytes = 0
+    read_fn = getattr(resp, "read1", None) or resp.read
+    while True:
+        if time.monotonic() > deadline:
+            yield b"", "timeout"
+            return
+        chunk = read_fn(8192)
+        if not chunk:
+            break
+        total_bytes += len(chunk)
+        if total_bytes > max_bytes:
+            yield b"", "byte_limit"
+            return
+        buf.extend(chunk)
+        while True:
+            nl = buf.find(b"\n")
+            if nl == -1:
+                if len(buf) > max_line_bytes:
+                    yield b"", "line_limit"
+                    return
+                break
+            line_b = bytes(buf[:nl])
+            del buf[:nl + 1]
+            if len(line_b) > max_line_bytes:
+                yield b"", "line_limit"
+                return
+            yield line_b, ""
+            if time.monotonic() > deadline:
+                yield b"", "timeout"
+                return
+    if buf:
+        if len(buf) > max_line_bytes:
+            yield b"", "line_limit"
+            return
+        yield bytes(buf), ""
+
+
+def _extract_text_and_reasoning(obj: dict) -> tuple[str, str]:
+    """Extract text content and reasoning/thinking text from an OpenAI or Anthropic-style delta/message."""
+    if not isinstance(obj, dict):
+        return "", ""
+    reasoning_parts = []
+    content_parts = []
+    for rkey in ("reasoning_content", "reasoning", "thinking"):
+        rval = obj.get(rkey)
+        if isinstance(rval, str) and rval:
+            reasoning_parts.append(rval)
+    raw_content = obj.get("content")
+    if isinstance(raw_content, str):
+        if raw_content:
+            content_parts.append(raw_content)
+    elif isinstance(raw_content, list):
+        for block in raw_content:
+            if isinstance(block, str) and block:
+                content_parts.append(block)
+            elif isinstance(block, dict):
+                btype = str(block.get("type") or "").lower()
+                if btype in ("thinking", "reasoning"):
+                    txt = block.get("thinking") or block.get("reasoning") or block.get("text") or ""
+                    if isinstance(txt, str) and txt:
+                        reasoning_parts.append(txt)
+                else:
+                    txt = block.get("text") or block.get("content") or ""
+                    if isinstance(txt, str) and txt:
+                        content_parts.append(txt)
+    return "".join(content_parts), "".join(reasoning_parts)
 
 
 def cmd_smoke_test(args) -> int:
@@ -4828,8 +5073,10 @@ def cmd_smoke_test(args) -> int:
         return 1
 
     e2ee = bool(getattr(args, "e2ee", False))
-    e2ee_version_arg = getattr(args, "e2ee_version", None)
-    e2ee_version = int(e2ee_version_arg) if e2ee_version_arg in (3, 4) else None
+    try:
+        e2ee_version = _parse_e2ee_version(getattr(args, "e2ee_version", None))
+    except ValueError as exc:
+        die(str(exc))
     skip_tools = bool(getattr(args, "skip_tools", False))
     timeout = int(getattr(args, "timeout", 45) or 45)
     raw_gateway_url = _validate_gateway_url(cfg.get("gateway_url") or DEFAULT_GATEWAY)
@@ -4837,7 +5084,8 @@ def cmd_smoke_test(args) -> int:
     print()
     print(bold("NEAR AI GatewayProxy Smoke Test"))
     print("  targets : %d (%s)" % (len(targets), ", ".join("%s=%s" % (p, m) for p, m in targets)))
-    print("  e2ee    : %s" % (("v%d (enabled)" % e2ee_version) if e2ee else "off"))
+    e2ee_label = (("v%d (enabled)" % e2ee_version) if e2ee_version is not None else "auto (enabled)") if e2ee else "off"
+    print("  e2ee    : %s" % e2ee_label)
     print("  tools   : %s" % ("skipped" if skip_tools else "enabled"))
     print()
 
@@ -4881,16 +5129,18 @@ def cmd_smoke_test(args) -> int:
                     )
                     with _NO_REDIRECT_OPENER.open(sreq, timeout=timeout) as sresp:
                         chunks_seen = 0
-                        sse_bytes = 0
+                        saw_done = False
+                        trunc_reason = ""
                         sse_deadline = t0 + timeout
-                        for line in sresp:
-                            sse_bytes += len(line)
-                            if sse_bytes > 4 * 1024 * 1024 or time.monotonic() > sse_deadline:
+                        for line, trez in _iter_sse_lines_bounded(sresp, 4 * 1024 * 1024, sse_deadline):
+                            if trez:
+                                trunc_reason = trez
                                 break
                             ls = line.decode("utf-8", "replace").strip()
                             if ls.startswith("data:"):
                                 dpart = ls[5:].strip()
                                 if dpart == "[DONE]":
+                                    saw_done = True
                                     break
                                 try:
                                     parsed_evt = json.loads(dpart)
@@ -4898,9 +5148,12 @@ def cmd_smoke_test(args) -> int:
                                         chunks_seen += 1
                                 except Exception:
                                     pass
-                        stream_ok = sresp.status == 200 and chunks_seen > 0
+                        stream_ok = sresp.status == 200 and chunks_seen > 0 and not trunc_reason
                         if not stream_ok:
-                            stream_err = "no valid SSE choice chunks received"
+                            if trunc_reason:
+                                stream_err = "SSE stream truncated (%s)" % trunc_reason
+                            else:
+                                stream_err = "no valid SSE choice chunks received"
                 except urllib.error.HTTPError as exc:
                     body_txt = ""
                     try:
@@ -5074,11 +5327,21 @@ def _evaluate_attestation_route(
     summary = result.get("verification_summary") or build_verification_summary(result)
     required = ("request_binding", "tls_binding", "ohttp_signature", "gateway_quote", "model_execution", "freshness")
     freshness = result.get("freshness") or {}
-    failed = [
-        key for key in required
-        if (key == "freshness" and not freshness.get("fresh"))
-        or (key != "freshness" and summary.get(key) != "verified")
-    ]
+    failed = []
+    if result.get("errors"):
+        failed.append("errors")
+    for key in required:
+        if key == "freshness":
+            if freshness.get("fresh") is not True:
+                failed.append(key)
+        elif key == "request_binding":
+            if summary.get(key) not in ("consistent", "verified"):
+                failed.append(key)
+        elif key == "tls_binding":
+            if summary.get(key) not in ("pinned", "verified"):
+                failed.append(key)
+        elif summary.get(key) != "verified":
+            failed.append(key)
     return {
         "mode": "opt_in_attestation_route_check",
         "status": "fail_closed" if failed else "eligible",
@@ -5091,7 +5354,12 @@ def _evaluate_attestation_route(
 def cmd_attest_route_check(args) -> int:
     """Fail-closed preflight for future opt-in attestation-backed routing."""
     cfg = load_config()
-    gateway = getattr(args, "gateway", None) or cfg.get("gateway_url") or DEFAULT_GATEWAY
+    raw_gateway = getattr(args, "gateway", None) or cfg.get("gateway_url") or DEFAULT_GATEWAY
+    try:
+        gateway = _validate_gateway_url(raw_gateway)
+    except ValueError as exc:
+        err("invalid gateway URL: %s" % exc)
+        return 1
     verify_crypto = bool(getattr(args, "verify_crypto", False))
     accepted_tcb = {"UpToDate", "OutOfDate"} if getattr(args, "allow_out_of_date_tcb", False) else None
     payload = _evaluate_attestation_route(
@@ -5108,7 +5376,12 @@ def cmd_attest_route_check(args) -> int:
 def cmd_attest_evidence(args) -> int:
     """Collect nonce/TLS-bound evidence with optional cryptographic verification."""
     cfg = load_config()
-    gateway = getattr(args, "gateway", None) or cfg.get("gateway_url") or DEFAULT_GATEWAY
+    raw_gateway = getattr(args, "gateway", None) or cfg.get("gateway_url") or DEFAULT_GATEWAY
+    try:
+        gateway = _validate_gateway_url(raw_gateway)
+    except ValueError as exc:
+        err("invalid gateway URL: %s" % exc)
+        return 1
     verify_crypto = bool(getattr(args, "verify_crypto", False))
     accepted_tcb = {"UpToDate", "OutOfDate"} if getattr(args, "allow_out_of_date_tcb", False) else None
     try:
@@ -5121,20 +5394,33 @@ def cmd_attest_evidence(args) -> int:
             accepted_tcb_statuses=accepted_tcb,
         )
     except Exception as exc:
-        result = {"label": "evidence", "status": "unverified", "errors": [{"error": str(exc)}]}
+        result = {"label": "evidence", "status": "unverified", "errors": [{"error": str(redact_secrets(str(exc)))}]}
     summary = result.get("verification_summary") or build_verification_summary(result)
+    validation = result.get("validation") or {}
+    val_ok = validation.get("valid") is True
+    crypto_ok = True
+    if verify_crypto:
+        gw_q = result.get("gateway_quote_verification")
+        if isinstance(gw_q, dict) and gw_q.get("verified") is not True:
+            crypto_ok = False
+        for mq in (result.get("model_quote_verifications") or []):
+            if isinstance(mq, dict) and (mq.get("result") or {}).get("verified") is not True:
+                crypto_ok = False
+        for gq in (result.get("gpu_verifications") or []):
+            if isinstance(gq, dict) and (gq.get("result") or {}).get("verified") is not True:
+                crypto_ok = False
+    ok = (not result.get("errors")) and val_ok and crypto_ok
     if getattr(args, "json", False):
         result["verification_summary"] = summary
         print(json.dumps(result, indent=2, sort_keys=True))
-        return 0 if not result.get("errors") else 1
+        return 0 if ok else 1
     print()
     mode_label = "cryptographic + evidence" if verify_crypto else "evidence-only"
     print(bold(f"NEAR AI Attestation Evidence ({mode_label})"))
     print("  endpoint        : %s" % gateway.rstrip("/"))
-    print("  status          : %s" % yellow("unverified"))
+    print("  status          : %s" % (green("pass") if ok else yellow(result.get("status", "unverified"))))
     if result.get("model") or getattr(args, "model", ""):
         print("  model           : %s" % (getattr(args, "model", "") or "-"))
-    validation = result.get("validation") or {}
     checks = validation.get("checks") or {}
     if checks:
         print("  nonce binding   : %s" % (green("pass") if checks.get("request_nonce") else red("fail")))
@@ -5151,7 +5437,7 @@ def cmd_attest_evidence(args) -> int:
     for error in result.get("errors") or []:
         print("  error           : %s" % error.get("error", error))
     print()
-    return 0 if not result.get("errors") else 1
+    return 0 if ok else 1
 
 
 def cmd_verify_chat(args) -> int:
@@ -5205,8 +5491,8 @@ def cmd_verify_chat(args) -> int:
         for error in result.get("errors") or []:
             print("  error           : %s" % error.get("error", error))
         print()
-    sig_ok = bool((result.get("signature_verification") or {}).get("verified"))
-    return 0 if sig_ok and not result.get("errors") else 1
+    sig_ok = (result.get("signature_verification") or {}).get("verified") is True
+    return 0 if (sig_ok and result.get("status") == "verified" and not result.get("errors")) else 1
 
 
 SAMPLE_PROFILES = {
@@ -5251,12 +5537,13 @@ SAMPLE_PROFILES = {
 
 
 def render_subagent_md(name: str, spec: dict) -> str:
-    desc = spec.get("description", "").replace('"', '\\"')
-    persona = spec.get("persona", name)
+    safe_name = _validate_safe_name(name, "subagent name")
+    desc = spec.get("description", "").replace("\r", " ").replace("\n", " ").replace('"', '\\"')
+    persona = spec.get("persona", safe_name)
     instructions = spec.get("instructions", "")
     return (
         "---\n"
-        f"name: {name}\n"
+        f"name: {safe_name}\n"
         f"description: \"{desc}\"\n"
         "tools:\n"
         "  - view_file\n"
@@ -5637,24 +5924,23 @@ def render_convenience_wrapper_script(wrapper_name: str, preset_args: tuple) -> 
 
 
 def render_agent_runner_script(tool_py_path: Path = None) -> str:
+    pinned_block = ""
+    if tool_py_path is not None:
+        quoted = shlex.quote(str(tool_py_path.resolve()))
+        pinned_block = (
+            f"elif [[ -f {quoted} ]]; then\n"
+            f"    TOOL_PY={quoted}\n"
+        )
     fallback_block = (
+        f"{pinned_block}"
         "elif command -v nearai-agy >/dev/null 2>&1; then\n"
         "    exec nearai-agy pro exec \"$@\"\n"
         "elif command -v nearai_agy.py >/dev/null 2>&1; then\n"
         "    TOOL_PY=\"$(command -v nearai_agy.py)\"\n"
+        "else\n"
+        "    printf '%s\\n' \"nearai-agent-runner: cannot find nearai_agy.py (set NEARAI_AGY_PY or add to PATH)\" >&2\n"
+        "    exit 1\n"
     )
-    if tool_py_path is not None:
-        quoted = shlex.quote(str(tool_py_path.resolve()))
-        fallback_block += (
-            "else\n"
-            f"    TOOL_PY={quoted}\n"
-        )
-    else:
-        fallback_block += (
-            "else\n"
-            "    printf '%s\\n' \"nearai-agent-runner: cannot find nearai_agy.py (set NEARAI_AGY_PY or add to PATH)\" >&2\n"
-            "    exit 1\n"
-        )
     return (
         "#!/usr/bin/env bash\n"
         "# NEAR AI Agent Runner Bridge for Antigravity\n"
@@ -5755,35 +6041,57 @@ def cmd_pro_setup(args) -> int:
         print()
         return 0
 
+    if target_dir.is_symlink():
+        err("Refusing to install plugin into symlinked directory: %s" % target_dir)
+        return 1
+
     if target_dir.exists() and not force:
         manifest_p = target_dir / "plugin.json"
         if manifest_p.exists():
-            print(dim("  existing install detected at %s (use --force to overwrite)" % target_dir))
+            err("Existing install detected at %s (pass --force to overwrite)" % target_dir)
+            return 1
 
     agents_dir = target_dir / "agents"
     rules_dir = target_dir / "rules"
+    target_bin = target_dir / "bin"
+    for sub in (target_dir, agents_dir, rules_dir, skills_root, target_bin):
+        if sub.is_symlink():
+            err("Refusing to write through symlinked plugin path: %s" % sub)
+            return 1
+
     LAUNCHER_DIR.mkdir(parents=True, exist_ok=True)
     agents_dir.mkdir(parents=True, exist_ok=True)
     rules_dir.mkdir(parents=True, exist_ok=True)
     skills_root.mkdir(parents=True, exist_ok=True)
+    target_bin.mkdir(parents=True, exist_ok=True)
 
-    # 1. Write plugin.json
-    (target_dir / "plugin.json").write_text(render_plugin_json(), encoding="utf-8")
+    resolved_root = target_dir.resolve()
 
-    # 2. Write subagents
+    def _safe_write_plugin_file(dest_path: Path, text: str) -> None:
+        if dest_path.is_symlink() or dest_path.parent.is_symlink():
+            raise RuntimeError("refusing to write through symlink: %s" % dest_path)
+        resolved_parent = dest_path.parent.resolve()
+        try:
+            resolved_parent.relative_to(resolved_root)
+        except ValueError as exc:
+            raise RuntimeError("plugin write escapes target directory: %s" % dest_path) from exc
+        dest_path.write_text(text, encoding="utf-8")
+
+    # 1. Write subagents, rules, and domain skills before plugin.json
     for sname, spec in subagents.items():
-        (agents_dir / f"{sname}.md").write_text(render_subagent_md(sname, spec), encoding="utf-8")
+        _safe_write_plugin_file(agents_dir / f"{sname}.md", render_subagent_md(sname, spec))
 
-    # 3. Write rules/AGENTS.md
-    (rules_dir / "AGENTS.md").write_text(render_agents_rules(), encoding="utf-8")
+    _safe_write_plugin_file(rules_dir / "AGENTS.md", render_agents_rules())
 
-    # 4. Write domain skills
     for sk_name, sk_content in skills_map.items():
         sdir = skills_root / sk_name
+        if sdir.is_symlink():
+            err("Refusing to write through symlinked skill directory: %s" % sdir)
+            return 1
         sdir.mkdir(parents=True, exist_ok=True)
-        (sdir / "SKILL.md").write_text(sk_content, encoding="utf-8")
+        _safe_write_plugin_file(sdir / "SKILL.md", sk_content)
 
-    # 5. Write portable runner script to LAUNCHER_DIR and local-fallback runner to target_dir/bin
+    # 2. Write portable runner script to LAUNCHER_DIR and local-fallback runner to target_dir/bin
     portable_runner_code = render_agent_runner_script(None)
     runner_path = LAUNCHER_DIR / "nearai-agent-runner"
     runner_path.write_text(portable_runner_code, encoding="utf-8")
@@ -5793,25 +6101,31 @@ def cmd_pro_setup(args) -> int:
         pass
 
     local_runner_code = render_agent_runner_script(TOOL_DIR / "nearai_agy.py")
-    target_bin = target_dir / "bin"
-    target_bin.mkdir(parents=True, exist_ok=True)
     target_runner = target_bin / "nearai-agent-runner"
-    target_runner.write_text(local_runner_code, encoding="utf-8")
+    _safe_write_plugin_file(target_runner, local_runner_code)
     try:
         target_runner.chmod(target_runner.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     except OSError:
         pass
 
-    # 5b. Write zero-flag convenience wrappers to LAUNCHER_DIR and target_dir/bin
+    # 3. Write zero-flag convenience wrappers to LAUNCHER_DIR and target_dir/bin
     for wname, preset_args in PRO_CONVENIENCE_WRAPPERS.items():
         wcode = render_convenience_wrapper_script(wname, preset_args)
-        for dest_dir in (LAUNCHER_DIR, target_bin):
-            wpath = dest_dir / wname
-            wpath.write_text(wcode, encoding="utf-8")
-            try:
-                wpath.chmod(wpath.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-            except OSError:
-                pass
+        lpath = LAUNCHER_DIR / wname
+        lpath.write_text(wcode, encoding="utf-8")
+        try:
+            lpath.chmod(lpath.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        except OSError:
+            pass
+        tpath = target_bin / wname
+        _safe_write_plugin_file(tpath, wcode)
+        try:
+            tpath.chmod(tpath.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        except OSError:
+            pass
+
+    # 4. Write plugin.json last so partial installs aren't marked complete
+    _safe_write_plugin_file(target_dir / "plugin.json", render_plugin_json())
 
     # 6. State Sync: ensure positive token budget for all subagent models
     try:
@@ -5878,6 +6192,13 @@ def cmd_pro_list(args) -> int:
     print("%-20s %-32s %-12s %s" % (bold("Subagent"), bold("Target Model"), bold("Limit"), bold("Hardware / Privacy")))
     print("-" * 88)
 
+    catalog_by_id = {}
+    try:
+        cat = load_catalog(load_config(), offline=True)
+        catalog_by_id = {m["id"]: m for m in cat.get("models", [])}
+    except (Exception, SystemExit):
+        catalog_by_id = {}
+
     for sf in spec_files:
         content = sf.read_text(encoding="utf-8", errors="replace")
         sname = sf.stem
@@ -5885,7 +6206,10 @@ def cmd_pro_list(args) -> int:
         m = re.search(r"(?:-\s+\*\*Model:\*\*|targeting model|--model)\s+`?([a-zA-Z0-9_\-\.\/]+)`?", content)
         target_model = m.group(1) if m else def_spec.get("model", "unknown")
 
-        is_tee = "TEE" in content or "Intel TDX" in content or def_spec.get("tee", False)
+        if target_model in catalog_by_id:
+            is_tee = _is_tee_model(catalog_by_id[target_model])
+        else:
+            is_tee = bool(def_spec.get("tee", False))
         hw_desc = green("Intel TDX / GPU TEE") if is_tee else dim("Standard Cloud")
 
         tokens = configured_models.get(target_model)
@@ -5918,6 +6242,10 @@ def cmd_pro_uninstall(args) -> int:
     print(bold("NEAR AI Agy Pro Plugin Uninstall (%s scope)" % scope))
     print("  target directory : %s" % target_dir)
 
+    if target_dir.is_symlink():
+        err("Refusing to remove symlinked plugin directory: %s" % target_dir)
+        return 1
+
     if not target_dir.exists():
         print(dim("  Plugin is not installed at %s." % target_dir))
         print()
@@ -5925,7 +6253,7 @@ def cmd_pro_uninstall(args) -> int:
 
     manifest_path = target_dir / "plugin.json"
     manifest_ok = False
-    if manifest_path.is_file():
+    if manifest_path.is_file() and not manifest_path.is_symlink():
         try:
             mdata = json.loads(manifest_path.read_text(encoding="utf-8"))
             manifest_ok = isinstance(mdata, dict) and mdata.get("name") in ("nearai", "nearai-pro")
@@ -5935,25 +6263,33 @@ def cmd_pro_uninstall(args) -> int:
         err("Refusing to remove %s: missing valid nearai plugin.json manifest" % target_dir)
         return 1
 
+    remove_shared_launchers = (scope == "global") or not (PRO_PLUGIN_GLOBAL_DIR / "plugin.json").exists()
+
     if dry_run:
         print()
         print(yellow("[dry-run] The following directory would be removed:"))
         print("  - %s" % target_dir)
-        for bname in ("nearai-agent-runner", *sorted(PRO_CONVENIENCE_WRAPPERS.keys())):
-            bpath = LAUNCHER_DIR / bname
-            if bpath.exists():
-                print("  - %s" % bpath)
+        if remove_shared_launchers:
+            for bname in ("nearai-agent-runner", *sorted(PRO_CONVENIENCE_WRAPPERS.keys())):
+                bpath = LAUNCHER_DIR / bname
+                if bpath.exists():
+                    print("  - %s" % bpath)
         print()
         return 0
 
-    shutil.rmtree(target_dir, ignore_errors=True)
-    for bname in ("nearai-agent-runner", *PRO_CONVENIENCE_WRAPPERS.keys()):
-        bpath = LAUNCHER_DIR / bname
-        if bpath.exists():
-            try:
-                bpath.unlink()
-            except OSError:
-                pass
+    try:
+        shutil.rmtree(target_dir)
+    except OSError as exc:
+        err("Failed to remove %s: %s" % (target_dir, exc))
+        return 1
+    if remove_shared_launchers:
+        for bname in ("nearai-agent-runner", *PRO_CONVENIENCE_WRAPPERS.keys()):
+            bpath = LAUNCHER_DIR / bname
+            if bpath.exists():
+                try:
+                    bpath.unlink()
+                except OSError as exc:
+                    warn("could not remove %s: %s" % (bpath, exc))
 
     print()
     print(green("✓ Agy Pro Plugin successfully uninstalled."))
@@ -6022,7 +6358,7 @@ def cmd_pro_add(args) -> int:
     catalog = load_catalog(load_config())
     models_by_id = {m["id"]: m for m in catalog.get("models", [])}
     model_meta = models_by_id.get(model, {})
-    is_tee = bool(model_meta.get("attestation_supported") or model_meta.get("verifiable"))
+    is_tee = _is_tee_model(model_meta)
 
     role = (getattr(args, "role", None) or "").strip()
     if not role:
@@ -6183,8 +6519,8 @@ def _parse_context_spec(spec: str) -> int:
         val = float(raw)
     except ValueError as exc:
         raise ValueError("Invalid --min-context value: %r (use e.g. 128k, 500k, 1m)" % spec) from exc
-    if val < 0:
-        raise ValueError("--min-context must be non-negative: %r" % spec)
+    if not (val == val and abs(val) != float("inf")) or val < 0:
+        raise ValueError("--min-context must be a finite non-negative number: %r" % spec)
     return int(val * mult)
 
 
@@ -6205,7 +6541,7 @@ def _filter_pro_exec_catalog(catalog: dict, tee_only: bool = False,
     for m in models:
         if not m.get("is_chat", True):
             continue
-        if tee_only and (not m.get("attestable") or provider_trust_class(m) != "tee"):
+        if tee_only and not _is_tee_model(m):
             continue
         if min_context > 0 and (m.get("context") or 0) < min_context:
             continue
@@ -6326,11 +6662,14 @@ def _resolve_pro_exec_model(args, cfg: dict) -> str:
 
     if effective_budget == "balanced":
         # Workhorse band: strong mid-tier / fast-reasoning models ($0.20-$2.20 in, $1.00-$10.50 out per Mtok)
-        band = [
-            m for m in pool
-            if (0.20 <= float(m.get("prompt_price") or 0) * 1_000_000 <= 2.20)
-            and (1.00 <= float(m.get("completion_price") or 0) * 1_000_000 <= 10.50)
-        ]
+        def _in_workhorse_band(m: dict) -> bool:
+            u_in, p_in = _price_key(m, "prompt_price")
+            u_out, p_out = _price_key(m, "completion_price")
+            if u_in or u_out:
+                return False
+            return (0.20 <= p_in * 1_000_000 <= 2.20) and (1.00 <= p_out * 1_000_000 <= 10.50)
+
+        band = [m for m in pool if _in_workhorse_band(m)]
         if band:
             # Prefer non-abliterated general workhorses first, sorted by blended cost ascending
             band.sort(key=lambda m: (
@@ -6377,8 +6716,28 @@ def _pro_exec_retry_delay(attempt: int, retry_after: str = None) -> float:
     return base * random.uniform(0.75, 1.25)
 
 
+def _stdin_has_immediate_data() -> bool:
+    """Return True if sys.stdin can be read without blocking indefinitely on an idle pipe."""
+    try:
+        fd = sys.stdin.fileno()
+    except (AttributeError, OSError, io.UnsupportedOperation, ValueError):
+        # In-memory streams (e.g. io.StringIO in tests) never block on read().
+        return True
+    try:
+        st = os.fstat(fd)
+        if stat.S_ISREG(st.st_mode):
+            return True
+    except OSError:
+        return False
+    try:
+        ready, _, _ = select.select([fd], [], [], 0.0)
+        return bool(ready)
+    except (OSError, ValueError):
+        return False
+
+
 def _assemble_pro_exec_prompt(args) -> str:
-    """Combine --prompt, --file, and piped stdin without silently dropping or overwriting any input."""
+    """Combine --prompt, --file, and piped stdin without hanging on idle non-TTY pipes."""
     parts = []
     prompt_arg = getattr(args, "prompt", None)
     if prompt_arg:
@@ -6389,7 +6748,13 @@ def _assemble_pro_exec_prompt(args) -> str:
         p = Path(input_file)
         if not p.is_file():
             die("Input file not found: %s" % input_file)
-        file_text = p.read_text(encoding="utf-8")
+        try:
+            fsize = p.stat().st_size
+            if fsize > MAX_PROXY_REQUEST_BODY:
+                die("Input file exceeds %d-byte limit: %s" % (MAX_PROXY_REQUEST_BODY, input_file))
+            file_text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            die("Could not read input file %s: %s" % (input_file, exc))
         if file_text:
             parts.append(file_text)
 
@@ -6398,7 +6763,9 @@ def _assemble_pro_exec_prompt(args) -> str:
     except Exception:
         stdin_is_tty = True
 
-    if not stdin_is_tty:
+    force_stdin = bool(getattr(args, "stdin", False))
+    should_read_stdin = (not stdin_is_tty) and (force_stdin or not parts or _stdin_has_immediate_data())
+    if should_read_stdin:
         try:
             piped = sys.stdin.read()
         except Exception:
@@ -6421,26 +6788,40 @@ def _is_reasoning_effort_error(status: int, detail: str) -> bool:
 
 def _die_empty_pro_exec_stream(model: str, timeout: int, truncation_reason: str,
                                reasoning_chars: int, finish_reason: str,
-                               stream_error: str, e2ee: bool = False) -> None:
+                               stream_error: str, e2ee: bool = False,
+                               partial: bool = False) -> None:
     prefix = "E2EE stream" if e2ee else "Stream"
     if stream_error:
         die("Upstream NEAR AI %s error (%s): %s" % (prefix.lower(), model, stream_error[:240]))
     if truncation_reason == "timeout":
         die(
-            "%s reached --timeout (%ds) before emitting content "
+            "%s reached --timeout (%ds) %s "
             "(model=%s, reasoning_chars=%d; retry with a higher --timeout, --reasoning-effort low, or a smaller input chunk)"
-            % (prefix, timeout, model, reasoning_chars)
+            % (prefix, timeout, "mid-response (output truncated)" if partial else "before emitting content", model, reasoning_chars)
         )
     if truncation_reason == "byte_limit":
         die(
-            "%s exceeded byte limit (%d bytes) before emitting content "
+            "%s exceeded byte limit (%d bytes) %s "
             "(model=%s, reasoning_chars=%d)"
-            % (prefix, MAX_PROXY_SSE_BYTES, model, reasoning_chars)
+            % (prefix, MAX_PROXY_SSE_BYTES, "mid-response (output truncated)" if partial else "before emitting content", model, reasoning_chars)
         )
+    if truncation_reason == "line_limit":
+        die(
+            "%s exceeded single-line SSE size limit (model=%s, reasoning_chars=%d)"
+            % (prefix, model, reasoning_chars)
+        )
+    if truncation_reason == "premature_eof":
+        die(
+            "%s ended prematurely before [DONE]/finish_reason (model=%s, reasoning_chars=%d)"
+            % (prefix, model, reasoning_chars)
+        )
+    hint = ""
+    if finish_reason == "length":
+        hint = "; output budget exhausted (retry with higher --max-tokens or --reasoning-effort low)"
     die(
         "Upstream NEAR AI model (%s) returned empty content "
-        "(finish_reason=%s, reasoning_chars=%d)"
-        % (model, finish_reason or "unknown", reasoning_chars)
+        "(finish_reason=%s, reasoning_chars=%d)%s"
+        % (model, finish_reason or "unknown", reasoning_chars, hint)
     )
 
 
@@ -6468,8 +6849,10 @@ def cmd_pro_exec(args) -> int:
     stream = getattr(args, "stream", True)
     json_out = getattr(args, "json_out", False)
     e2ee = bool(getattr(args, "e2ee", False))
-    e2ee_version_arg = getattr(args, "e2ee_version", None)
-    e2ee_version = int(e2ee_version_arg) if e2ee_version_arg in (3, 4) else None
+    try:
+        e2ee_version = _parse_e2ee_version(getattr(args, "e2ee_version", None))
+    except ValueError as exc:
+        die(str(exc))
     timeout = max(1, int(getattr(args, "timeout", 300) or 300))
     max_retries = max(0, int(getattr(args, "max_retries", 3) if getattr(args, "max_retries", None) is not None else 3))
     show_reasoning = bool(getattr(args, "show_reasoning", False))
@@ -6575,13 +6958,12 @@ def cmd_pro_exec(args) -> int:
                                         delta = choices[0].get("delta") or {}
                                     else:
                                         delta = {}
-                                    reasoning = delta.get("reasoning_content") or ""
+                                    content, reasoning = _extract_text_and_reasoning(delta)
                                     if reasoning:
                                         reasoning_chars += len(reasoning)
                                         if show_reasoning:
                                             sys.stderr.write(reasoning)
                                             sys.stderr.flush()
-                                    content = delta.get("content") or ""
                                     if content:
                                         accumulated.append(content)
                                         sys.stdout.write(content)
@@ -6599,15 +6981,21 @@ def cmd_pro_exec(args) -> int:
                                     truncation_reason = "timeout"
                                     break
                                 buf.extend(chunk)
+                                if len(buf) > 1024 * 1024 and b"\n" not in buf:
+                                    truncation_reason = "line_limit"
+                                    break
                                 while True:
                                     nl = buf.find(b"\n")
                                     if nl == -1:
                                         break
                                     line_b = bytes(buf[:nl])
                                     del buf[:nl + 1]
+                                    if len(line_b) > 1024 * 1024:
+                                        truncation_reason = "line_limit"
+                                        break
                                     if _consume_sse_line(line_b):
                                         break
-                                if saw_done or stream_error:
+                                if saw_done or stream_error or truncation_reason:
                                     break
                             if buf and not saw_done and not truncation_reason and not stream_error:
                                 _consume_sse_line(bytes(buf))
@@ -6616,10 +7004,13 @@ def cmd_pro_exec(args) -> int:
                             if not ctok:
                                 ctok = max(1, (len("".join(accumulated)) + reasoning_chars) // 4)
                             record_ledger_entry(model, ptok, ctok, caller="pro exec (e2ee)")
-                            if stream_error or not accumulated:
+                            if not truncation_reason and not stream_error and not saw_done and finish_reason is None:
+                                truncation_reason = "premature_eof"
+                            if stream_error or truncation_reason or not accumulated:
                                 _die_empty_pro_exec_stream(
                                     model, timeout, truncation_reason, reasoning_chars,
                                     finish_reason, stream_error, e2ee=True,
+                                    partial=bool(accumulated),
                                 )
                             return 0
                         else:
@@ -6638,9 +7029,9 @@ def cmd_pro_exec(args) -> int:
                             else:
                                 choices = data.get("choices") or []
                                 msg_obj = choices[0].get("message", {}) if choices else {}
-                                content = msg_obj.get("content") or ""
+                                content, reasoning_txt = _extract_text_and_reasoning(msg_obj)
                                 finish_reason = choices[0].get("finish_reason") if choices else None
-                                reasoning_chars = len(msg_obj.get("reasoning_content") or "")
+                                reasoning_chars = len(reasoning_txt)
                                 if not ctok:
                                     ctok = max(1, (len(content) + reasoning_chars) // 4)
                                 if not content.strip():
@@ -6681,22 +7072,19 @@ def cmd_pro_exec(args) -> int:
                     stream_error = ""
                     ptok = max(1, len(prompt) // 4)
                     ctok = 0
-                    streamed_bytes = 0
                     deadline = time.monotonic() + float(timeout)
+                    saw_done = False
                     truncation_reason = ""
-                    for line in resp:
-                        streamed_bytes += len(line)
-                        if streamed_bytes > MAX_PROXY_SSE_BYTES:
-                            truncation_reason = "byte_limit"
-                            break
-                        if time.monotonic() > deadline:
-                            truncation_reason = "timeout"
+                    for line, trez in _iter_sse_lines_bounded(resp, MAX_PROXY_SSE_BYTES, deadline):
+                        if trez:
+                            truncation_reason = trez
                             break
                         line_str = line.decode("utf-8", "replace").strip()
                         if not line_str.startswith("data:"):
                             continue
                         data_part = line_str[5:].strip()
                         if data_part == "[DONE]":
+                            saw_done = True
                             break
                         try:
                             chunk = json.loads(data_part)
@@ -6715,13 +7103,12 @@ def cmd_pro_exec(args) -> int:
                                 delta = choices[0].get("delta") or {}
                             else:
                                 delta = {}
-                            reasoning = delta.get("reasoning_content") or ""
+                            content, reasoning = _extract_text_and_reasoning(delta)
                             if reasoning:
                                 reasoning_chars += len(reasoning)
                                 if show_reasoning:
                                     sys.stderr.write(reasoning)
                                     sys.stderr.flush()
-                            content = delta.get("content") or ""
                             if content:
                                 accumulated.append(content)
                                 sys.stdout.write(content)
@@ -6733,10 +7120,13 @@ def cmd_pro_exec(args) -> int:
                     if not ctok:
                         ctok = max(1, (len("".join(accumulated)) + reasoning_chars) // 4)
                     record_ledger_entry(model, ptok, ctok, caller="pro exec")
-                    if stream_error or not accumulated:
+                    if not truncation_reason and not stream_error and not saw_done and finish_reason is None:
+                        truncation_reason = "premature_eof"
+                    if stream_error or truncation_reason or not accumulated:
                         _die_empty_pro_exec_stream(
                             model, timeout, truncation_reason, reasoning_chars,
                             finish_reason, stream_error, e2ee=False,
+                            partial=bool(accumulated),
                         )
                     return 0
                 else:
@@ -6750,9 +7140,9 @@ def cmd_pro_exec(args) -> int:
                     else:
                         choices = data.get("choices") or []
                         msg_obj = choices[0].get("message", {}) if choices else {}
-                        content = msg_obj.get("content") or ""
+                        content, reasoning_txt = _extract_text_and_reasoning(msg_obj)
                         finish_reason = choices[0].get("finish_reason") if choices else None
-                        reasoning_chars = len(msg_obj.get("reasoning_content") or "")
+                        reasoning_chars = len(reasoning_txt)
                         if not ctok:
                             ctok = max(1, (len(content) + reasoning_chars) // 4)
                         if not content.strip():
@@ -6765,13 +7155,22 @@ def cmd_pro_exec(args) -> int:
                     return 0
         except urllib.error.HTTPError as exc:
             detail = ""
+            raw_err = ""
             try:
                 raw_err = _read_http_bounded(exc, 64 * 1024).decode("utf-8", "replace")
-                resp_payload = json.loads(raw_err)
-                err_obj = resp_payload.get("error")
-                detail = (err_obj.get("message") if isinstance(err_obj, dict) else str(err_obj)) or raw_err[:240]
-            except (ValueError, OSError):
+                try:
+                    resp_payload = json.loads(raw_err)
+                    err_obj = resp_payload.get("error") if isinstance(resp_payload, dict) else None
+                    detail = (err_obj.get("message") if isinstance(err_obj, dict) else str(err_obj)) if err_obj else raw_err[:240]
+                except ValueError:
+                    detail = raw_err[:240]
+            except OSError:
                 detail = ""
+            finally:
+                try:
+                    exc.close()
+                except Exception:
+                    pass
             if not stripped_effort and "reasoning_effort" in payload and _is_reasoning_effort_error(exc.code, detail):
                 payload.pop("reasoning_effort", None)
                 stripped_effort = True
@@ -6791,7 +7190,7 @@ def cmd_pro_exec(args) -> int:
                 continue
             error_msg = "[%d] %s" % (exc.code, detail or exc.reason)
             die("Upstream NEAR AI request failed: %s" % error_msg)
-        except (urllib.error.URLError, OSError, ValueError) as exc:
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
             die("Connection to NEAR AI gateway failed: %s" % exc)
 
 
@@ -6922,10 +7321,24 @@ def cmd_pro_benchmark(args) -> int:
         die(str(exc))
 
     try:
-        catalog = load_catalog(cfg, offline=getattr(args, "offline", False))
+        catalog = load_catalog(
+            cfg,
+            force_refresh=getattr(args, "refresh", False),
+            offline=getattr(args, "offline", False),
+        )
         model_meta = {m["id"]: m for m in catalog.get("models", [])}
-    except Exception:
+    except (Exception, SystemExit):
         model_meta = {}
+
+    if getattr(args, "offline", False):
+        if BENCHMARK_CACHE_PATH.is_file():
+            try:
+                cached = json.loads(BENCHMARK_CACHE_PATH.read_text(encoding="utf-8"))
+                print(json.dumps(cached, indent=2))
+                return 0
+            except (OSError, ValueError) as exc:
+                die("could not read offline benchmark cache %s: %s" % (BENCHMARK_CACHE_PATH, exc))
+        die("no cached benchmark report at %s and --offline was requested" % BENCHMARK_CACHE_PATH)
 
     if getattr(args, "models", None):
         target_models = [m.strip() for m in args.models.split(",") if m.strip()]
@@ -6937,11 +7350,19 @@ def cmd_pro_benchmark(args) -> int:
             "deepseek/deepseek-v4.1-flash-1017",
             "openai/gpt-6.2-sol",
         ]
+    if not target_models:
+        die("no target models specified for benchmark")
 
     if getattr(args, "tasks", None):
-        target_tasks = [t.strip() for t in args.tasks.split(",") if t.strip() in BENCHMARK_TASKS]
+        requested_tasks = [t.strip() for t in args.tasks.split(",") if t.strip()]
+        unknown_tasks = [t for t in requested_tasks if t not in BENCHMARK_TASKS]
+        if unknown_tasks:
+            die("unknown benchmark task(s): %s (available: %s)" % (", ".join(unknown_tasks), ", ".join(sorted(BENCHMARK_TASKS))))
+        target_tasks = requested_tasks
     else:
         target_tasks = list(BENCHMARK_TASKS.keys())
+    if not target_tasks:
+        die("no benchmark tasks selected")
 
     timeout = getattr(args, "timeout", 60)
     print()
@@ -6955,8 +7376,9 @@ def cmd_pro_benchmark(args) -> int:
 
     for mid in target_models:
         meta = model_meta.get(mid) or {}
-        is_tee = bool(meta.get("verifiable") or meta.get("attestable"))
-        model_results = {"tasks": {}, "total_latency": 0, "total_cost": 0.0, "passed_count": 0, "is_tee": is_tee}
+        is_tee = _is_tee_model(meta)
+        has_pricing = (meta.get("prompt_price") is not None and meta.get("completion_price") is not None)
+        model_results = {"tasks": {}, "total_latency": 0, "completed_count": 0, "total_cost": 0.0, "has_pricing": has_pricing, "passed_count": 0, "is_tee": is_tee}
         print(bold(f"▶ Model: {mid}") + (" " + green("[TEE Enclave]") if is_tee else ""))
 
         for tid in target_tasks:
@@ -7011,6 +7433,7 @@ def cmd_pro_benchmark(args) -> int:
                         "error": "",
                     }
                     model_results["total_latency"] += latency_ms
+                    model_results["completed_count"] += 1
                     model_results["total_cost"] += cost
                     if passed:
                         model_results["passed_count"] += 1
@@ -7024,8 +7447,13 @@ def cmd_pro_benchmark(args) -> int:
                     detail = (err_obj.get("message") if isinstance(err_obj, dict) else str(err_obj)) or ""
                 except (ValueError, OSError):
                     detail = ""
+                finally:
+                    try:
+                        exc.close()
+                    except Exception:
+                        pass
                 safe_detail = str(redact_secrets(detail))
-                print(f"    %-14s : {red('ERROR')} ({exc.code}: {safe_detail[:60]})" % tid)
+                print("    %-14s : %s (%d: %s)" % (tid, red("ERROR"), exc.code, safe_detail[:60]))
                 model_results["tasks"][tid] = {
                     "passed": False,
                     "latency_ms": latency_ms,
@@ -7037,7 +7465,7 @@ def cmd_pro_benchmark(args) -> int:
             except Exception as exc:
                 latency_ms = int((time.time() - t0) * 1000)
                 safe_exc = str(redact_secrets(str(exc)))
-                print(f"    %-14s : {red('ERROR')} ({safe_exc[:60]})" % tid)
+                print("    %-14s : %s (%s)" % (tid, red("ERROR"), safe_exc[:60]))
                 model_results["tasks"][tid] = {
                     "passed": False,
                     "latency_ms": latency_ms,
@@ -7047,9 +7475,9 @@ def cmd_pro_benchmark(args) -> int:
                     "error": safe_exc,
                 }
 
-        num_tasks = len(target_tasks)
-        model_results["avg_latency_ms"] = int(model_results["total_latency"] / max(num_tasks, 1))
-        model_results["avg_cost_usd"] = model_results["total_cost"] / max(num_tasks, 1)
+        comp_cnt = model_results["completed_count"]
+        model_results["avg_latency_ms"] = int(model_results["total_latency"] / comp_cnt) if comp_cnt > 0 else 0
+        model_results["avg_cost_usd"] = (model_results["total_cost"] / comp_cnt) if (comp_cnt > 0 and model_results["has_pricing"]) else None
         results[mid] = model_results
         print()
 
@@ -7062,8 +7490,8 @@ def cmd_pro_benchmark(args) -> int:
     for mid, mdata in results.items():
         pass_ratio = f"{mdata['passed_count']}/{len(target_tasks)}"
         pass_str = green(pass_ratio) if mdata['passed_count'] == len(target_tasks) else yellow(pass_ratio)
-        lat_str = f"{mdata['avg_latency_ms']}ms"
-        cost_str = f"${mdata['avg_cost_usd']:.6f}"
+        lat_str = f"{mdata['avg_latency_ms']}ms" if mdata.get("completed_count") else "n/a"
+        cost_str = f"${mdata['avg_cost_usd']:.6f}" if mdata.get("avg_cost_usd") is not None else "unknown"
         hw_str = green("Intel TDX / GPU TEE") if mdata["is_tee"] else dim("Standard Cloud")
         print("%-32s %-12s %-14s %-16s %s" % (mid, pass_str, lat_str, cost_str, hw_str))
 
@@ -7084,30 +7512,53 @@ def cmd_pro_benchmark(args) -> int:
 
     if json_path:
         p = Path(json_path)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(report_payload, indent=2), encoding="utf-8")
+        _atomic_write_text(p, json.dumps(report_payload, indent=2) + "\n")
         print("✓ Full benchmark report saved to %s" % p)
 
-    BENCHMARK_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    BENCHMARK_CACHE_PATH.write_text(json.dumps(report_payload, indent=2), encoding="utf-8")
+    merged_models = {}
+    if BENCHMARK_CACHE_PATH.is_file():
+        try:
+            prev = json.loads(BENCHMARK_CACHE_PATH.read_text(encoding="utf-8"))
+            if isinstance(prev, dict) and isinstance(prev.get("models"), dict):
+                merged_models.update(prev["models"])
+        except (OSError, ValueError):
+            pass
+    merged_models.update(results)
+    cache_payload = {
+        "timestamp": report_payload["timestamp"],
+        "gateway": gateway,
+        "models": merged_models,
+    }
+    _atomic_write_text(BENCHMARK_CACHE_PATH, json.dumps(cache_payload, indent=2) + "\n", mode=0o600, dir_mode=0o700)
     print("✓ Updated benchmark matrix cache at %s" % BENCHMARK_CACHE_PATH)
     print()
     return 0
+
+
+def _score_keywords(query: str, keywords: list[str]) -> int:
+    total = 0
+    for kw in keywords:
+        kw_clean = kw.strip()
+        if not kw_clean:
+            continue
+        pat = r"\b" + re.escape(kw_clean) + r"\b"
+        total += len(re.findall(pat, query))
+    return total
 
 
 def cmd_pro_recommend(args) -> int:
     query = (getattr(args, "query", "") or "").lower().strip()
 
     scores = {
-        "privacy": sum(query.count(k) for k in ["audit", "key", "secret", "private", "tee", "enclave", "hipaa", "gdpr", "crypto", "auth", "credential", "confidential"]),
-        "security": sum(query.count(k) for k in ["exploit", "redteam", "red-team", "fuzz", "payload", "vulnerability", "bypass", "ctf", "injection", "malware", "abliterated", "uncensored"]),
-        "refactor": sum(query.count(k) for k in ["refactor", "architecture", "ast", "clean", "rewrite", "async", "module", "class", "design", "diff", "claude"]),
-        "algo": sum(query.count(k) for k in ["math", "algorithm", "algo", "complexity", "proof", "dynamic programming", "optimize", "optimization", "perf", "performance", "fast", "speed"]),
-        "compress": sum(query.count(k) for k in ["summarize", "summary", "compress", "log", "logs", "tldr", "digest", "condense"]),
-        "testgen": sum(query.count(k) for k in ["pytest", "unittest", "unit test", "testgen", "test suite", "edge case", "coverage"]),
-        "review": sum(query.count(k) for k in ["review", "pr ", "pull request", "regression", "second opinion", "code review"]),
-        "bulk": sum(query.count(k) for k in ["docstring", "commit message", "extract", "csv", "triage", "boilerplate", "bulk", "cheap", "cost"]),
-        "frontier": sum(query.count(k) for k in ["frontier", "escalat", "hardest", "opus", "astra", "flagship"]),
+        "privacy": _score_keywords(query, ["audit", "key", "secret", "private", "tee", "enclave", "hipaa", "gdpr", "crypto", "auth", "credential", "confidential"]),
+        "security": _score_keywords(query, ["exploit", "redteam", "red-team", "fuzz", "payload", "vulnerability", "bypass", "ctf", "injection", "malware", "abliterated", "uncensored"]),
+        "refactor": _score_keywords(query, ["refactor", "architecture", "ast", "clean", "rewrite", "async", "module", "class", "design", "diff", "claude"]),
+        "algo": _score_keywords(query, ["math", "algorithm", "algo", "complexity", "proof", "dynamic programming", "optimize", "optimization", "perf", "performance", "fast", "speed"]),
+        "compress": _score_keywords(query, ["summarize", "summary", "compress", "log", "logs", "tldr", "digest", "condense"]),
+        "testgen": _score_keywords(query, ["pytest", "unittest", "unit test", "testgen", "test suite", "edge case", "coverage"]),
+        "review": _score_keywords(query, ["review", "pr", "pull request", "regression", "second opinion", "code review"]),
+        "bulk": _score_keywords(query, ["docstring", "commit message", "extract", "csv", "triage", "boilerplate", "bulk", "cheap", "cost"]),
+        "frontier": _score_keywords(query, ["frontier", "escalate", "escalation", "hardest", "opus", "astra", "flagship"]),
     }
 
     best_domain = max(scores, key=scores.get) if max(scores.values()) > 0 else "general"
@@ -7140,7 +7591,7 @@ def cmd_pro_recommend(args) -> int:
         "algo": {
             "title": "High-Speed Algorithmic Optimization & Proofs",
             "subagent": "nearai-deepseek",
-            "model": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+            "model": "deepseek/deepseek-v4.1-flash-1017",
             "skill": "nearai-optimize",
             "tee": "Intel TDX / NVIDIA H200 GPU TEE",
             "why": "Lowest latency and highest token generation throughput in a 1M-context hardware TEE.",

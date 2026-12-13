@@ -120,7 +120,7 @@ class TestEvidence(unittest.TestCase):
             "ohttp_verification": {"status": "verified"},
         }
         summary = build_verification_summary(result)
-        self.assertEqual(summary["request_binding"], "verified")
+        self.assertEqual(summary["request_binding"], "consistent")
         self.assertEqual(summary["ohttp_signature"], "verified")
         self.assertEqual(summary["gateway_quote"], "present_unverified")
         self.assertEqual(summary["model_execution"], "unverified")
@@ -212,7 +212,7 @@ class TestEvidence(unittest.TestCase):
         self.assertTrue(pinned_ok["valid"])
         self.assertTrue(pinned_ok["tls_peer_pinned"])
         summary_pinned = build_verification_summary({"report": tls_report, "validation": pinned_ok})
-        self.assertEqual(summary_pinned["tls_binding"], "verified")
+        self.assertEqual(summary_pinned["tls_binding"], "pinned")
 
         unpinned = validate_report(tls_report, nonce, include_tls_fingerprint=True, expected_tls_spki_sha256=None)
         self.assertTrue(unpinned["valid"])
@@ -263,6 +263,21 @@ class TestEvidence(unittest.TestCase):
         out = collect_evidence("https://example.test/v1", opener=lambda req, timeout: _HugeResp())
         self.assertTrue(out["errors"])
         self.assertIn("limit", out["errors"][0]["error"])
+
+
+        self.assertIn("?password=[REDACTED]", redact_secrets("https://example.test/x?password=secret123&ok=1"))
+        self.assertTrue(
+            parse_signature_response(
+                {
+                    "signature_kind": "provider_tee",
+                    "text": "org/model:v2:" + ("aa" * 32) + ":" + ("bb" * 32),
+                    "signature": "0x" + "11" * 65,
+                    "signing_address": "0x" + "22" * 20,
+                    "signing_algo": "ecdsa",
+                },
+                requested_model="org/model:v2",
+            )["valid"]
+        )
 
 
 if __name__ == "__main__":

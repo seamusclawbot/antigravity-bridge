@@ -435,9 +435,17 @@ class TestCustomModelsSync(unittest.TestCase):
         self.assertEqual(n.validate_custom_models_configured(["model/zero"], settings_path=self.settings_path, state_path=self.state_path), ["model/zero"])
         self.assertEqual(n.validate_custom_models_configured(["model/a", "model/b"], settings_path=self.settings_path, state_path=self.state_path), ["model/b"])
 
-        # 3. When state_path exists, it must also contain protobuf entries
+        # 3. When state_path exists, it must also contain protobuf entries with explicit positive limits
         with open(self.state_path, "w", encoding="utf-8") as fh:
             fh.write('custom_models_config: {\n  custom_models: {\n    key: "model/a"\n  }\n}\n')
+        # Missing max_tokens / max_output_tokens must fail validation (M13)
+        self.assertEqual(n.validate_custom_models_configured(["model/a"], settings_path=self.settings_path, state_path=self.state_path), ["model/a"])
+
+        with open(self.state_path, "w", encoding="utf-8") as fh:
+            fh.write(
+                'custom_models_config: {\n  custom_models: {\n    key: "model/a"\n'
+                '    value: {\n      model_name: "model/a"\n      max_tokens: 131072\n      max_output_tokens: 8192\n    }\n  }\n}\n'
+            )
 
         self.assertEqual(n.validate_custom_models_configured(["model/a"], settings_path=self.settings_path, state_path=self.state_path), [])
         # model/c not in state
@@ -1064,9 +1072,11 @@ class TestAgyProPlugin(unittest.TestCase):
                 self.assertEqual(rc_uninst_dry, 0)
                 self.assertTrue(plugin_dir.exists())
 
-            # 5. Test Uninstall Live
+            # 5. Test Uninstall Live (custom scope with no global install removes launchers; with global install preserves them)
             args_uninst_live = types.SimpleNamespace(workspace=False, path=str(plugin_dir), dry_run=False)
-            with mock.patch.object(n, "LAUNCHER_DIR", mock_launcher_dir):
+            missing_global = Path(tmpdir) / "no-global-plugin"
+            with mock.patch.object(n, "LAUNCHER_DIR", mock_launcher_dir), \
+                 mock.patch.object(n, "PRO_PLUGIN_GLOBAL_DIR", missing_global):
                 rc_uninst = n.cmd_pro_uninstall(args_uninst_live)
                 self.assertEqual(rc_uninst, 0)
                 self.assertFalse(plugin_dir.exists())
@@ -1604,7 +1614,7 @@ class TestAgyProBenchmarkAndRecommend(unittest.TestCase):
             cache_file = Path(tmpdir) / "matrix.json"
             args = types.SimpleNamespace(
                 models="Qwen/Qwen3.8-27B", tasks="sec_audit", json_path=str(json_report),
-                timeout=10, offline=True
+                timeout=10, offline=False
             )
 
             try:
@@ -1614,6 +1624,12 @@ class TestAgyProBenchmarkAndRecommend(unittest.TestCase):
                      mock.patch.object(n, "BENCHMARK_CACHE_PATH", cache_file):
                     rc = n.cmd_pro_benchmark(args)
                     self.assertEqual(rc, 0)
+                    # Now --offline reads the cached benchmark without hitting the network (M14)
+                    args_off = types.SimpleNamespace(
+                        models="Qwen/Qwen3.8-27B", tasks="sec_audit", json_path=str(json_report),
+                        timeout=10, offline=True
+                    )
+                    self.assertEqual(n.cmd_pro_benchmark(args_off), 0)
 
                 self.assertTrue(json_report.is_file())
                 self.assertTrue(cache_file.is_file())
@@ -2765,6 +2781,235 @@ class TestPhase13ModeBServingBridge(unittest.TestCase):
         finally:
             srv.shutdown()
             srv.server_close()
+
+
+class TestPhaseAReliabilityAndDataSafety(unittest.TestCase):
+    """Regression tests for Phase A (v1.3.1) reliability, crash, and data-safety fixes."""
+
+    def test_assemble_pro_exec_prompt_does_not_hang_on_idle_pipe(self):
+        r_fd, w_fd = os.pipe()
+        try:
+            with os.fdopen(r_fd, "r", encoding="utf-8") as fake_in:
+                with mock.patch.object(sys, "stdin", fake_in):
+                    out = n._assemble_pro_exec_prompt(
+                        types.SimpleNamespace(prompt="Hello prompt", input_file=None, stdin=False)
+                    )
+                    self.assertEqual(out, "Hello prompt")
+        finally:
+            try:
+                os.close(w_fd)
+            except OSError:
+                pass
+
+    def test_extract_text_and_reasoning_handles_anthropic_blocks_and_thinking(self):
+        delta = {
+            "thinking": "step 1 ",
+            "content": [
+                {"type": "thinking", "thinking": "step 2"},
+                {"type": "text", "text": "final answer"},
+            ],
+        }
+        text, reasoning = n._extract_text_and_reasoning(delta)
+        self.assertEqual(text, "final answer")
+        self.assertEqual(reasoning, "step 1 step 2")
+
+    def test_parse_e2ee_version_accepts_str_and_int_and_rejects_invalid(self):
+        self.assertIsNone(n._parse_e2ee_version(None))
+        self.assertEqual(n._parse_e2ee_version(3), 3)
+        self.assertEqual(n._parse_e2ee_version("4"), 4)
+        with self.assertRaises(ValueError):
+            n._parse_e2ee_version("5")
+        with self.assertRaises(ValueError):
+            n._parse_e2ee_version("abc")
+
+    def test_sync_custom_models_refuses_to_overwrite_corrupt_settings_json(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            s_path = Path(tmpdir) / "settings.json"
+            p_path = Path(tmpdir) / "jetski_state.pbtxt"
+            corrupt = '{"model": "keep-me", trailing_comma,}'
+            s_path.write_text(corrupt, encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                n.sync_custom_models({"models": []}, ["m/a"], settings_path=s_path, state_path=p_path)
+            self.assertEqual(s_path.read_text(encoding="utf-8"), corrupt)
+
+    def test_isolated_user_data_dir_rejects_traversal_and_separates_dotted_names(self):
+        with self.assertRaises(ValueError):
+            n.isolated_user_data_dir("ide", "..")
+        with self.assertRaises(ValueError):
+            n.isolated_user_data_dir("ide", ".")
+        d1 = n.isolated_user_data_dir("ide", "team.a")
+        d2 = n.isolated_user_data_dir("ide", "team.b")
+        self.assertNotEqual(d1, d2)
+        u1 = n.isolated_user_data_dir("ide", "qwen", unique=True)
+        u2 = n.isolated_user_data_dir("ide", "qwen", unique=True)
+        self.assertNotEqual(u1, u2)
+
+    def test_attestation_required_rejects_non_tee_include_and_tiers(self):
+        catalog = {
+            "models": [
+                {
+                    "id": "tee/model", "family": "tee", "owned_by": "near",
+                    "context": 131072, "max_output": 8192, "inputs": ["text"], "outputs": ["text"],
+                    "features": ["tools"], "is_ready": True, "is_chat": True, "has_tools": True,
+                    "provider_type": "vllm", "attestable": True, "verifiable": True,
+                },
+                {
+                    "id": "ext/model", "family": "ext", "owned_by": "openai",
+                    "context": 131072, "max_output": 8192, "inputs": ["text"], "outputs": ["text"],
+                    "features": ["tools"], "is_ready": True, "is_chat": True, "has_tools": True,
+                    "provider_type": "openai", "attestable": False, "verifiable": False,
+                },
+            ]
+        }
+        prof_bad_inc = {
+            "attestation_required": True,
+            "select": {"tee_only": True},
+            "include": ["ext/model"],
+        }
+        with self.assertRaises(SystemExit):
+            n.resolve_profile_models(prof_bad_inc, catalog, {})
+
+        prof_bad_tier = {
+            "attestation_required": True,
+            "select": {"tee_only": True},
+            "tiers": {"pro": "ext/model"},
+        }
+        with self.assertRaises(SystemExit):
+            n.resolve_profile_models(prof_bad_tier, catalog, {})
+
+    def test_pro_setup_refuses_overwrite_without_force_and_rejects_symlink(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            plugin_dir = Path(tmpdir) / "plugin"
+            launcher_dir = Path(tmpdir) / "bin"
+            s_path = Path(tmpdir) / "settings.json"
+            p_path = Path(tmpdir) / "jetski_state.pbtxt"
+            args = types.SimpleNamespace(
+                workspace=False, path=str(plugin_dir), dry_run=False, force=False,
+                models=None, offline=True,
+            )
+            with mock.patch.object(n, "load_config", return_value={}), \
+                 mock.patch.object(n, "load_catalog", return_value={"models": []}), \
+                 mock.patch.object(n, "AGY_SETTINGS_PATH", s_path), \
+                 mock.patch.object(n, "AGY_STATE_PATH", p_path), \
+                 mock.patch.object(n, "LAUNCHER_DIR", launcher_dir):
+                self.assertEqual(n.cmd_pro_setup(args), 0)
+                # Second call without --force must fail closed (L1)
+                self.assertEqual(n.cmd_pro_setup(args), 1)
+                # With --force succeeds
+                args.force = True
+                self.assertEqual(n.cmd_pro_setup(args), 0)
+
+            # Symlinked target directory must be rejected (H5)
+            real_target = Path(tmpdir) / "real"
+            real_target.mkdir()
+            sym_target = Path(tmpdir) / "sym"
+            sym_target.symlink_to(real_target)
+            sym_args = types.SimpleNamespace(
+                workspace=False, path=str(sym_target), dry_run=False, force=True,
+                models=None, offline=True,
+            )
+            with mock.patch.object(n, "load_config", return_value={}), \
+                 mock.patch.object(n, "LAUNCHER_DIR", launcher_dir):
+                # Note: path=str(sym_target) is resolved in cmd_pro_setup; test symlinked subdir
+                (real_target / "agents").symlink_to(Path(tmpdir))
+                self.assertEqual(n.cmd_pro_setup(sym_args), 1)
+
+    def test_render_agent_runner_prefers_pinned_tool_py_over_path(self):
+        script = n.render_agent_runner_script(Path("/opt/custom/nearai_agy.py"))
+        self.assertLess(script.find("/opt/custom/nearai_agy.py"), script.find("command -v nearai-agy"))
+
+
+class TestPhaseBCryptoE2EEAndProxyHardening(unittest.TestCase):
+    """Regression tests for Phase B (v1.3.1) E2EE, SSRF, and GatewayProxy hardening."""
+
+    def test_validate_gateway_url_blocks_ipv4_mapped_metadata_and_https_lan_without_flag(self):
+        # IPv4-mapped IPv6 cloud metadata SSRF bypass (G-H8)
+        with self.assertRaises(ValueError):
+            n._validate_gateway_url("http://[::ffff:169.254.169.254]/v1", allow_lan=True)
+        with self.assertRaises(ValueError):
+            n._validate_gateway_url("https://[::ffff:169.254.169.254]/v1", allow_lan=True)
+        # Private RFC1918 HTTPS requires --allow-lan (M4)
+        with self.assertRaises(ValueError):
+            n._validate_gateway_url("https://10.0.0.5:8443/v1", allow_lan=False)
+        self.assertEqual(
+            n._validate_gateway_url("https://10.0.0.5:8443/v1", allow_lan=True),
+            "https://10.0.0.5:8443/v1",
+        )
+
+    def test_e2ee_url_validation_and_path_normalization(self):
+        from verifiers.e2ee import _validate_e2ee_url, supports_e2ee_path
+        self.assertTrue(supports_e2ee_path("https://cloud-api.near.ai/v1/chat/completions"))
+        self.assertTrue(supports_e2ee_path("https://cloud-api.near.ai/v1/CHAT/COMPLETIONS/"))
+        self.assertFalse(supports_e2ee_path("https://cloud-api.near.ai/v1/chat/../chat/completions"))
+        self.assertFalse(supports_e2ee_path("https://cloud-api.near.ai/v1/files"))
+        with self.assertRaises(ValueError):
+            _validate_e2ee_url("http://cloud-api.near.ai/v1")
+        with self.assertRaises(ValueError):
+            _validate_e2ee_url("https://[::ffff:169.254.169.254]/v1")
+        self.assertEqual(_validate_e2ee_url("http://127.0.0.1:8080/v1"), "http://127.0.0.1:8080/v1")
+
+    def test_gateway_proxy_e2ee_fails_closed_on_non_e2ee_post_and_rejects_nonfinite_float(self):
+        class FakeE2EE:
+            def send(self, *a, **kw):
+                return 200, "application/json", iter([b'{"ok":true}'])
+            def close(self):
+                pass
+
+        with n.GatewayProxy("https://cloud-api.near.ai/v1", "sk-dummy", e2ee_transport=FakeE2EE()) as proxy:
+            # Non-E2EE POST must return 403 instead of falling through to plaintext (G-H2)
+            req = urllib.request.Request(
+                proxy.gateway_url + "/files",
+                data=b'{"name":"secret"}',
+                headers={
+                    "Authorization": "Bearer " + proxy.session_token,
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(req, timeout=5)
+            self.assertEqual(ctx.exception.code, 403)
+            ctx.exception.close()
+
+            # Non-finite float 1e309 must be rejected with 400
+            req_inf = urllib.request.Request(
+                proxy.gateway_url + "/chat/completions",
+                data=b'{"model":"m","temperature":1e309}',
+                headers={
+                    "Authorization": "Bearer " + proxy.session_token,
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx2:
+                urllib.request.urlopen(req_inf, timeout=5)
+            self.assertEqual(ctx2.exception.code, 400)
+            ctx2.exception.close()
+
+
+class TestPhaseDCLIPolishAndGuards(unittest.TestCase):
+    """Regression tests for Phase D (v1.3.1) CLI polish, scoring, and parsing guards."""
+
+    def test_parse_selection_clamps_huge_ranges_without_oom(self):
+        self.assertEqual(n.parse_selection("1-1000000000", 3), [0, 1, 2])
+        self.assertEqual(n.parse_selection("500-999", 3), [])
+
+    def test_parse_context_spec_rejects_inf_and_nan(self):
+        self.assertEqual(n._parse_context_spec("500k"), 500_000)
+        with self.assertRaises(ValueError):
+            n._parse_context_spec("inf")
+        with self.assertRaises(ValueError):
+            n._parse_context_spec("nan")
+
+    def test_score_keywords_uses_word_boundaries(self):
+        # "ast" must not match inside "fast"; "log" must not match inside "logic" (G-M18)
+        self.assertEqual(n._score_keywords("make it fast", ["ast"]), 0)
+        self.assertEqual(n._score_keywords("business logic review", ["log"]), 0)
+        self.assertEqual(n._score_keywords("parse python ast nodes", ["ast"]), 1)
+
+    def test_render_subagent_md_rejects_unsafe_yaml_name(self):
+        with self.assertRaises(ValueError):
+            n.render_subagent_md("bad\nname: evil", {"description": "x"})
 
 
 if __name__ == "__main__":

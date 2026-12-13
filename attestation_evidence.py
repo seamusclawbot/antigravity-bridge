@@ -54,13 +54,29 @@ def _is_loopback_host(host: str) -> bool:
     if h in _LOOPBACK_HOSTS:
         return True
     try:
-        return ipaddress.ip_address(h).is_loopback
+        ip = ipaddress.ip_address(h)
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        return ip.is_loopback
+    except ValueError:
+        return False
+
+
+def _is_blocked_ip_host(host: str) -> bool:
+    h = (host or "").strip().lower()
+    if not h:
+        return True
+    try:
+        ip = ipaddress.ip_address(h)
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        return bool(ip.is_link_local or ip.is_unspecified or ip.is_multicast)
     except ValueError:
         return False
 
 
 def _validate_evidence_gateway(gateway: str) -> str:
-    """Enforce https:// (or loopback http://) and reject embedded userinfo/control chars."""
+    """Enforce https:// (or loopback http://) and reject embedded userinfo/control chars/blocked IPs."""
     u = (gateway or "").strip()
     if not u or any(ord(c) <= 0x20 or ord(c) == 0x7F for c in u):
         raise ValueError("gateway must be a non-empty URL without whitespace or control characters")
@@ -69,8 +85,10 @@ def _validate_evidence_gateway(gateway: str) -> str:
         raise ValueError("gateway must use https:// (or loopback http://)")
     if not p.hostname:
         raise ValueError("gateway must include a valid hostname")
-    if p.username is not None or p.password is not None:
-        raise ValueError("gateway must not contain embedded userinfo")
+    if p.username is not None or p.password is not None or p.fragment:
+        raise ValueError("gateway must not contain embedded userinfo or fragment")
+    if _is_blocked_ip_host(p.hostname):
+        raise ValueError("gateway host is a blocked link-local, unspecified, or multicast address")
     if p.scheme == "http" and not _is_loopback_host(p.hostname):
         raise ValueError("http:// gateway is only permitted for loopback hosts")
     return u.rstrip("/")
@@ -151,6 +169,7 @@ def verify_ohttp_signature(
         expected_cfg = _decode(ohttp_key_config)
         if expected_cfg is None or not hmac.compare_digest(expected_cfg, key_config):
             return {"status": "failed", "verified": False, "reason": "ohttp_key_config mismatch"}
+    anchored = False
     if isinstance(gateway_attestation, dict):
         gw_algo = str(gateway_attestation.get("signing_algo") or "ed25519").lower()
         if gw_algo != "ed25519":
@@ -160,6 +179,7 @@ def verify_ohttp_signature(
             return {"status": "failed", "verified": False, "reason": "gateway_attestation missing valid ed25519 signing_address"}
         if not hmac.compare_digest(gw_addr, signing_key):
             return {"status": "failed", "verified": False, "reason": "signing_key does not match gateway_attestation"}
+        anchored = True
     try:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
         Ed25519PublicKey.from_public_bytes(signing_key).verify(signature, key_config)
@@ -167,6 +187,12 @@ def verify_ohttp_signature(
         return {"status": "unavailable", "verified": False, "reason": "cryptography package unavailable"}
     except Exception as exc:
         return {"status": "failed", "verified": False, "reason": type(exc).__name__}
+    if not anchored:
+        return {
+            "status": "self_consistent_unverified",
+            "verified": False,
+            "reason": "OHTTP signature is self-consistent but missing gateway_attestation anchor",
+        }
     return {"status": "verified", "verified": True}
 
 
@@ -181,7 +207,7 @@ def redact_secrets(value: Any) -> Any:
         value = re.sub(r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]", value)
         value = re.sub(r"(?i)(?:sk|key|token|secret)[-_][A-Za-z0-9._~-]{8,}", "[REDACTED]", value)
         value = re.sub(
-            r"(?i)([?&](?:api[_-]?key|token|access[_-]?token|key|secret)=)[^&\s]+",
+            r"(?i)([?&](?:api[_-]?key|token|access[_-]?token|key|secret|password|passwd)=)[^&\s]+",
             r"\1[REDACTED]",
             value,
         )
@@ -417,7 +443,7 @@ def parse_model_attestations(report: Any) -> Dict[str, Any]:
             "certificate": "present" if item.get("certificate_b64") or item.get("certificate") else "absent",
             "e2e_pubkey": "present" if item.get("e2e_pubkey") else "absent",
             "gpu_evidence": "present" if item.get("gpu_evidence") else "absent",
-            "gpu_verdict": item.get("gpu_verdict", "unavailable"),
+            "gpu_verdict": "unverified",
             "nonce": item.get("nonce"),
             "status": "present_unverified",
         })
@@ -443,9 +469,11 @@ def validate_ita_metadata(payload: Any) -> Dict[str, Any]:
         return {"status": "unavailable", "valid": False, "reason": "missing ITA payload"}
     models = payload.get("models")
     valid = isinstance(payload.get("jwks_url"), str) and bool(payload.get("jwks_url"))
-    valid = valid and isinstance(payload.get("nonce"), str) and isinstance(payload.get("policy_ids"), list)
+    valid = valid and isinstance(payload.get("nonce"), str) and bool(payload.get("nonce").strip())
+    valid = valid and isinstance(payload.get("policy_ids"), list)
     valid = valid and isinstance(payload.get("policy_must_match"), bool) and isinstance(models, list)
     model_items = [m for m in models if isinstance(m, dict)] if isinstance(models, list) else []
+    valid = valid and isinstance(models, list) and len(model_items) == len(models)
     valid = valid and all(isinstance(m.get("model"), str) and isinstance(m.get("token"), str) for m in model_items)
     return {"status": "present_unverified" if valid else "invalid_shape", "valid": valid, "model_count": len(model_items), "jwks_url_present": bool(payload.get("jwks_url"))}
 
@@ -457,10 +485,11 @@ def parse_signature_response(payload: Any, requested_model: str = "") -> Dict[st
     kind = payload.get("signature_kind")
     text = payload.get("text")
     valid = all(isinstance(payload.get(k), str) and payload.get(k) for k in ("text", "signature", "signing_address", "signing_algo"))
-    parts = text.split(":") if isinstance(text, str) else []
     if kind == "provider_tee":
-        valid = valid and len(parts) == 3 and (not requested_model or parts[0] == requested_model)
+        parts = text.rsplit(":", 2) if isinstance(text, str) else []
+        valid = valid and len(parts) == 3 and bool(parts[0]) and (not requested_model or parts[0] == requested_model)
     elif kind == "gateway":
+        parts = text.split(":") if isinstance(text, str) else []
         valid = valid and len(parts) == 2
     else:
         valid = False
@@ -527,12 +556,12 @@ def build_verification_summary(result: Dict[str, Any]) -> Dict[str, Any]:
         if validation.get("tls_peer_pinned") is False:
             tls_binding_status = "present_unpinned"
         else:
-            tls_binding_status = "verified"
+            tls_binding_status = "pinned"
     else:
         tls_binding_status = "unverified"
 
     summary = {
-        "request_binding": "verified" if checks.get("request_nonce") and checks.get("report_data") else "unverified",
+        "request_binding": "consistent" if checks.get("request_nonce") and checks.get("report_data") else "unverified",
         "tls_binding": tls_binding_status,
         "ohttp_signature": ohttp.get("status", "unavailable"),
         "ita_tokens": ita.get("status", "unavailable"),
@@ -557,11 +586,18 @@ def _verify_collected_crypto(
     include_tls_fingerprint: bool,
     accepted_tcb_statuses: Optional[Any] = None,
     pccs_url: Optional[str] = None,
+    expected_measurements: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
-    """Run opt-in cryptographic verifiers for TDX quotes and NVIDIA GPU evidence."""
+    """Run opt-in cryptographic verifiers for TDX quotes and NVIDIA GPU evidence.
+
+    Note: Server-supplied app_compose/event_log are never self-pinned as trusted
+    reference measurements. Pass ``expected_measurements`` to pin mr_td,
+    mr_config_id, or rt_mr3 against caller-trusted values.
+    """
     from verifiers.nvidia import verify_chutes_gpu_evidence, verify_nvidia_gpu_evidence
     from verifiers.tdx import verify_tdx_quote
 
+    pins = expected_measurements or {}
     out: Dict[str, Any] = {}
     gw = report.get("gateway_attestation")
     if isinstance(gw, dict) and gw.get("intel_quote"):
@@ -572,8 +608,9 @@ def _verify_collected_crypto(
             signing_algo=gw.get("signing_algo"),
             tls_cert_fingerprint=gw.get("tls_cert_fingerprint") or gw.get("tls_fingerprint"),
             include_tls_fingerprint=include_tls_fingerprint,
-            app_compose=gw.get("info", {}).get("app_compose") if isinstance(gw.get("info"), dict) else None,
-            event_log=gw.get("event_log"),
+            expected_mr_td=pins.get("mr_td"),
+            expected_mr_config_id=pins.get("mr_config_id"),
+            expected_rt_mr3=pins.get("rt_mr3"),
             pccs_url=pccs_url,
             accepted_tcb_statuses=accepted_tcb_statuses,
         )
@@ -598,8 +635,6 @@ def _verify_collected_crypto(
                         signing_algo=item.get("signing_algo"),
                         tls_cert_fingerprint=item_tls,
                         include_tls_fingerprint=include_tls_fingerprint,
-                        app_compose=item.get("info", {}).get("app_compose") if isinstance(item.get("info"), dict) else None,
-                        event_log=item.get("event_log"),
                         pccs_url=pccs_url,
                         accepted_tcb_statuses=accepted_tcb_statuses,
                     ),
@@ -617,7 +652,7 @@ def _verify_collected_crypto(
                 gpu_results.append({
                     "model": item_model,
                     "provider": item.get("provider") or "chutes",
-                    "result": verify_chutes_gpu_evidence(item),
+                    "result": verify_chutes_gpu_evidence(item, expected_nonce=nonce),
                 })
         if quote_results:
             out["model_quote_verifications"] = quote_results
@@ -644,8 +679,21 @@ def collect_evidence(gateway: str, model: str = "", provider: str = "",
     url = gateway + "/attestation/report?" + urllib.parse.urlencode(params)
     open_fn = opener or _DEFAULT_OPENER.open
     observed_spki = expected_tls_spki_sha256
-    if observed_spki is None and opener is None and include_tls_fingerprint:
-        observed_spki = _extract_peer_spki_sha256(gateway, timeout=min(timeout, 10.0))
+    tls_probe_error: Optional[str] = None
+    is_https = urllib.parse.urlsplit(gateway).scheme == "https"
+    if opener is None and include_tls_fingerprint and is_https:
+        live_spki = _extract_peer_spki_sha256(gateway, timeout=min(timeout, 10.0))
+        if live_spki is None:
+            tls_probe_error = "could not extract live TLS peer certificate SPKI SHA-256"
+            observed_spki = None
+        elif expected_tls_spki_sha256 is not None:
+            if not hmac.compare_digest(live_spki.lower(), expected_tls_spki_sha256.strip().lower()):
+                tls_probe_error = "live TLS peer SPKI does not match expected_tls_spki_sha256"
+                observed_spki = None
+            else:
+                observed_spki = live_spki
+        else:
+            observed_spki = live_spki
     request_metadata = {"model": model or None, "provider": provider or None, "nonce_sha256": hashlib.sha256(nonce.encode()).hexdigest(), "nonce_length": len(nonce)}
     result: Dict[str, Any] = {"label": "evidence", "status": "unverified", "nonce": nonce, "collected_at": time.time(),
                                "request_metadata": request_metadata,
@@ -653,10 +701,15 @@ def collect_evidence(gateway: str, model: str = "", provider: str = "",
                               "report": None, "pins": None, "ita_token": None,
                               "ohttp_verification": None,
                               "validation": None, "errors": []}
+    if tls_probe_error:
+        result["errors"].append({"endpoint": "/attestation/report", "error": tls_probe_error, "error_type": "TLSProbeError"})
     try:
         req = urllib.request.Request(url, headers={"Accept": "application/json"})
         with open_fn(req, timeout=timeout) as response:
-            result["report"] = json.loads(_read_bounded_response(response).decode("utf-8"))
+            parsed_report = json.loads(_read_bounded_response(response).decode("utf-8"))
+        if not isinstance(parsed_report, dict):
+            raise ValueError("attestation report response is not a JSON object")
+        result["report"] = parsed_report
         result["ohttp_verification"] = verify_ohttp_signature(
             result["report"].get("ohttp_attestation") or {},
             gateway_attestation=result["report"].get("gateway_attestation"),
@@ -668,6 +721,10 @@ def collect_evidence(gateway: str, model: str = "", provider: str = "",
             include_tls_fingerprint,
             expected_tls_spki_sha256=observed_spki,
         )
+        if tls_probe_error:
+            result["validation"]["checks"]["tls_fingerprint"] = False
+            result["validation"]["tls_peer_pinned"] = False
+            result["validation"]["valid"] = False
         if verify_crypto:
             result.update(_verify_collected_crypto(
                 result["report"],
@@ -733,6 +790,17 @@ def verify_chat_completion(
     )
     errors = list(evidence.get("errors") or [])
 
+    # Gate /chat/completions on preflight attestation (G-H1): never send Authorization/prompt if preflight fails.
+    preflight_validation = evidence.get("validation") or {}
+    preflight_report_errors = [e for e in errors if isinstance(e, dict) and e.get("endpoint") == "/attestation/report"]
+    gw_q_ver = evidence.get("gateway_quote_verification")
+    preflight_ok = (
+        isinstance(evidence.get("report"), dict)
+        and not preflight_report_errors
+        and preflight_validation.get("valid") is True
+        and (not verify_crypto or gw_q_ver is None or gw_q_ver.get("verified") is True)
+    )
+
     request_body = json.dumps(
         {
             "model": model,
@@ -741,6 +809,28 @@ def verify_chat_completion(
             "max_tokens": 16,
         }
     ).encode("utf-8")
+
+    if not preflight_ok:
+        errors.append({
+            "endpoint": "/chat/completions",
+            "error": "aborted: preflight attestation validation failed",
+            "error_type": "PreflightAttestationError",
+        })
+        sig_ver = {"status": "unavailable", "verified": False, "reason": "aborted before chat request due to preflight attestation failure"}
+        evidence["response_signature_verification"] = sig_ver
+        summary = build_verification_summary(evidence)
+        return {
+            "label": "evidence",
+            "status": "unverified",
+            "model": model,
+            "chat_id": None,
+            "signing_algo": signing_algo,
+            "request_hash": hash_exact_bytes(request_body),
+            "response_hash": None,
+            "signature_verification": sig_ver,
+            "verification_summary": summary,
+            "errors": errors,
+        }
 
     chat_id: Optional[str] = None
     response_body = b""
@@ -809,9 +899,10 @@ def verify_chat_completion(
 
     evidence["response_signature_verification"] = sig_ver
     summary = build_verification_summary(evidence)
+    overall_status = "verified" if (sig_ver.get("verified") is True and not errors) else "unverified"
     return {
         "label": "evidence",
-        "status": "unverified",
+        "status": overall_status,
         "model": model,
         "chat_id": chat_id,
         "signing_algo": signing_algo,

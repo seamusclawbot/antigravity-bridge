@@ -36,7 +36,7 @@ jobs:
 
       - name: Verify compilation (stdlib only)
         run: |
-          python -m py_compile nearai_agy.py attestation_evidence.py colab_hf.py grok_peer.py verifiers/*.py
+          python -m py_compile nearai_agy.py attestation_evidence.py colab_hf.py grok_peer.py verifiers/*.py tools/*.py
 
       - name: Run core offline unit test suite (stdlib only)
         run: |

@@ -79,6 +79,7 @@ def verify_nvidia_gpu_evidence(
     nras_url: str = DEFAULT_NRAS_URL,
     jwks_url: str = DEFAULT_NRAS_JWKS_URL,
     expected_issuer: str = DEFAULT_NRAS_ISSUER,
+    expected_audience: Optional[str] = None,
     allowed_algorithms: Sequence[str] = ALLOWED_NRAS_ALGS,
     post_fn: Optional[Callable[[str, bytes], Any]] = None,
     jwks_fetch_fn: Optional[Callable[[str], Any]] = None,
@@ -156,12 +157,20 @@ def verify_nvidia_gpu_evidence(
                 return {"status": "failed", "verified": False, "reason": "gpu.jwt_verification_failed: disallowed JWT alg"}
             kid = header.get("kid")
             signing_key = jwk_set[kid] if kid else jwk_set.keys[0]
+            decode_opts = {"require": ["exp", "nbf", "iat", "iss", "eat_nonce"]}
+            decode_kwargs: Dict[str, Any] = {
+                "algorithms": algs,
+                "issuer": expected_issuer,
+            }
+            if expected_audience is not None:
+                decode_kwargs["audience"] = expected_audience
+            else:
+                decode_opts["verify_aud"] = False
             claims = jwt.decode(
                 token,
                 signing_key.key,
-                algorithms=algs,
-                issuer=expected_issuer,
-                options={"require": ["exp", "nbf", "iat", "iss", "eat_nonce"]},
+                options=decode_opts,
+                **decode_kwargs,
             )
         except Exception as exc:
             return {"status": "failed", "verified": False, "reason": f"gpu.jwt_verification_failed: {type(exc).__name__}"}
@@ -176,10 +185,10 @@ def verify_nvidia_gpu_evidence(
             measres = claims.get("measres")
             if measres != "success":
                 return {"status": "failed", "verified": False, "reason": "gpu.jwt_verification_failed: per-GPU measres not success"}
-            if "secboot" in claims and claims.get("secboot") is not True:
-                return {"status": "failed", "verified": False, "reason": "gpu.jwt_verification_failed: per-GPU secboot disabled"}
-            if "dbgstat" in claims and claims.get("dbgstat") != "disabled":
-                return {"status": "failed", "verified": False, "reason": "gpu.jwt_verification_failed: per-GPU debug enabled"}
+            if claims.get("secboot") is not True:
+                return {"status": "failed", "verified": False, "reason": "gpu.jwt_verification_failed: per-GPU secboot missing or disabled"}
+            if claims.get("dbgstat") != "disabled":
+                return {"status": "failed", "verified": False, "reason": "gpu.jwt_verification_failed: per-GPU dbgstat missing or debug enabled"}
         verified_claims.append({
             "label": label,
             "sub": claims.get("sub"),
@@ -193,6 +202,7 @@ def verify_nvidia_gpu_evidence(
 def verify_chutes_gpu_evidence(
     item: Dict[str, Any],
     *,
+    expected_nonce: Optional[str] = None,
     spdm_verifier: Optional[Callable[[List[Dict[str, Any]], str], Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Verify Chutes GPU challenge binding and optional per-GPU SPDM evidence."""
@@ -201,6 +211,8 @@ def verify_chutes_gpu_evidence(
     report_data = item.get("report_data")
     if not (isinstance(nonce, str) and nonce and isinstance(e2e_pubkey, str) and e2e_pubkey):
         return {"status": "unavailable", "verified": False, "reason": "missing nonce or e2e_pubkey"}
+    if expected_nonce is not None and not hmac.compare_digest(nonce.lower(), expected_nonce.lower()):
+        return {"status": "failed", "verified": False, "reason": "chutes GPU nonce does not match client request nonce"}
 
     challenge = hashlib.sha256((nonce + e2e_pubkey).encode("utf-8")).hexdigest()
     rd_bytes: Optional[bytes] = None

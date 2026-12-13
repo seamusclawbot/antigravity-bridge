@@ -132,7 +132,7 @@ class TestGrokDualAuthDetection(unittest.TestCase):
         )
         self.assertEqual(auth_oauth["preferred_mode"], "oauth_cli")
         self.assertTrue(auth_oauth["oauth_cli"]["configured"])
-        self.assertIn(str(cfg_dir), auth_oauth["oauth_cli"]["session_paths"])
+        self.assertIn(str(cfg_dir.resolve()), auth_oauth["oauth_cli"]["session_paths"])
 
         auth_dual = grok_peer.detect_grok_auth(
             env={"XAI_API_KEY": "xai-dummy-value"},
@@ -206,6 +206,38 @@ class TestGrokCliAndDoctorIntegration(unittest.TestCase):
         self.assertIn("grok plugin", out)
         self.assertIn("1 agent(s), 1 skill(s)", out)
         self.assertNotIn("xai-dummy-value", out)
+
+    def test_uninstall_grok_plugin_refuses_non_plugin_dir_and_symlinks(self):
+        non_plugin = self.tmp_dir / "user-docs"
+        non_plugin.mkdir()
+        (non_plugin / "important.txt").write_text("keep", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            grok_peer.uninstall_grok_plugin(target_dir=non_plugin)
+        self.assertTrue((non_plugin / "important.txt").is_file())
+
+        sym_dir = self.tmp_dir / "sym-plugin"
+        sym_dir.symlink_to(non_plugin)
+        with self.assertRaises(ValueError):
+            grok_peer.uninstall_grok_plugin(target_dir=sym_dir)
+
+    def test_grok_live_agent_is_read_only_and_auth_separates_installed_vs_logged_in(self):
+        agent_md = grok_peer.render_grok_live_agent()
+        self.assertNotIn("commandExecutionPolicy: auto", agent_md)
+        self.assertNotIn("write_to_file", agent_md)
+        self.assertNotIn("replace_file_content", agent_md)
+        self.assertIn("Untrusted Data", agent_md)
+
+        empty_home = self.tmp_dir / "no-session-home"
+        empty_home.mkdir()
+        auth_unauth = grok_peer.detect_grok_auth(
+            env={},
+            home_dir=empty_home,
+            cli_binary="/usr/local/bin/grok",
+            probe_version=False,
+        )
+        self.assertEqual(auth_unauth["preferred_mode"], "oauth_cli_unauthenticated")
+        self.assertTrue(auth_unauth["oauth_cli"]["installed"])
+        self.assertFalse(auth_unauth["oauth_cli"]["authenticated"])
 
 
 if __name__ == "__main__":
