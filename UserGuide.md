@@ -713,7 +713,39 @@ caveat makes the rest more believable, not less.
 
 ---
 
-## 11. Where to go next
+## 11. Multi-Peer Extensions: Colab GPU, Local Edge Models & Grok (`v1.3.0`)
+
+`nearai_agy.py` extends Antigravity into a 3-peer platform under Gemini orchestration while keeping the core Python 3.9+ stdlib-only:
+
+| Peer | Plugin Dir | Trust Tier | Best Used For |
+| :--- | :--- | :--- | :--- |
+| **Peer 1: NEAR AI** (`nearai`) | `~/.gemini/config/plugins/nearai` | Tier 1 (Hardware TEE) & Tier 2 (Cloud APIs) | Confidential audits, refusal-free defensive reviews, cheap bulk compression, frontier coding |
+| **Peer 2: Colab GPU & HF Lab** (`colab-hf`) | `~/.gemini/config/plugins/colab-hf` | Tier 3 (Ephemeral Cloud GPU — **non-TEE**) | Hugging Face model sizing (`colab fit`), Mode A GPU runs (`colab script-hf`), GGUF/`imatrix` shrinking (`colab shrink-hf`), sanitized LoRA fine-tuning (`colab finetune-hf`), Mode B serving (`colab serve`) |
+| **Peer 3: Grok / xAI** (`grok`) | `~/.gemini/config/plugins/grok` | Tier 2 (External Cloud — **non-TEE**) | Real-time X/web context & independent architectural second opinions via xAI OAuth/`grok-cli` or `XAI_API_KEY` |
+
+### Quick Commands
+
+```bash
+# Peer 2 (Colab GPU & HF Model Lab)
+./nearai_agy.py colab setup
+./nearai_agy.py colab fit Qwen/Qwen2.5-1.5B-Instruct --explain
+./nearai_agy.py colab shrink-hf Qwen/Qwen2.5-1.5B-Instruct --target-budget-gb 2.0 --output /tmp/shrink.py
+
+# Mode B Live Serving Bridge (local Apple Silicon, LAN M90n-1, Colab tunnel, or HTTPS OpenAI API)
+./nearai_agy.py local-model run --url http://127.0.0.1:8080/v1 --model qwen2.5-1.5b-q4
+./nearai_agy.py local-model run --url http://m90n.local:8080/v1 --allow-lan
+
+# Peer 3 (Grok / xAI)
+./nearai_agy.py grok setup
+./nearai_agy.py grok status
+./nearai_agy.py local-model run --url https://api.x.ai/v1 --model grok-4 --context 131072 --api-key-env XAI_API_KEY
+```
+
+For a step-by-step walkthrough of quantization, `imatrix`, KV cache, and LoRA shrinking for Apple Silicon and 8 GB edge hardware, see [`docs/LLM_SHRINKING_GUIDE.md`](docs/LLM_SHRINKING_GUIDE.md).
+
+---
+
+## 12. Where to go next
 
 - [`ExecutiveBrief.md`](ExecutiveBrief.md) — standalone one-page executive overview: why private hardware-attested coding matters, comparative guarantees, and architecture
 - [`docs/VIDEO_SCRIPT.md`](docs/VIDEO_SCRIPT.md) — complete voiceover script and screen recording checklist for the video storyboard in §10

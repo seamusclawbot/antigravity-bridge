@@ -260,7 +260,7 @@ def detect_grok_auth(
     }
 
 
-def render_grok_plugin_json(version: str = "1.2.1") -> str:
+def render_grok_plugin_json(version: str = "1.3.0") -> str:
     manifest = {
         "name": GROK_PLUGIN_NAME,
         "displayName": "Grok (xAI) Live Context & Second-Opinion Peer",
@@ -397,7 +397,7 @@ def install_grok_plugin(
     custom_path: Optional[str] = None,
     dry_run: bool = False,
     force: bool = False,
-    version: str = "1.2.1",
+    version: str = "1.3.0",
 ) -> dict[str, Any]:
     """Install the ``grok`` peer plugin into ``~/.gemini/config/plugins/grok/``."""
     dest = target_dir or default_grok_plugin_dir(workspace=workspace, custom_path=custom_path)
@@ -576,7 +576,7 @@ def cmd_grok_status(args) -> int:
     return 0
 
 
-def cmd_grok_setup(args, version: str = "1.2.1") -> int:
+def cmd_grok_setup(args, version: str = "1.3.0") -> int:
     dry_run = getattr(args, "dry_run", False)
     force = getattr(args, "force", False)
     workspace = getattr(args, "workspace", False)

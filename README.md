@@ -67,6 +67,8 @@ NEAR AI currently lists ~65 models and updates its catalog frequently, while Ant
 | [`docs/gateway-capability-matrix.md`](docs/gateway-capability-matrix.md) | confirmed Gateway endpoints, evidence semantics, and verification limits |
 | [`docs/verification-contract-answers.md`](docs/verification-contract-answers.md) | researched cryptographic verification specifications (TDX, NRAS, OHTTP, signatures) |
 | [`docs/verification-contract-questions.md`](docs/verification-contract-questions.md) | remaining upstream verification contract questions for NEAR AI |
+| [`docs/LLM_SHRINKING_GUIDE.md`](docs/LLM_SHRINKING_GUIDE.md) | beginner-friendly guide to LLM sizing, quantization, `imatrix`, KV cache, LoRA, and edge shrinking |
+| [`docs/plans/COLAB_HF_MULTI_PEER_PLAN.md`](docs/plans/COLAB_HF_MULTI_PEER_PLAN.md) | multi-peer architecture & roadmap across NEAR AI, Colab/HF, local edge, and Grok |
 | [`examples/`](examples/) | runnable walkthrough scripts (`sample_nearai_agy.sh` for Method 1, `sample_nearai_agyPro_agents.sh` for Method 2) |
 | [`docs/VIDEO_SCRIPT.md`](docs/VIDEO_SCRIPT.md) | voiceover script and screen-recording guide for a 4.5-minute walkthrough |
 
@@ -224,6 +226,33 @@ cat code.py | ./nearai_agy.py pro exec --model deepseek/deepseek-v4.1-flash-1017
 ./nearai_agy.py pro recommend "audit cryptographic timing leaks" # dynamic model-to-skill routing
 ./nearai_agy.py pro uninstall     # cleanly remove plugin and bridge
 ```
+
+### Multi-Peer Extensions: Colab GPU / HF Lab, Local Edge Models & Grok (`v1.3.0`)
+
+Beyond NEAR AI Cloud (Peer 1), `nearai_agy.py` ships two optional stdlib-only peer plugins and a generalized OpenAI-compatible serving bridge:
+
+```bash
+# Peer 2: Google Colab GPU & Hugging Face Model Lab (colab-hf)
+./nearai_agy.py colab setup       # register colab-mcp + install ~/.gemini/config/plugins/colab-hf
+./nearai_agy.py colab status      # inspect uv/uvx, colab-mcp, google-colab-cli, and plugin state
+./nearai_agy.py colab fit Qwen/Qwen2.5-1.5B-Instruct --explain  # size across Colab, Apple Silicon & m90n-edge
+./nearai_agy.py colab script-hf Qwen/Qwen2.5-1.5B-Instruct --compare-tool-call --output /tmp/run_hf.py
+./nearai_agy.py colab shrink-hf Qwen/Qwen2.5-1.5B-Instruct --quants Q8_0,Q4_K_M,Q3_K_S --output /tmp/shrink.py
+./nearai_agy.py colab finetune-hf Qwen/Qwen2.5-1.5B-Instruct --validate-dataset ./data.jsonl --output /tmp/ft.py
+./nearai_agy.py colab serve Qwen/Qwen2.5-1.5B-Instruct --backend llama-server --output /tmp/serve.py
+
+# Mode B Live Serving Bridge (Apple Silicon, LAN Lenovo M90n-1, Colab tunnel, or any HTTPS OpenAI endpoint)
+./nearai_agy.py local-model run --url http://127.0.0.1:8080/v1 --model qwen2.5-1.5b-q4 --target cli
+./nearai_agy.py local-model run --url http://m90n.local:8080/v1 --allow-lan --target ide --isolated
+
+# Peer 3: Grok (xAI) Live Context & Second Opinions (grok)
+./nearai_agy.py grok setup        # install ~/.gemini/config/plugins/grok + print dual auth guidance
+./nearai_agy.py grok status       # detect xAI OAuth/grok-cli and/or XAI_API_KEY readiness
+./nearai_agy.py local-model run --url https://api.x.ai/v1 --model grok-4 --context 131072 --api-key-env XAI_API_KEY
+```
+
+> [!WARNING]
+> **Privacy Boundary:** Neither Google Colab runtimes nor Grok (xAI) are hardware-attested TEEs. Always route secrets, private keys, and confidential/regulated source code to NEAR AI TEE models (`private` profile or `nearai-private` subagent).
 
 > [!NOTE]
 > **Context Window & Token Budget Self-Healing.** `agy` calculates its internal

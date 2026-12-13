@@ -94,7 +94,7 @@ from attestation_evidence import (
 import colab_hf
 import grok_peer
 
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 
 DEFAULT_GATEWAY = "https://cloud-api.near.ai/v1"
 DEFAULT_TTL = 3600
@@ -7657,7 +7657,7 @@ def main(argv=None) -> int:
     p_colab_serve.add_argument("--backend", default="llama-server", choices=colab_hf.VALID_SERVE_BACKENDS, help="serving backend on Colab GPU: llama-server (default) or vllm")
     p_colab_serve.add_argument("--quant", help="quantization tier (llama-server: Q4_K_M/Q8_0/Q3_K_S/Q2_K/FP16; vllm: auto/fp16/bf16/4bit/8bit)")
     p_colab_serve.add_argument("--context", type=int, default=colab_hf.DEFAULT_CONTEXT_LENGTH, help="context window length in tokens (default: 4096)")
-    p_colab_serve.add_argument("--port", type=int, default=8080, help="local loopback port inside Colab runtime (default: 8080)")
+    p_colab_serve.add_argument("--port", type=int, default=18080, help="local loopback port inside Colab runtime (default: 18080; avoids Colab's built-in 8080)")
     p_colab_serve.add_argument("--tunnel", default="cloudflared", choices=colab_hf.VALID_SERVE_TUNNELS, help="HTTPS tunnel mode: cloudflared (default) or none")
     p_colab_serve.add_argument("--max-minutes", dest="max_minutes", type=int, default=60, help="auto-shutdown timer in minutes to protect Colab compute units (default: 60)")
     p_colab_serve.add_argument("--token", help="explicit ephemeral bearer token (auto-generated via secrets.token_urlsafe(32) if omitted)")

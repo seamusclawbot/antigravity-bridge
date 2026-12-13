@@ -29,13 +29,13 @@ class TestGrokPeerPlugin(unittest.TestCase):
         self.assertEqual(len(dry["written"]), 4)
         self.assertFalse(self.plugin_dir.exists())
 
-        res = grok_peer.install_grok_plugin(target_dir=self.plugin_dir, version="1.2.1")
+        res = grok_peer.install_grok_plugin(target_dir=self.plugin_dir, version="1.3.0")
         self.assertEqual(len(res["written"]), 4)
         self.assertEqual(res["skipped"], [])
 
         manifest = json.loads((self.plugin_dir / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["name"], "grok")
-        self.assertEqual(manifest["version"], "1.2.1")
+        self.assertEqual(manifest["version"], "1.3.0")
 
         # Verify canonical tool frontmatter on grok-live (no read_file / write_file / edit_file collisions)
         agent_md = (self.plugin_dir / "agents" / "grok-live.md").read_text(encoding="utf-8")

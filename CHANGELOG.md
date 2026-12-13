@@ -4,6 +4,23 @@ All notable changes to `nearai-antigravity` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-12
+
+### Added
+- **Colab GPU & Hugging Face Model Lab Peer Plugin (`colab_hf.py`, Phases 10–12):**
+  - Added `./nearai_agy.py colab {status,setup,uninstall}` with atomic `colab-mcp` registration in `~/.gemini/config/mcp_config.json` (`.bak` backup), `google-colab-cli` dual-bridge detection, and peer plugin `~/.gemini/config/plugins/colab-hf/` (`colab-gpu` & `colab-hf` agents, `colab-runtime`, `hf-model-lab`, `hf-shrink`, & `hf-finetune` skills, and strict TEE-vs-Colab privacy & compute-unit rules).
+  - Added Hardware & VRAM Fit Advisor (`./nearai_agy.py colab fit <hf-model-id> [--explain] [--json]`) covering Colab GPUs (`T4`, `L4`, `A100 40/80GB`, `H100`), Apple Silicon unified memory, and the 8 GB CPU-only Lenovo ThinkCentre M90n-1 Nano IoT (`m90n-edge`).
+  - Added Mode A Hugging Face Colab runner (`colab script-hf`), `llama.cpp` GGUF + `imatrix` shrinking & MLX workshop (`colab shrink-hf`), guided LoRA fine-tuning & JSONL schema/secret-hygiene validator (`colab finetune-hf`), and beginner-friendly [`docs/LLM_SHRINKING_GUIDE.md`](docs/LLM_SHRINKING_GUIDE.md).
+- **Mode B Live Serving Bridge (`local-model run` & `colab serve`, Phase 13):**
+  - Generalized hardened `GatewayProxy` and `_validate_gateway_url()` with SSRF/link-local blocking, explicit `--allow-lan` opt-in for RFC1918/`.local` LAN hosts, and keyless local upstream support.
+  - Added `./nearai_agy.py local-model run --url <url> [--model ...] [--allow-lan] [--api-key-env ...]` with automatic `/v1/models` discovery and `settings.json` / `jetski_state.pbtxt` context-budget sync.
+  - Added `./nearai_agy.py colab serve <hf-model-id> [--backend llama-server|vllm]` generating `chmod 600` Colab serving scripts with ephemeral bearer tokens, optional `cloudflared` HTTPS quick-tunneling, and compute-unit auto-shutdown guardrails.
+- **Grok (`xai`) Peer 3 Plugin (`grok_peer.py`, Phase 14):**
+  - Added `./nearai_agy.py grok {status,setup,uninstall,doctor}` with dual authentication detection (official xAI OAuth / `grok-cli` subscription bridge and/or `XAI_API_KEY` against `https://api.x.ai/v1` via `local-model run`) and peer plugin `~/.gemini/config/plugins/grok/` (`grok-live` agent, `grok-second-opinion` skill, and multi-peer routing rules).
+- **Diagnostics & Offline Test Coverage:**
+  - Extended `./nearai_agy.py doctor` with non-fatal **Colab GPU / HF Lab** and **Grok (xAI)** sections.
+  - Expanded offline test suite to **106 passing tests** (`tests/test_colab_hf.py`, `tests/test_grok_peer.py`, and `TestPhase13ModeBServingBridge`).
+
 ## [1.2.1] - 2026-12-05
 
 ### Added

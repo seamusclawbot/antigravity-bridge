@@ -132,13 +132,13 @@ class TestColabPeerPlugin(unittest.TestCase):
         self.assertEqual(len(dry["written"]), 8)
         self.assertFalse(self.plugin_dir.exists())
 
-        res = colab_hf.install_colab_plugin(target_dir=self.plugin_dir, version="1.2.1")
+        res = colab_hf.install_colab_plugin(target_dir=self.plugin_dir, version="1.3.0")
         self.assertEqual(len(res["written"]), 8)
         self.assertEqual(res["skipped"], [])
 
         manifest = json.loads((self.plugin_dir / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["name"], "colab-hf")
-        self.assertEqual(manifest["version"], "1.2.1")
+        self.assertEqual(manifest["version"], "1.3.0")
 
         # Verify canonical tool frontmatter on all agents (no read_file / write_file / edit_file collisions)
         for agent_name in ("colab-gpu.md", "colab-hf.md"):

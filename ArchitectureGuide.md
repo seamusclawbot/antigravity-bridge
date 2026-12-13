@@ -579,5 +579,21 @@ Five skills under `skills/` provide modular, progressive-disclosure instructions
 4. `nearai-refactor`: Multi-file refactoring patterns, AST analysis, and semantic diffing with Claude.
 5. `nearai-optimize`: Algorithmic complexity bounds, memory caching, and micro-optimization with DeepSeek.
 
+---
+
+## 17. Multi-Peer Platform Architecture (Phases 10–14)
+
+In `v1.3.0`, `nearai-antigravity` generalizes its Method 2 plugin architecture into a **Shared Peer-Plugin Contract** across three peer modules (all Python 3.9+ stdlib only):
+
+- **Peer 1 (`nearai` in `nearai_agy.py`):** Hardware-attested TEE models (`vllm`/`chutes`/`tinfoil`), opt-in E2EE v4 (`verifiers/e2ee.py`), and dynamic catalog routing.
+- **Peer 2 (`colab-hf` in `colab_hf.py`):** Dual Google Colab GPU bridge (`colab-mcp` via atomic `mcp_config.json` merge + `google-colab-cli`), Hardware/VRAM Fit Advisor (`get_hardware_profiles`, `estimate_model_fit`), Mode A HF runner, `llama.cpp` GGUF/`imatrix` shrinking & LoRA dataset secret-hygiene validation, and Mode B Colab serving generator (`colab serve`).
+- **Peer 3 (`grok` in `grok_peer.py`):** Dual auth detector (`grok-cli`/xAI OAuth subscription bridge + `XAI_API_KEY` against `https://api.x.ai/v1` without leaking secrets) and `grok-live` / `grok-second-opinion` peer plugin.
+
+### Shared Peer-Plugin Invariants
+1. **Canonical Antigravity 2.x Tool Frontmatter:** All generated `agents/*.md` files declare only `CANONICAL_PLUGIN_TOOLS` (`view_file`, `write_to_file`, `replace_file_content`, `grep_search`, `find_by_name`, `list_dir`, `run_command`), avoiding tool-name alias collisions with `read_file`/`write_file`/`edit_file`.
+2. **Strict Privacy Boundary (TEE vs. Non-TEE):** Peer rules (`rules/AGENTS.md`) explicitly route secrets, private keys, and confidential/regulated code to `nearai-private` (Tier 1 TEE) and prohibit sending them to Colab or Grok.
+3. **Generalized `GatewayProxy` & SSRF Guardrails (`local-model run`):** `_validate_gateway_url(url, allow_lan=False)` blocks link-local cloud metadata (`169.254.0.0/16`, `fe80::/10`), unspecified (`0.0.0.0`/`::`), and multicast addresses across both `http://` and `https://`; permits loopback `http://` and remote `https://` by default; requires explicit `--allow-lan` for RFC1918/ULA/`.local` LAN hosts; supports keyless local upstreams while keeping loopback `session_token` auth and automatic `settings.json`/`jetski_state.pbtxt` token-budget sync.
+
+
 
 

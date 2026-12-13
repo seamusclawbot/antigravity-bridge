@@ -1974,7 +1974,7 @@ def unregister_colab_mcp(
     }
 
 
-def render_colab_plugin_json(version: str = "1.2.1") -> str:
+def render_colab_plugin_json(version: str = "1.3.0") -> str:
     manifest = {
         "name": COLAB_PLUGIN_NAME,
         "displayName": "Colab GPU & Hugging Face Model Lab",
@@ -2275,7 +2275,7 @@ def install_colab_plugin(
     custom_path: Optional[str] = None,
     dry_run: bool = False,
     force: bool = False,
-    version: str = "1.2.1",
+    version: str = "1.3.0",
 ) -> dict[str, Any]:
     """Install the colab-hf peer plugin into ~/.gemini/config/plugins/colab-hf/."""
     dest = target_dir or default_colab_plugin_dir(workspace=workspace, custom_path=custom_path)
@@ -2494,7 +2494,7 @@ def cmd_colab_status(args) -> int:
     return 0
 
 
-def cmd_colab_setup(args, version: str = "1.2.1") -> int:
+def cmd_colab_setup(args, version: str = "1.3.0") -> int:
     do_mcp = getattr(args, "mcp", False)
     do_cli = getattr(args, "cli", False)
     do_plugin = getattr(args, "plugin", False)
@@ -2741,7 +2741,7 @@ def generate_hf_serve_script(
     backend: str = "llama-server",
     quant: str = "Q4_K_M",
     context_length: int = DEFAULT_CONTEXT_LENGTH,
-    port: int = 8080,
+    port: int = 18080,
     tunnel: str = "cloudflared",
     max_minutes: int = 60,
     bearer_token: Optional[str] = None,
@@ -2851,7 +2851,15 @@ def run_cmd(cmd, cwd=None):
 
 
 def ensure_packages(pkgs):
-    run_cmd([sys.executable, "-m", "pip", "install", "-q", "--upgrade", *pkgs])
+    import importlib.util
+    mod_map = {{"protobuf": "google.protobuf"}}
+    missing = []
+    for pkg in pkgs:
+        mod_name = mod_map.get(pkg, pkg.replace("-", "_"))
+        if importlib.util.find_spec(mod_name) is None:
+            missing.append(pkg)
+    if missing:
+        run_cmd([sys.executable, "-m", "pip", "install", "-q", *missing])
 
 
 def find_llama_bin(name):
@@ -2932,10 +2940,17 @@ def prepare_gguf_model():
     return str(final_gguf)
 
 
-def wait_for_server(port, token, timeout_s=300):
+def wait_for_server(port, token, proc=None, log_path=None, timeout_s=300):
     url = f"http://127.0.0.1:{{port}}/v1/models"
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
+        if proc is not None and proc.poll() is not None:
+            tail = ""
+            if log_path and Path(log_path).is_file():
+                tail = Path(log_path).read_text(encoding="utf-8", errors="replace")[-2000:]
+            raise RuntimeError(
+                f"{{BACKEND}} exited early with code {{proc.returncode}}. Log tail:\\n{{tail}}"
+            )
         try:
             req = urllib.request.Request(url, headers={{"Authorization": f"Bearer {{token}}"}})
             with urllib.request.urlopen(req, timeout=5) as resp:
@@ -2943,6 +2958,9 @@ def wait_for_server(port, token, timeout_s=300):
                     return True
         except Exception:
             time.sleep(2.0)
+    if log_path and Path(log_path).is_file():
+        tail = Path(log_path).read_text(encoding="utf-8", errors="replace")[-2000:]
+        print(f"[colab-serve] Backend log tail:\\n{{tail}}", flush=True)
     return False
 
 
@@ -3002,7 +3020,11 @@ def main():
     signal.signal(signal.SIGINT, lambda *a: (_cleanup(), sys.exit(0)))
     signal.signal(signal.SIGTERM, lambda *a: (_cleanup(), sys.exit(0)))
 
+    srv_log_path = Path("/content/serve_backend.log")
+    srv_log_fh = None
+
     try:
+        srv_log_fh = open(srv_log_path, "w", encoding="utf-8")
         if BACKEND == "llama-server":
             ensure_llama_cpp()
             gguf_path = prepare_gguf_model()
@@ -3024,7 +3046,7 @@ def main():
                 "--jinja",
             ]
             print(f"[colab-serve] Starting llama-server on 127.0.0.1:{{PORT}}...", flush=True)
-            srv_proc = subprocess.Popen(srv_cmd, env=env)
+            srv_proc = subprocess.Popen(srv_cmd, env=env, stdout=srv_log_fh, stderr=subprocess.STDOUT)
             procs.append(srv_proc)
         else:
             ensure_packages(["vllm"])
@@ -3042,10 +3064,10 @@ def main():
             elif QUANT in ("fp16", "bf16"):
                 srv_cmd.extend(["--dtype", "float16" if QUANT == "fp16" else "bfloat16"])
             print(f"[colab-serve] Starting vLLM OpenAI server on 127.0.0.1:{{PORT}}...", flush=True)
-            srv_proc = subprocess.Popen(srv_cmd)
+            srv_proc = subprocess.Popen(srv_cmd, stdout=srv_log_fh, stderr=subprocess.STDOUT)
             procs.append(srv_proc)
 
-        if not wait_for_server(PORT, BEARER_TOKEN):
+        if not wait_for_server(PORT, BEARER_TOKEN, proc=srv_proc, log_path=srv_log_path):
             raise RuntimeError(f"{{BACKEND}} did not become ready on http://127.0.0.1:{{PORT}}/v1/models")
 
         if TUNNEL == "cloudflared":
@@ -3087,6 +3109,11 @@ def main():
         print(f"[colab-serve] Auto-shutdown timer ({{MAX_MINUTES}}m) reached.", flush=True)
     finally:
         _cleanup()
+        if srv_log_fh is not None:
+            try:
+                srv_log_fh.close()
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":
@@ -3107,7 +3134,7 @@ def cmd_colab_serve(args) -> int:
     if not quant:
         quant = "Q4_K_M" if backend == "llama-server" else "auto"
     context_length = int(getattr(args, "context", DEFAULT_CONTEXT_LENGTH))
-    port = int(getattr(args, "port", 8080))
+    port = int(getattr(args, "port", 18080))
     tunnel = getattr(args, "tunnel", "cloudflared") or "cloudflared"
     max_minutes = int(getattr(args, "max_minutes", 60))
     bearer_token = getattr(args, "token", None)
