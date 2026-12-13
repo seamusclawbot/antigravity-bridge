@@ -3636,8 +3636,8 @@ def resolve_profile_models(profile: dict, catalog: dict, cfg: dict,
         head = [by_id[mid] for mid in valid_include if mid in by_id]
         ordered = head + [m for m in ordered if m["id"] not in valid_include]
 
-    drop_probes = (overrides and getattr(overrides, "drop_probe_failures", False)) or \
-        bool((profile.get("probe") or {}).get("drop_failures"))
+    explicit_drop_probes = bool(overrides and getattr(overrides, "drop_probe_failures", False))
+    drop_probes = explicit_drop_probes or bool((profile.get("probe") or {}).get("drop_failures"))
 
     dropped_hits = []
     if drop_probes:
@@ -3652,8 +3652,10 @@ def resolve_profile_models(profile: dict, catalog: dict, cfg: dict,
             cached_probe = load_probe_cache()
             if cached_probe:
                 results = cached_probe
-            else:
+            elif explicit_drop_probes:
                 raise
+            else:
+                warn("probe skipped (no API key and no cached probe results)")
         rejected = {m["id"] for m in candidates
                     if probe_verdict(results.get(m["id"])) == "incompatible"}
         if rejected:
