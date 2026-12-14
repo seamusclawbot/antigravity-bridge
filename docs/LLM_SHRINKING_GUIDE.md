@@ -35,7 +35,7 @@ $$\text{Weight RAM (bytes)} \approx \text{Parameters} \times \text{Bytes per Par
 ./nearai_agy.py colab fit Qwen/Qwen2.5-1.5B-Instruct --context 4096 --explain
 ```
 
-Focus on a specific target (e.g., the 8 GB Lenovo M90n-1 Nano IoT with a conservative 2.0–2.5 GiB LLM cap so Ubuntu, SQLite, and `pypowerwall-server` never starve):
+Focus on a specific target (e.g., an 8 GB CPU-only edge mini-PC with a conservative 2.0–2.5 GiB LLM cap so the host OS and co-located local services never starve):
 
 ```bash
 ./nearai_agy.py colab fit Qwen/Qwen2.5-1.5B-Instruct --target colab-t4,apple-silicon,m90n-edge --explain
@@ -90,7 +90,7 @@ Inspect the structured `--- COLAB_SHRINK_REPORT_JSON ---` block for each tier's 
 
 ## 4. LoRA Fine-Tuning & Cross-Peer Distillation
 
-Sometimes a small 0.5B–3B model fits your edge RAM budget, but does not know your specific domain vocabulary or strict JSON output format (for example, an offline `OutageManagement` Local Outage Cockpit assistant).
+Sometimes a small 0.5B–3B model fits your edge RAM budget, but does not know your specific domain vocabulary or strict JSON output format (for example, an offline local telemetry or home-energy assistant).
 
 **Distillation + LoRA** solves this in three steps:
 1. **Synthesize a Sanitized Dataset (NEAR AI Teacher):** Use a larger model (`nearai-general --budget cheap` or `nearai-frontier`) to generate 30–200 clean, synthetic Q&A examples in ChatML (`{"messages": [...]}`) or Alpaca (`{"instruction": ..., "output": ...}`) JSONL format.
@@ -142,7 +142,7 @@ python3 -m mlx_lm.generate --model ./qwen-1.5b-mlx-4bit --prompt "Explain KV cac
 # Pin to 4 CPU threads and 2048 context to keep total RAM under 2.0 GiB
 llama-cli -m ./Qwen2.5-1.5B-Instruct-Q4_K_M.gguf -t 4 -c 2048 -p "Battery is at 18% during an outage. What should I do?"
 
-# Local OpenAI-compatible server for offline OutageManagement cockpit
+# Local OpenAI-compatible server for offline edge apps
 llama-server -m ./Qwen2.5-1.5B-Instruct-Q4_K_M.gguf -t 4 -c 2048 --host 127.0.0.1 --port 8080
 ```
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """grok_peer.py — Phase 14: Grok (xAI) Peer 3 Plugin & Dual Auth Bridge.
 
-Stdlib-only (Python 3.9+) module managing the ``grok`` peer plugin and dual
+Stdlib-only (Python 3.10+) module managing the ``grok`` peer plugin and dual
 authentication detection for Antigravity:
 
 1. **Path A (Subscription / OAuth Bridge):** Detects official xAI OAuth
@@ -283,7 +283,7 @@ def detect_grok_auth(
     }
 
 
-def render_grok_plugin_json(version: str = "1.3.1") -> str:
+def render_grok_plugin_json(version: str = "1.3.2") -> str:
     manifest = {
         "name": GROK_PLUGIN_NAME,
         "displayName": "Grok (xAI) Live Context & Second-Opinion Peer",
@@ -422,7 +422,7 @@ def install_grok_plugin(
     custom_path: Optional[str] = None,
     dry_run: bool = False,
     force: bool = False,
-    version: str = "1.3.1",
+    version: str = "1.3.2",
 ) -> dict[str, Any]:
     """Install the ``grok`` peer plugin into ``~/.gemini/config/plugins/grok/``."""
     dest = target_dir or default_grok_plugin_dir(workspace=workspace, custom_path=custom_path)
@@ -618,7 +618,7 @@ def cmd_grok_status(args) -> int:
     return 0
 
 
-def cmd_grok_setup(args, version: str = "1.3.1") -> int:
+def cmd_grok_setup(args, version: str = "1.3.2") -> int:
     dry_run = getattr(args, "dry_run", False)
     force = getattr(args, "force", False)
     workspace = getattr(args, "workspace", False)

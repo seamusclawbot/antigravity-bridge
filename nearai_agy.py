@@ -55,8 +55,8 @@ OUTPUT
     profiles/<name>.json     intent (checked into the repo, hand-editable)
     bin/nearai-<name>        generated launcher (next to the tool, easy to find/delete)
 
-Only the Python standard library is used, and it must run on Python 3.9 or
-newer (macOS ships 3.9.6 as /usr/bin/python3), so no third-party imports.
+Only the Python standard library is used (Python 3.10+ required, zero
+third-party runtime imports).
 """
 
 from __future__ import annotations
@@ -97,7 +97,7 @@ from attestation_evidence import (
 import colab_hf
 import grok_peer
 
-VERSION = "1.3.1"
+VERSION = "1.3.2"
 
 DEFAULT_GATEWAY = "https://cloud-api.near.ai/v1"
 DEFAULT_TTL = 3600

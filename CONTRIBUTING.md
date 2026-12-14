@@ -4,7 +4,7 @@ Thank you for your interest in contributing! Before opening a pull request, plea
 
 ## Core Principles
 
-1. **Zero third-party runtime dependencies for the core CLI:** `nearai_agy.py` and `attestation_evidence.py` must run on Python 3.9+ standard library only. Cryptographic verifier dependencies belong strictly under `[project.optional-dependencies].verifiers` and `requirements-verifier.txt`.
+1. **Zero third-party runtime dependencies for the core CLI:** `nearai_agy.py`, `attestation_evidence.py`, `colab_hf.py`, and `grok_peer.py` must run on Python 3.10+ standard library only. Cryptographic verifier dependencies belong strictly under `[project.optional-dependencies].verifiers` and `requirements-verifier.txt`.
 2. **Fail-closed security posture:** Never weaken attestation checks, URL/redirect validation, header/payload bounds, or secret redaction. Never claim independent TEE verification without authoritative verifier semantics.
 3. **Offline-first unit tests:** All unit tests in `tests/` must run completely offline without making live network calls or requiring a `NEAR_AI_KEY`.
 

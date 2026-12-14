@@ -171,7 +171,7 @@ populated before handing off execution to `agy`.
 
 ## 4. Module map
 
-All in `nearai_agy.py` (~1990 lines, stdlib only, Python 3.9+).
+All in `nearai_agy.py` (stdlib only, Python 3.10+).
 
 | Region | Key functions | Responsibility |
 | --- | --- | --- |
@@ -583,7 +583,7 @@ Five skills under `skills/` provide modular, progressive-disclosure instructions
 
 ## 17. Multi-Peer Platform Architecture (Phases 10–14)
 
-In `v1.3.0`, `nearai-antigravity` generalizes its Method 2 plugin architecture into a **Shared Peer-Plugin Contract** across three peer modules (all Python 3.9+ stdlib only):
+In `v1.3.0`, `nearai-antigravity` generalizes its Method 2 plugin architecture into a **Shared Peer-Plugin Contract** across three peer modules (all Python 3.10+ stdlib only):
 
 - **Peer 1 (`nearai` in `nearai_agy.py`):** Hardware-attested TEE models (`vllm`/`chutes`/`tinfoil`), opt-in E2EE v4 (`verifiers/e2ee.py`), and dynamic catalog routing.
 - **Peer 2 (`colab-hf` in `colab_hf.py`):** Dual Google Colab GPU bridge (`colab-mcp` via atomic `mcp_config.json` merge + `google-colab-cli`), Hardware/VRAM Fit Advisor (`get_hardware_profiles`, `estimate_model_fit`), Mode A HF runner, `llama.cpp` GGUF/`imatrix` shrinking & LoRA dataset secret-hygiene validation, and Mode B Colab serving generator (`colab serve`).

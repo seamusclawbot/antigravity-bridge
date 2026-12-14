@@ -68,14 +68,14 @@ This repository provides two turnkey architectures connecting Google Antigravity
 
 ---
 
-## 5. Proven Reliability & Zero Dependencies
+## 5. Engineering Safeguards & Stdlib Core
 
-The integration engine (`nearai_agy.py`) is engineered to production standards:
-- **Zero Third-Party Runtime Dependencies:** 100% Python standard library (Python 3.9+).
-- **Automated Context Window Safeguard:** Synchronizes positive model context budgets in Antigravity settings with atomic `.bak` backups, permanently eliminating the fatal `ErrNoMessagesFit` compaction bug.
-- **Live Tool-Calling Verification:** Every supported model is rigorously tested against OpenAI structured `tool_calls` schemas (`read_file`).
-- **Empirical Benchmarking & Dynamic Routing:** Includes an empirical evaluator testing real-world pass rates, roundtrip latency, and dollar-per-task expenditures across 5 task domains.
-- **Thoroughly Tested:** Full offline unit test suite passing 100% in CI.
+The integration engine (`nearai_agy.py`) focuses on predictable, offline-tested behavior:
+- **Zero Third-Party Core Dependencies:** 100% Python standard library (Python 3.10+; optional `[verifiers]` and `[e2ee]` extras).
+- **Automated Context Window Safeguard:** Synchronizes positive model context budgets in Antigravity settings with atomic `.bak` backups to prevent the `ErrNoMessagesFit` compaction crash.
+- **Live Tool-Calling Probes:** Includes a live probe (`probe --validate-tools`) to test models against OpenAI structured `tool_calls` schemas (`read_file`).
+- **Empirical Benchmarking & Dynamic Routing:** Includes an evaluator measuring pass rates, roundtrip latency, and dollar-per-task estimates across 5 task domains.
+- **Offline CI Suite:** 126 offline unit and security-hygiene tests passing across Python 3.10–3.13.
 
 ---
 

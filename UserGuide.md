@@ -715,7 +715,7 @@ caveat makes the rest more believable, not less.
 
 ## 11. Multi-Peer Extensions: Colab GPU, Local Edge Models & Grok (`v1.3.0`)
 
-`nearai_agy.py` extends Antigravity into a 3-peer platform under Gemini orchestration while keeping the core Python 3.9+ stdlib-only:
+`nearai_agy.py` extends Antigravity into a 3-peer platform under Gemini orchestration while keeping the core Python 3.10+ stdlib-only:
 
 | Peer | Plugin Dir | Trust Tier | Best Used For |
 | :--- | :--- | :--- | :--- |

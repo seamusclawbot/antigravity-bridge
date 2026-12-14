@@ -4,6 +4,13 @@ All notable changes to `nearai-antigravity` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.2] - 2026-12-14
+
+### Fixed & Polished (Public-Readiness & Dual-Peer Audit)
+- **Colab `llama.cpp` Extraction & T4 Guard:** Allowed safe intra-archive relative `.so` symlinks in `colab shrink-hf` tar extraction, added a T4 FP16 quantization guard, and passed `filter="data"` (with Python 3.10/3.11 fallback) to eliminate Python 3.14 `tarfile.extractall()` deprecation warnings.
+- **Public Documentation & Hygiene:** Removed personal homelab and private sibling-repo references from `colab_hf.py`, `docs/LLM_SHRINKING_GUIDE.md`, and `docs/plans/COLAB_HF_MULTI_PEER_PLAN.md`; added `edge-8gb` as a generic alias for the `m90n-edge` 8 GB CPU-only hardware profile.
+- **Clarity & Trust-Boundary Alignment:** Moved the unofficial/unaffiliated notice and trust-boundary callout to the top of `README.md`, clarified `git clone` (`bin/` forwarders) vs. `pip install` (`nearai-agy` CLI) modes, restored missing `README.md` section headings, documented the multi-peer non-TEE boundary in `SECURITY.md`, aligned all docs to Python 3.10+, and verified **126 passing offline tests** with zero warnings.
+
 ## [1.3.1] - 2026-12-13
 
 ### Security & Hardening (Dual-Peer NEAR AI + Grok `grok-4.7` Audit Remediation)

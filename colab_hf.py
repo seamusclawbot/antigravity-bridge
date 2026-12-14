@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """colab_hf.py — Phase 10 Foundation: Peer-Plugin Contract & Dual Colab Bridge.
 
-Stdlib-only (Python 3.9+) module managing the ``colab-hf`` peer plugin and dual
+Stdlib-only (Python 3.10+) module managing the ``colab-hf`` peer plugin and dual
 Google Colab GPU integration for Antigravity:
 
 1. ``googlecolab/colab-mcp`` — local ``stdio`` MCP server registered atomically
@@ -198,16 +198,16 @@ def get_hardware_profiles(apple_ram_gb: float = DEFAULT_APPLE_RAM_GB) -> dict[st
         },
         "m90n-edge": {
             "id": "m90n-edge",
-            "label": "Lenovo M90n-1 Nano IoT (8 GB CPU-only)",
+            "label": "8 GB CPU-only Edge Mini-PC (e.g., Lenovo M90n-1)",
             "category": "edge-cpu",
-            "accelerator": "Intel Core i3 8th-Gen (CPU-only, fanless)",
+            "accelerator": "Quad-Core x86_64 CPU-only (fanless edge box)",
             "total_memory_gb": 8.0,
             "usable_memory_gb": 2.5,
             "ideal_memory_gb": 2.0,
             "supports_fp8": False,
             "supports_bf16": False,
             "recommended_runtime": "llama.cpp (GGUF Q4_K_M / Q3_K_S + imatrix)",
-            "notes": "Conservative 2.0-2.5 GB LLM RAM cap so Ubuntu, SQLite & pypowerwall-server never starve.",
+            "notes": "Conservative 2.0-2.5 GB LLM RAM cap so the host OS and co-located edge services never starve.",
         },
     }
 
@@ -445,14 +445,16 @@ def estimate_model_fit(
     arch = inspect_hf_architecture(model_id, config)
     profiles = get_hardware_profiles(apple_ram_gb=apple_ram_gb)
 
+    target_aliases = {"edge-8gb": "m90n-edge"}
     if not targets or "all" in targets:
         selected_ids = list(profiles.keys())
     else:
         selected_ids = []
-        for t in targets:
+        for raw_t in targets:
+            t = target_aliases.get(raw_t, raw_t)
             if t not in profiles:
-                valid = ", ".join(profiles.keys())
-                raise ValueError(f"Unknown hardware target '{t}'. Valid targets: all, {valid}")
+                valid = ", ".join(list(profiles.keys()) + list(target_aliases.keys()))
+                raise ValueError(f"Unknown hardware target '{raw_t}'. Valid targets: all, {valid}")
             if t not in selected_ids:
                 selected_ids.append(t)
 
@@ -660,9 +662,9 @@ def format_fit_report(report: dict[str, Any], explain: bool = False) -> str:
         )
         lines.append(
             "  4. Headroom & Edge Budgets: Runtime activations/buffers add ~10-12% overhead (min 0.25-0.35 GiB). "
-            "On Apple Silicon, ~30% of unified RAM is reserved for macOS. On the 8 GB Lenovo M90n-1 Nano IoT "
-            "(`m90n-edge`), LLM RAM is capped at 2.0-2.5 GiB so Ubuntu, SQLite, and `pypowerwall-server` "
-            "(OutageManagement Local Outage Cockpit) stay responsive during grid/internet outages."
+            "On Apple Silicon, ~30% of unified RAM is reserved for macOS. On an 8 GB CPU-only edge mini-PC "
+            "(`m90n-edge` / `edge-8gb`), LLM RAM is capped at 2.0-2.5 GiB so the OS and co-located local services "
+            "stay responsive during offline operation."
         )
 
     lines.append("")
@@ -1131,7 +1133,7 @@ def generate_hf_shrink_script(
 Target model    : {repo_id}
 Quant tiers     : {", ".join(quant_list)}
 Importance Mat  : {"enabled (llama-imatrix)" if use_imatrix else "disabled"}
-Edge RAM budget : {target_budget_gb:.2f} GiB (Lenovo M90n-1 Nano IoT target)
+Edge RAM budget : {target_budget_gb:.2f} GiB (8 GB CPU-only edge mini-PC target)
 Privacy note    : Google Colab is NOT a hardware-attested TEE. Use public/sanitized text only.
 """
 
@@ -1267,7 +1269,10 @@ def _try_download_prebuilt_llama_cpp():
                     raise ValueError(f"Refusing absolute symlink tar member: {{member.name}} -> {{member.linkname}}")
                 link_target = (target.parent / link_path).resolve()
                 link_target.relative_to(dest_resolved)
-        tf.extractall(dest_resolved)
+        try:
+            tf.extractall(dest_resolved, filter="data")
+        except TypeError:
+            tf.extractall(dest_resolved)
 
     def _safe_extract_zip(zf, dest_dir):
         dest_resolved = Path(dest_dir).resolve()
@@ -2118,7 +2123,7 @@ def unregister_colab_mcp(
         }
 
 
-def render_colab_plugin_json(version: str = "1.3.1") -> str:
+def render_colab_plugin_json(version: str = "1.3.2") -> str:
     manifest = {
         "name": COLAB_PLUGIN_NAME,
         "displayName": "Colab GPU & Hugging Face Model Lab",
@@ -2382,8 +2387,8 @@ def render_hf_finetune_skill() -> str:
         'description: "Cross-peer LoRA fine-tuning and distillation workshop: synthesize sanitized JSONL datasets with NEAR AI, validate schema & secret hygiene locally, run guided LoRA training on Colab GPU, and compare Base vs. Fine-Tuned vs. Quantized GGUF."\n'
         "---\n\n"
         "# Guided LoRA Fine-Tuning & Distillation Workshop (`hf-finetune`)\n\n"
-        "Use this skill to specialize a small model (`0.5B–3B`) on a narrow domain task (such as offline "
-        "`OutageManagement` Local Outage Cockpit Q&A) using a cross-peer **NEAR AI → Colab GPU → Edge GGUF** pipeline.\n\n"
+        "Use this skill to specialize a small model (`0.5B–3B`) on a narrow domain task (such as an offline "
+        "local telemetry assistant or strict-JSON domain Q&A) using a cross-peer **NEAR AI → Colab GPU → Edge GGUF** pipeline.\n\n"
         "## Pre-Flight Privacy Check\n\n"
         "- Google Colab is **not** a hardware-attested TEE.\n"
         "- **Always** run `--validate-dataset` locally before uploading any JSONL to Colab; it checks both "
@@ -2419,7 +2424,7 @@ def install_colab_plugin(
     custom_path: Optional[str] = None,
     dry_run: bool = False,
     force: bool = False,
-    version: str = "1.3.1",
+    version: str = "1.3.2",
 ) -> dict[str, Any]:
     """Install the colab-hf peer plugin into ~/.gemini/config/plugins/colab-hf/."""
     dest = target_dir or default_colab_plugin_dir(workspace=workspace, custom_path=custom_path)
@@ -2656,7 +2661,7 @@ def cmd_colab_status(args) -> int:
     return 0
 
 
-def cmd_colab_setup(args, version: str = "1.3.1") -> int:
+def cmd_colab_setup(args, version: str = "1.3.2") -> int:
     do_mcp = getattr(args, "mcp", False)
     do_cli = getattr(args, "cli", False)
     do_plugin = getattr(args, "plugin", False)
@@ -3073,7 +3078,10 @@ def ensure_llama_cpp():
             if member.issym() or member.islnk() or member.isdev():
                 raise ValueError(f"Refusing unsafe tar member: {{member.name}}")
             (bin_resolved / member.name).resolve().relative_to(bin_resolved)
-        tf.extractall(str(bin_resolved))
+        try:
+            tf.extractall(str(bin_resolved), filter="data")
+        except TypeError:
+            tf.extractall(str(bin_resolved))
     for p in bin_dir.rglob("llama-*"):
         if p.is_file():
             os.chmod(str(p), 0o755)

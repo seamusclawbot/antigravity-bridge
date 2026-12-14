@@ -1,21 +1,28 @@
 # NEAR AI for Google Antigravity (CLI, IDE & Desktop App)
 
-Run **NEAR AI Cloud** models — including hardware-isolated TEE models (`Intel TDX` + `NVIDIA H200`), refusal-free open weights, DeepSeek, Qwen, and Anthropic Claude — directly inside **Antigravity CLI (`agy`)**, **Antigravity IDE**, and **Antigravity Desktop App**.
+> *Independent, unofficial community project (MIT) — not affiliated with, endorsed by, or sponsored by Google LLC or NEAR AI.*
 
-Zero third-party Python dependencies (`python3` 3.9+ stdlib only). Works out of the box in under 60 seconds.
+Bridge **Google Antigravity CLI (`agy`)**, **Antigravity IDE**, and **Antigravity Desktop App** with **NEAR AI Cloud** (including TEE-classified models, DeepSeek, Qwen, and Anthropic Claude), **local/LAN OpenAI-compatible servers** (`llama-server`, `ollama`, `mlx_lm.server`, `vLLM`), **Google Colab GPUs**, and **Grok (xAI)**.
+
+Pure Python 3.10+ standard library core (`dependencies = []`; optional `[verifiers]` and `[e2ee]` extras available).
+
+> [!IMPORTANT]
+> **Trust Boundary:** This tool routes requests and collects attestation evidence, but does **not** independently prove remote TEE execution end-to-end (`overall: unverified` until upstream verification contracts are published — see [`SECURITY.md`](SECURITY.md)). The `private` profile is **fail-closed** by default. Google Colab and Grok (xAI) are **non-TEE** external services; never send secrets or confidential code there.
 
 ---
 
 ## 60-Second Quick Start
 
-### 1. Clone (or install via pip) & set your NEAR AI API key
+### 1. Clone (recommended for `bin/` forwarders) or install via pip & set your NEAR AI API key
 
 ```bash
+# Mode A: Git clone (recommended — includes all bin/nearai-* forwarders & IDE/App launchers)
 git clone https://github.com/seamusclawbot/nearai-antigravity.git && cd nearai-antigravity
 
-# Optional: install `nearai-agy` on PATH (core uses Python stdlib only; add [verifiers] for TDX/GPU crypto checks)
-# pip install -e .                 # stdlib-only core
+# Mode B: Optional pip install (puts `nearai-agy` CLI on PATH; does NOT install bin/ bash forwarders)
+# pip install -e .                 # stdlib-only core (run `nearai-agy run frontier`, etc.)
 # pip install -e ".[verifiers]"    # include optional TDX/NRAS/OHTTP/signature verifiers
+# pip install -e ".[e2ee]"         # include optional E2EE v4 transport (Python 3.12+)
 
 # Option A: Interactive setup (asks [y/N] before saving to mode-0600 config.json)
 ./nearai_agy.py init
@@ -306,6 +313,8 @@ can talk to a model (see below). Both `frontier` and `anthropic` also enable
 the box.
 
 
+## Attestation, Evidence & Incident Response
+
 The active implementation uses the live OpenAPI contract for documented report-data, GPU-challenge, OHTTP, ITA-shape, and response-signature correlations. Complete TDX/GPU quote, ITA JWT, signing-key, and canonical-hash verification remains blocked on official trust roots and verifier policy.
 
 
@@ -320,6 +329,8 @@ The attestation collector is intentionally evidence-only. It validates documente
 > [!WARNING]
 > Metadata fields, quote presence, token presence, and successful HTTP responses are not proof of confidential execution. Do not weaken the fail-closed policy without an official NEAR AI verification contract.
 
+
+## Why Some Models Fail (`reasoning_effort`)
 
 This is the most important thing this tool knows.
 
@@ -426,10 +437,12 @@ Use `--strict` to make that a hard error (exit 2) in scripts.
 nearai-antigravity/
 ├── nearai_agy.py                main CLI & execution engine (stdlib only)
 ├── attestation_evidence.py      fail-closed attestation evidence collector
+├── colab_hf.py                  Colab GPU, HF Model Lab & shrinking workshop peer plugin
+├── grok_peer.py                 Grok (xAI) dual-auth peer plugin
 ├── verifiers/                   optional cryptographic verifiers (TDX, NRAS, OHTTP, signatures, E2EE v4)
 ├── profiles/*.json              intent profiles (committed)
 ├── bin/nearai-*                 lightweight bash forwarders + attestation helpers
-├── tests/                       offline unit & security-hygiene test suite (74 tests, pytest -v)
+├── tests/                       offline unit & security-hygiene test suite (126 tests, pytest -v)
 ├── reports/                     empirical benchmark & systems-test snapshots
 ├── examples/                    runnable Method 1 & Method 2 sample scripts
 └── tools/                       OpenAPI drift checker & local SSE mock gateway
@@ -461,8 +474,7 @@ never written into a generated launcher.
   `probe` instead — it is the only reliable health check.
 - Model ids are **case-sensitive** (`Qwen/Qwen3.8-27B` ≠ `qwen/qwen3.8-27b`) and
   the catalog contains both, so ids are passed through verbatim.
-- Only Python's standard library is used, and the code targets Python 3.9 so it
-  runs under macOS's `/usr/bin/python3`.
+- Only Python's standard library is used, and the core package targets Python 3.10+.
 - The generated bash avoids `"${arr[@]}"` on empty arrays because bash 3.2 (the
   macOS default) treats that as an unbound-variable error under `set -u`.
 

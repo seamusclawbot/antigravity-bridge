@@ -8,7 +8,7 @@
 
 ## 1. Vision & Strategic Goals
 
-Extend `nearai-antigravity` from a single-backend NEAR AI bridge into a cohesive **Antigravity-centered multi-peer platform** while keeping the core Python 3.9+ stdlib-only and 100% backwards-compatible with existing `nearai` workflows:
+Extend `nearai-antigravity` from a single-backend NEAR AI bridge into a cohesive **Antigravity-centered multi-peer platform** while keeping the core Python 3.10+ stdlib-only and 100% backwards-compatible with existing `nearai` workflows:
 
 1. **Dual Google Colab GPU Integration:** Support **both** official Google Colab paths:
    - **`googlecolab/colab-mcp`** (local `stdio` MCP bridge via `uvx`, hooked into an active signed-in browser Colab session — zero API keys/tunnels).
@@ -21,7 +21,7 @@ Extend `nearai-antigravity` from a single-backend NEAR AI bridge into a cohesive
    - Built around real target hardware profiles:
      - **Colab GPUs:** `T4` (16 GB VRAM), `L4` (24 GB), `A100` (40/80 GB), `H100` (80 GB).
      - **Apple Silicon Mac:** Fast local dev/test (`MLX` & `GGUF`).
-     - **Edge / `lobster` → Lenovo ThinkCentre M90n-1 Nano IoT (Type 11AM):** Fanless industrial mini PC, **Intel Core i3 (8th-Gen), 8 GB RAM, 256 GB SSD, CPU-only**. Target LLM RAM budget: **~1.0–2.5 GB** (`0.5B–3B` `imatrix`-quantized GGUF via `llama.cpp`) so it can power offline AI in the [`OutageManagement`](../../OutageManagement/README.md) Local Outage Cockpit during grid + internet outages without starving Ubuntu, SQLite, or `pypowerwall-server`.
+     - **Constrained Edge Hardware (e.g., 8 GB CPU-only Mini-PC / Lenovo ThinkCentre M90n-1 Nano IoT):** Fanless mini PC, **8 GB RAM, CPU-only**. Target LLM RAM budget: **~1.0–2.5 GB** (`0.5B–3B` `imatrix`-quantized GGUF via `llama.cpp`) so it can power offline AI alongside co-located local services without starving the OS.
 4. **Future-Proof Multi-Peer Plugin Architecture (Grok Ready):**
    - Establish a clean **Peer-Plugin Contract** under `~/.gemini/config/plugins/` so `nearai` (Peer 1), `colab-hf` (Peer 2), and `grok` (Peer 3, deferred to Phase 14) work together seamlessly under Gemini/Antigravity orchestration.
 
@@ -61,7 +61,7 @@ Every peer plugin installed into `~/.gemini/config/plugins/<peer>/` (or workspac
 - `bin/` — Thin helper scripts/wrappers.
 
 ### 2.2 Non-Negotiable Engineering & Security Invariants
-1. **Zero-Dependency Core:** All new Python modules (`colab_hf.py`, etc.) use Python 3.9+ stdlib only. External tools (`uv`/`uvx`, `google-colab-cli`, `llama.cpp`, `unsloth`, `vllm`) are invoked externally or inside Colab runtimes, never imported as hard local dependencies.
+1. **Zero-Dependency Core:** All new Python modules (`colab_hf.py`, etc.) use Python 3.10+ stdlib only. External tools (`uv`/`uvx`, `google-colab-cli`, `llama.cpp`, `unsloth`, `vllm`) are invoked externally or inside Colab runtimes, never imported as hard local dependencies.
 2. **Strict Privacy Boundary (TEE vs. Non-TEE):**
    - Google Colab runtimes are **NOT** hardware-attested TEEs.
    - Plugin rules (`rules/AGENTS.md`) and skills MUST prohibit sending confidential secrets, private keys, or regulated/proprietary code destined for `nearai-private` to Colab runtimes.
@@ -140,7 +140,7 @@ Each phase is scoped for a dedicated session. At the end of each phase, update `
     4. Pull the winning `.gguf` (and optional MLX folder) back locally with copy-paste commands to run on Apple Silicon and the Lenovo M90n-1.
 - **Guided LoRA Fine-Tuning & Distillation Skill (`skills/hf-finetune/SKILL.md`):**
   - Cross-peer workflow combining **NEAR AI + Colab GPU**:
-    1. Use `nearai-general` (`--budget cheap`) or `nearai-frontier` to synthesize a small, clean, sanitized JSONL instruction dataset (e.g., offline `OutageManagement` outage-runway & cockpit Q&A).
+    1. Use `nearai-general` (`--budget cheap`) or `nearai-frontier` to synthesize a small, clean, sanitized JSONL instruction dataset (e.g., offline domain telemetry & strict-JSON Q&A).
     2. Run Unsloth / TRL LoRA fine-tuning on Colab GPU with live loss monitoring and plain-English checkpoints explaining epochs, learning rate, LoRA rank (`r`), and overfitting.
     3. Merge LoRA → quantize to GGUF → run side-by-side **Base vs. Fine-Tuned vs. Quantized** evaluation.
 - **Beginner-Friendly Reference Guide:** [`docs/LLM_SHRINKING_GUIDE.md`](../LLM_SHRINKING_GUIDE.md) explaining parameters, precision, quantization, `imatrix`, KV cache, LoRA, and distillation tied directly to the repo's commands.
@@ -192,7 +192,7 @@ To ensure none of the ideas from our initial design & brainstorming session are 
 | **HF LLMs (Mode A)** | Zero-day / niche / newly released HF models & custom checkpoints | Load on Colab GPU via `colab-mcp`/`colab-cli`, inspect VRAM fit, test prompts & tool-calling | **Phase 11** |
 | **HF Arena & Eval** | Cross-provider Model Arena (Gemini vs. NEAR AI vs. Colab HF vs. Local GGUF) | Extend `probe` / `pro benchmark` to compare quality, tool-calling pass rate, latency, VRAM, and cost | **Phase 11–12** |
 | **Shrinking & Quantization** | Shrink 0.5B–3B models for Apple Silicon (`MLX`/`GGUF`) & Lenovo M90n-1 (`GGUF` + `imatrix`) | Build importance matrix (`imatrix`) on Colab GPU → quantize (`Q8_0`, `Q4_K_M`, `Q3_K_S`, `Q2_K`) → compare size/RAM/speed/perplexity → export locally | **Phase 12** |
-| **Fine-Tuning & Distillation** | Repo/domain-specialized LoRA Factory (e.g., offline `OutageManagement` Local Outage Cockpit AI) | `nearai-general` (`--budget cheap`) or `nearai-frontier` generates sanitized Q&A / reasoning traces → Colab GPU runs Unsloth/TRL LoRA → merge & quantize to GGUF → test before vs. after | **Phase 12** |
+| **Fine-Tuning & Distillation** | Repo/domain-specialized LoRA Factory (e.g., offline local domain assistant) | `nearai-general` (`--budget cheap`) or `nearai-frontier` generates sanitized Q&A / reasoning traces → Colab GPU runs Unsloth/TRL LoRA → merge & quantize to GGUF → test before vs. after | **Phase 12** |
 | **Native Serving (Mode B)** | Chat/code directly in `agy` / IDE / App against a Colab-hosted HF model **or** a local Apple/M90n-1 `llama-server` | Route `vLLM` / `llama-server` / `ollama` / `mlx_lm.server` through hardened `GatewayProxy` + automatic `settings.json` context-budget sync | **Phase 13** |
 | **Grok Integration** | Real-time X/web search & independent second opinions using monthly Grok subscription | Peer 3 (`grok`) via official xAI OAuth ("Bring Your Own Subscription") / `grok-cli` bridge (note: consumer SuperGrok/X Premium does *not* include free xAI Console API credits; `XAI_API_KEY` remains optional fallback) | **Phase 14** |
 | **Multimodal HF Specialists** | Vision/OCR (`Qwen-VL`, `Docling`, `olmOCR`) & Audio (`whisper-large-v3`, `Kokoro` / `F5-TTS` voiceovers e.g. for `docs/VIDEO_SCRIPT.md`) | Colab GPU parses PDFs/tables/screenshots into Markdown or transcribes/synthesizes audio; results return to Gemini | **Opt-in Skill Pack** (`hf-multimodal`) |
@@ -212,7 +212,7 @@ To ensure none of the ideas from our initial design & brainstorming session are 
   1. `googlecolab/colab-mcp` — Local `stdio` MCP server via `uvx git+https://github.com/googlecolab/colab-mcp`, authenticating via an active signed-in browser Colab tab (no API keys, OAuth JSON, or tunnels).
   2. `googlecolab/google-colab-cli` — Official CLI & Antigravity plugin (`agy plugin install https://github.com/googlecolab/google-colab-cli`) for runtime provisioning, file sync, and headless automation.
   3. `colaboratory.googleapis.com/mcp` — Hosted Google Cloud MCP endpoint using OAuth 2.0 / GCP IAM (`roles/mcp.toolUser`) for managed cloud setups (kept as a documented future option).
-- **Local Edge Hardware Context:** `lobster` (older Ubuntu Mac mini) is being replaced by a **Lenovo ThinkCentre M90n-1 Nano IoT (Type 11AM)** — fanless ruggedized chassis, Intel Core i3 (8th-Gen), 8 GB RAM, 256 GB SSD, integrated Intel UHD Graphics (CPU-only). Used in [`../OutageManagement`](../../OutageManagement/README.md) as the Local Thin Edge + Standalone Local Outage Cockpit.
+- **Local Edge Hardware Context:** Designed for constrained CPU-only edge boxes such as a **Lenovo ThinkCentre M90n-1 Nano IoT** (fanless, Intel Core i3 8th-Gen, 8 GB RAM, CPU-only) or similar 8 GB mini-PCs running offline local services.
 
 ---
 
