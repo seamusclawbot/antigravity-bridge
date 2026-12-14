@@ -1257,10 +1257,16 @@ def _try_download_prebuilt_llama_cpp():
     def _safe_extract_tar(tf, dest_dir):
         dest_resolved = Path(dest_dir).resolve()
         for member in tf.getmembers():
-            if member.issym() or member.islnk() or member.isdev():
+            if member.islnk() or member.isdev():
                 raise ValueError(f"Refusing unsafe tar member: {{member.name}}")
             target = (dest_resolved / member.name).resolve()
             target.relative_to(dest_resolved)
+            if member.issym():
+                link_path = Path(member.linkname)
+                if link_path.is_absolute():
+                    raise ValueError(f"Refusing absolute symlink tar member: {{member.name}} -> {{member.linkname}}")
+                link_target = (target.parent / link_path).resolve()
+                link_target.relative_to(dest_resolved)
         tf.extractall(dest_resolved)
 
     def _safe_extract_zip(zf, dest_dir):
@@ -1644,7 +1650,7 @@ def main():
 
     cuda_ok = torch.cuda.is_available()
     gpu_name = torch.cuda.get_device_name(0) if cuda_ok else "cpu"
-    bf16_ok = cuda_ok and torch.cuda.is_bf16_supported()
+    bf16_ok = cuda_ok and torch.cuda.get_device_capability(0)[0] >= 8 and torch.cuda.is_bf16_supported()
     print(f"Device: {{gpu_name}} (CUDA={{cuda_ok}}, BF16={{bf16_ok}})", flush=True)
 
     print("\\n--- EDUCATIONAL CHECKPOINT: LoRA HYPERPARAMETERS ---")

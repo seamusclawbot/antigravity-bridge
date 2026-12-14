@@ -743,6 +743,51 @@ class TestShrinkingAndFinetuneWorkshop(unittest.TestCase):
         parsed = colab_hf.parse_shrink_benchmark_report(spoofed)
         self.assertTrue(parsed["ok"])
 
+    def test_safe_extract_tar_allows_intra_archive_so_symlinks_only(self):
+        import io
+        import tarfile
+        import textwrap
+
+        s_code = colab_hf.generate_hf_shrink_script("Qwen/Qwen2.5-1.5B-Instruct")
+        start = s_code.index("def _safe_extract_tar(tf, dest_dir):")
+        end = s_code.index("def _safe_extract_zip(zf, dest_dir):")
+        fn_src = textwrap.dedent(s_code[start:end])
+        ns = {"Path": Path}
+        exec(compile(fn_src, "safe_tar.py", "exec"), ns)
+        safe_extract_tar = ns["_safe_extract_tar"]
+
+        # Valid intra-archive .so symlink should extract cleanly
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+            data = b"ELF"
+            info = tarfile.TarInfo("llama-b13171/libllama-common.so.0")
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+            sym = tarfile.TarInfo("llama-b13171/libllama-common.so")
+            sym.type = tarfile.SYMTYPE
+            sym.linkname = "libllama-common.so.0"
+            tf.addfile(sym)
+        buf.seek(0)
+        dest_ok = self.tmp_dir / "tar_ok"
+        dest_ok.mkdir()
+        with tarfile.open(fileobj=buf, mode="r:gz") as tf:
+            safe_extract_tar(tf, dest_ok)
+        self.assertTrue((dest_ok / "llama-b13171/libllama-common.so").is_symlink())
+
+        # Escaping symlink must be rejected
+        bad_buf = io.BytesIO()
+        with tarfile.open(fileobj=bad_buf, mode="w:gz") as tf:
+            sym = tarfile.TarInfo("llama-b13171/escape.so")
+            sym.type = tarfile.SYMTYPE
+            sym.linkname = "../../../../etc/passwd"
+            tf.addfile(sym)
+        bad_buf.seek(0)
+        dest_bad = self.tmp_dir / "tar_bad"
+        dest_bad.mkdir()
+        with tarfile.open(fileobj=bad_buf, mode="r:gz") as tf:
+            with self.assertRaises(ValueError):
+                safe_extract_tar(tf, dest_bad)
+
 
 if __name__ == "__main__":
     unittest.main()
