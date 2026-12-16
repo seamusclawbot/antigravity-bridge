@@ -76,6 +76,7 @@ NEAR AI currently lists ~65 models and updates its catalog frequently, while Ant
 | [`docs/verification-contract-questions.md`](docs/verification-contract-questions.md) | remaining upstream verification contract questions for NEAR AI |
 | [`docs/LLM_SHRINKING_GUIDE.md`](docs/LLM_SHRINKING_GUIDE.md) | beginner-friendly guide to LLM sizing, quantization, `imatrix`, KV cache, LoRA, and edge shrinking |
 | [`docs/plans/COLAB_HF_MULTI_PEER_PLAN.md`](docs/plans/COLAB_HF_MULTI_PEER_PLAN.md) | multi-peer architecture & roadmap across NEAR AI, Colab/HF, local edge, and Grok |
+| [`docs/plans/V2_ANTIGRAVITY_BRIDGE_PLAN.md`](docs/plans/V2_ANTIGRAVITY_BRIDGE_PLAN.md) | v2.0 (`antigravity-bridge` / `agy-bridge`) clean-sheet architecture, fallback, DLP, council & peer roadmap |
 | [`examples/`](examples/) | runnable walkthrough scripts (`sample_nearai_agy.sh` for Method 1, `sample_nearai_agyPro_agents.sh` for Method 2) |
 | [`docs/VIDEO_SCRIPT.md`](docs/VIDEO_SCRIPT.md) | voiceover script and screen-recording guide for a 4.5-minute walkthrough |
 

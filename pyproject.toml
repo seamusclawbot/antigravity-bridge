@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nearai-antigravity"
-version = "1.3.2"
-description = "Bridge NEAR AI Cloud (including hardware-attested TEE models) with Google Antigravity CLI, IDE, and Desktop App."
+version = "2.0.0.dev0"
+description = "Bridge NEAR AI Cloud (including hardware-attested TEE models), Google Colab GPU, Grok, and local/cloud LLM providers with Google Antigravity CLI, IDE, and Desktop App."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
@@ -55,11 +55,14 @@ Repository = "https://github.com/seamusclawbot/nearai-antigravity"
 Issues = "https://github.com/seamusclawbot/nearai-antigravity/issues"
 
 [project.scripts]
-nearai-agy = "nearai_agy:main"
+agy-bridge = "agy_bridge.cli.main:main"
+nearai-agy = "agy_bridge.cli.compat:main"
 
 [tool.setuptools]
-py-modules = ["nearai_agy", "attestation_evidence", "colab_hf", "grok_peer"]
-packages = ["verifiers"]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
