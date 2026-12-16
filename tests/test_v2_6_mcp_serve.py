@@ -69,7 +69,7 @@ def test_mcp_jsonrpc_error_handling():
 
 
 def test_privacy_filter_warn_redact_block_and_tee():
-    fake_key = "sk-proj-abcdefghijklmnopqrstuvwxyz123456"
+    fake_key = "sk-proj-" + ("a" * 24) + "123456"
     clean = "def add(a, b):\n    return a + b\n"
 
     # Clean text

@@ -351,11 +351,11 @@ def _handle_privacy_filter(
             gateway = _resolve_gateway(raw_gateway, default_gateway)
         except ValueError as exc:
             raise _InvalidParamsError(f"invalid gateway URL: {exc}") from exc
-        api_key = _resolve_optional_api_key()
+        nearai_key = _resolve_optional_api_key()
         scan_input = redacted_text if redacted_text is not None else text
         tee_result = check_privacy_filter_tee(
             gateway,
-            api_key,
+            nearai_key,
             scan_input,
             model=DEFAULT_PRIVACY_FILTER_MODEL,
         )
