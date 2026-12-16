@@ -370,7 +370,7 @@ def fetch_embeddings(
     if catalog is None:
         try:
             catalog = load_catalog(cfg, offline=True)
-        except Exception:
+        except (Exception, SystemExit):
             catalog = {"models": []}
 
     resolved_model = require_tee_model(model, catalog, purpose="private semantic search (embed)")
@@ -436,7 +436,7 @@ def rerank_documents(
     if catalog is None:
         try:
             catalog = load_catalog(cfg, offline=True)
-        except Exception:
+        except (Exception, SystemExit):
             catalog = {"models": []}
 
     resolved_model = require_tee_model(model, catalog, purpose="private semantic search (rerank)")
@@ -501,7 +501,7 @@ def index_directory(
     if catalog is None:
         try:
             catalog = load_catalog(cfg, offline=True)
-        except Exception:
+        except (Exception, SystemExit):
             catalog = {"models": []}
     resolved_model = require_tee_model(model, catalog, purpose="private semantic search (index)")
     db_path = resolve_index_path(root, index_path)
@@ -651,7 +651,7 @@ def search_index(
     if catalog is None:
         try:
             catalog = load_catalog(cfg, offline=True)
-        except Exception:
+        except (Exception, SystemExit):
             catalog = {"models": []}
     resolved_embed = require_tee_model(embed_model, catalog, purpose="private semantic search (embed)")
     resolved_rerank = require_tee_model(rerank_model, catalog, purpose="private semantic search (rerank)")
