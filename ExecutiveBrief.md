@@ -20,7 +20,7 @@ NEAR AI Cloud provides an unprecedented third path: **Confidential Cloud Inferen
 
 Instead of relying on contractual terms of service, isolation is enforced physically by hardware:
 - **Intel TDX & NVIDIA H200 GPU TEEs:** Virtual machines and GPU memory are hardware-isolated. Data remains **encrypted in use**—during compute, in memory, and over the bus. Neither NEAR AI, the datacenter provider, nor unauthorized system processes can inspect prompts, weights, or responses.
-- **Zero Prompt Logging:** The infrastructure retains zero prompt or response telemetry by architectural design.
+- **Zero Prompt Logging:** The infrastructure retains zero prompt or response telemetry by provider architectural design (reported by provider; not independently verified by this client).
 - **Keyless Pre-Flight Attestation:** Clients can retrieve attestation evidence (`GET /v1/attestation/report`) **before sending an API key or prompt data**. This repository does not yet independently verify quote authenticity, collateral, policy, or model execution.
 
 ---
@@ -45,7 +45,8 @@ This repository provides two turnkey architectures connecting Google Antigravity
 │                                                                             │
 │  User ───> Gemini (Primary) ───> Subagent Router ───> NEAR AI / Peer Agents │
 │            (Orchestrator)        (Peer Plugins)       (TEE / Cloud / Local) │
-│  • Native Gemini manages 1M+ context window, workspace tools & UI.         │
+│  • Native Gemini manages 1M+ context window, workspace tools & UI          │
+│    (primary orchestrator still sees workspace context & delegated results). │
 │  • Seamlessly delegates sensitive code audits to hardware TEE subagents.   │
 │  • Seamlessly delegates exploit simulations to refusal-free models.        │
 │  • Seamlessly delegates math & micro-optimizations to DeepSeek at pennies.  │
@@ -60,12 +61,12 @@ This repository provides two turnkey architectures connecting Google Antigravity
 | Feature / Guarantee | NEAR AI Cloud (TEE) | Closed Vendors (OpenAI / Anthropic) | Self-Hosted On-Prem |
 | :--- | :---: | :---: | :---: |
 | **Encrypted In Use (Hardware TEE)** | **Documented by provider; locally unverified** | No | Only if built |
-| **No Prompt / Code Logging** | **Guaranteed in Hardware** | Policy Promise Only | Yes |
+| **No Prompt / Code Logging** | **Reported by provider; locally unverified** | Policy Promise Only | Yes |
 | **Verifiable Attestation** | **Evidence available; verification contract incomplete** | No | Manual Setup |
 | **Refusal-Free Open Weights** | **Yes (Abliterated Variants)** | No (Strict Filters) | Yes |
 | **Drop-in OpenAI API** | **Yes** | Standard | Custom Infra |
 | **Setup Overhead & Cost** | **Zero Infra / Pay-Per-Token** | Zero Infra / Pay-Per-Token | High CapEx ($$$$) |
-| **No Trust Required in Cloud Host** | **Yes (Hardware Enclave)** | No (Blind Trust) | Yes |
+| **No Trust Required in Cloud Host** | **Hardware TEE goal; evidence-only until verified** | No (Blind Trust) | Yes |
 
 ---
 

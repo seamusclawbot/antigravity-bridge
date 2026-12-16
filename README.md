@@ -11,6 +11,23 @@ Pure Python 3.10+ standard library core (`dependencies = []`; optional `[verifie
 
 ---
 
+## Why developers use Antigravity Bridge
+
+**Keep your IDE. Choose your intelligence. Control your costs.**
+
+Antigravity Bridge lets you use cloud, local, and specialist AI models together inside your existing Google Antigravity workflow (or expose its review, DLP, and attestation tools to other IDEs via MCP):
+
+- **Hit a usage limit or provider outage?** Switch to another configured provider, subscription, or local model and keep coding.
+- **Stuck in a debugging loop?** Keep Gemini in the driver's seat and pull in Claude, DeepSeek, or Codex for a fresh hypothesis.
+- **Don't trust an AI-generated patch?** Run a multi-model `council` or `diff-review --staged` before merging.
+- **Burning frontier tokens on routine work?** Delegate log summaries, docstrings, and repetitive edits to cheap 1M-context or local models, and track spend + estimated savings in one ledger.
+- **Already own a Mac Studio, Mac mini, or GPU workstation?** Connect Ollama, MLX, LM Studio, or `llama-server` locally or over your LAN (`--allow-lan`), or spin up on-demand Google Colab GPUs.
+- **Working with sensitive code?** Inspect keyless TEE attestation evidence before sending tokens, run local-SQLite semantic code search (auto-skipping `.env`/keys), and enforce Two-Layer DLP before non-TEE calls.
+- **Evaluating a new model or separating client projects?** Run side-by-side `--isolated` IDE/CLI sessions with live tool-calling probes (`probe --validate-tools`).
+- **Using Codex CLI, Claude Code, Cursor, or Zed?** Expose `tee_attestation_preflight`, `privacy_filter`, and `council_review` over standard stdio MCP (`agy-bridge mcp-serve`).
+
+---
+
 ## 60-Second Quick Start
 
 ### 1. Clone (recommended for `bin/` forwarders) or install via pip & set your NEAR AI API key
