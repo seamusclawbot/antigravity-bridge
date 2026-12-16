@@ -621,7 +621,7 @@ def cmd_doctor(args) -> int:
         if is_e2ee_available():
             print("  e2ee sdk    : %s" % green("nearai-inference-sdk %s (E2EE v4 ready)" % (e2ee_sdk_version() or "installed")))
         else:
-            print("  e2ee sdk    : %s" % dim("not installed (optional: pip install 'nearai-antigravity[e2ee]')"))
+            print("  e2ee sdk    : %s" % dim("not installed (optional: pip install 'antigravity-bridge[e2ee]')"))
     except Exception:
         print("  e2ee sdk    : %s" % dim("unavailable"))
 

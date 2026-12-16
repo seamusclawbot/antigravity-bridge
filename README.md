@@ -441,7 +441,7 @@ Use `--strict` to make that a hard error (exit 2) in scripts.
 ## Files
 
 ```
-nearai-antigravity/
+antigravity-bridge/
 ├── nearai_agy.py                main CLI & execution engine (stdlib only)
 ├── attestation_evidence.py      fail-closed attestation evidence collector
 ├── colab_hf.py                  Colab GPU, HF Model Lab & shrinking workshop peer plugin

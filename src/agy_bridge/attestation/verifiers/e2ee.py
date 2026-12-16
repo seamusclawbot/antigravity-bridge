@@ -3,7 +3,7 @@
 This module is strictly optional so core nearai_agy.py remains Python 3.9+
 stdlib-only. Install with:
 
-    pip install 'nearai-antigravity[e2ee]'   # requires Python 3.12+
+    pip install 'antigravity-bridge[e2ee]'   # requires Python 3.12+
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from typing import Dict, Iterator, Optional, Tuple
 
 _INSTALL_HINT = (
     "E2EE v4 requires optional package 'nearai-inference-sdk>=0.4.0' (Python 3.12+).\n"
-    "  Install with: pip install 'nearai-antigravity[e2ee]'  (or: pip install 'nearai-inference-sdk>=0.4.0')"
+    "  Install with: pip install 'antigravity-bridge[e2ee]'  (or: pip install 'nearai-inference-sdk>=0.4.0')"
 )
 
 E2EE_SUPPORTED_SUFFIXES = (

@@ -249,7 +249,7 @@ def _create_e2ee_transport(upstream_url: str, upstream_key: str, e2ee_version: i
         from agy_bridge.attestation.verifiers.e2ee import E2EETransport
     except ImportError as exc:
         raise RuntimeError(
-            "E2EE transport module unavailable (%s). Install optional extra: pip install 'nearai-antigravity[e2ee]'"
+            "E2EE transport module unavailable (%s). Install optional extra: pip install 'antigravity-bridge[e2ee]'"
             % exc
         ) from exc
     return E2EETransport(upstream_url, upstream_key, e2ee_version=e2ee_version)

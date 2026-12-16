@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a reproducible bug in nearai-antigravity
+about: Report a reproducible bug in antigravity-bridge
 title: "[Bug]: "
 labels: ["bug"]
 ---
