@@ -26,7 +26,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
+try:
+    import fcntl as _fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    _fcntl = None
 from agy_bridge.core import config as _config
 from agy_bridge.core.config import _atomic_write_text, dim, info, warn
 
@@ -48,6 +53,28 @@ AGY_STATE_PATH = Path(
     )
 )
 
+_SYNC_THREAD_LOCK = threading.Lock()
+
+
+@contextmanager
+def _sync_lock(lock_dir: Path):
+    """Acquire a process- and thread-safe lock for settings/state synchronization."""
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = lock_dir / ".agy_sync.lock"
+    with _SYNC_THREAD_LOCK:
+        with open(lock_path, "a+", encoding="utf-8") as fh:
+            if _fcntl is not None:
+                _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if _fcntl is not None:
+                    try:
+                        _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+
+
 def _safe_backup(path) -> None:
     """Create a .bak copy of path if the target file exists."""
     try:
@@ -57,6 +84,50 @@ def _safe_backup(path) -> None:
             shutil.copy2(p, bak)
     except Exception:
         pass
+
+
+def _build_meta_map(catalog) -> dict:
+    """Normalize catalog structures into a {model_id: meta_dict} mapping."""
+    meta_map = {}
+    if isinstance(catalog, dict):
+        if "models" in catalog:
+            for m in catalog["models"]:
+                if isinstance(m, dict) and "id" in m:
+                    meta_map[m["id"]] = m
+        else:
+            meta_map = catalog
+    elif isinstance(catalog, (list, tuple)):
+        for m in catalog:
+            if isinstance(m, dict) and "id" in m:
+                meta_map[m["id"]] = m
+    return meta_map
+
+
+def _stage_temp_text(target: Path, text: str) -> Path:
+    """Write and fsync text into a sibling temporary file, returning its Path."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=str(target.parent),
+            prefix=target.name + ".",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        return tmp_path
+    except Exception:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        raise
 
 
 _PBTXT_TOK_RE = re.compile(
@@ -223,29 +294,8 @@ def _clamp_token_limits(ctx_raw, out_raw) -> tuple[int, int]:
     return ctx, out_tok
 
 
-def sync_jetski_state(catalog, model_ids: list, state_path: Path = None) -> int:
-    """Sync model definitions into ~/.gemini/antigravity-cli/jetski_state.pbtxt.
-
-    Uses a single-pass O(L) quote/comment-aware lexical scanner, protobuf string
-    escaping, and atomic fsync'd writes to prevent corruption of surrounding fields.
-
-    Returns the number of custom models configured in jetski_state.pbtxt.
-    """
-    target = Path(state_path) if state_path else AGY_STATE_PATH
-
-    meta_map = {}
-    if isinstance(catalog, dict):
-        if "models" in catalog:
-            for m in catalog["models"]:
-                if isinstance(m, dict) and "id" in m:
-                    meta_map[m["id"]] = m
-        else:
-            meta_map = catalog
-    elif isinstance(catalog, (list, tuple)):
-        for m in catalog:
-            if isinstance(m, dict) and "id" in m:
-                meta_map[m["id"]] = m
-
+def _prepare_jetski_state_text(target: Path, meta_map: dict, model_ids: list) -> tuple[str, int]:
+    """Read, merge, and serialize updated jetski_state.pbtxt contents."""
     # Only a missing file defaults to empty; other read errors propagate so we
     # never silently overwrite unrelated protobuf fields after a transient I/O error.
     content = ""
@@ -321,66 +371,37 @@ def sync_jetski_state(catalog, model_ids: list, state_path: Path = None) -> int:
     new_block = "\n".join(lines)
 
     final_content = (remaining + "\n\n" if remaining else "") + new_block + "\n"
-
-    target.parent.mkdir(parents=True, exist_ok=True)
-    _safe_backup(target)
-    tmp_path = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=str(target.parent),
-            prefix=target.name + ".",
-            suffix=".tmp",
-            delete=False,
-        ) as fh:
-            tmp_path = Path(fh.name)
-            fh.write(final_content)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp_path, target)
-        tmp_path = None
-    finally:
-        if tmp_path is not None:
-            try:
-                tmp_path.unlink()
-            except OSError:
-                pass
-    return len(models_map)
+    return final_content, len(models_map)
 
 
-def sync_custom_models(catalog, model_ids: list, settings_path: Path = None, state_path: Path = None) -> int:
-    """Sync model definitions into ~/.gemini/antigravity-cli/settings.json and jetski_state.pbtxt.
+def sync_jetski_state(catalog, model_ids: list, state_path: Path = None) -> int:
+    """Sync model definitions into ~/.gemini/antigravity-cli/jetski_state.pbtxt.
 
-    Ensures:
-      1. `settings["customModels"]` is a map (dict) where each model key has
-         `modelName`, `label`, `maxTokens`, and `maxOutputTokens`.
-      2. `jetski_state.pbtxt` has corresponding `custom_models_config` protobuf entries.
+    Uses a single-pass O(L) quote/comment-aware lexical scanner, protobuf string
+    escaping, and atomic fsync'd writes to prevent corruption of surrounding fields.
 
-    Without `maxTokens` in `customModels`, agy defaults to a zero context budget
-    for custom gateway models, causing context compaction to fail immediately with:
-        "no messages fit within the context token budget"
-
-    Existing fields in settings.json (like `model`, `toolPermission`, `trustedWorkspaces`)
-    are strictly preserved.
-
-    Returns the number of custom models configured in settings.json.
+    Returns the number of custom models configured in jetski_state.pbtxt.
     """
-    target = Path(settings_path) if settings_path else AGY_SETTINGS_PATH
+    target = Path(state_path) if state_path else AGY_STATE_PATH
+    meta_map = _build_meta_map(catalog)
+    with _sync_lock(target.parent):
+        final_content, count = _prepare_jetski_state_text(target, meta_map, model_ids)
+        tmp_path = _stage_temp_text(target, final_content)
+        try:
+            _safe_backup(target)
+            os.replace(tmp_path, target)
+            tmp_path = None
+        finally:
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+    return count
 
-    meta_map = {}
-    if isinstance(catalog, dict):
-        if "models" in catalog:
-            for m in catalog["models"]:
-                if isinstance(m, dict) and "id" in m:
-                    meta_map[m["id"]] = m
-        else:
-            meta_map = catalog
-    elif isinstance(catalog, (list, tuple)):
-        for m in catalog:
-            if isinstance(m, dict) and "id" in m:
-                meta_map[m["id"]] = m
 
+def _prepare_custom_models_text(target: Path, meta_map: dict, model_ids: list) -> tuple[str, int]:
+    """Read, validate, merge, and serialize updated settings.json contents."""
     settings = {}
     try:
         with open(target, "r", encoding="utf-8") as fh:
@@ -411,10 +432,11 @@ def sync_custom_models(catalog, model_ids: list, settings_path: Path = None, sta
                 if k not in cms and isinstance(v, dict):
                     cms[k] = v
 
-    count = 0
+    seen_ids: set[str] = set()
     for mid in model_ids:
         if not mid:
             continue
+        seen_ids.add(mid)
         m = meta_map.get(mid) or {}
         ctx, out_tok = _clamp_token_limits(
             m.get("context") or m.get("context_length"),
@@ -428,14 +450,76 @@ def sync_custom_models(catalog, model_ids: list, settings_path: Path = None, sta
             "maxTokens": int(ctx),
             "maxOutputTokens": int(out_tok),
         }
-        count += 1
 
-    target.parent.mkdir(parents=True, exist_ok=True)
-    _safe_backup(target)
-    _atomic_write_text(target, json.dumps(settings, indent=2) + "\n")
+    return json.dumps(settings, indent=2) + "\n", len(seen_ids)
 
-    state_target = Path(state_path) if state_path else (target.parent / "jetski_state.pbtxt" if settings_path else AGY_STATE_PATH)
-    sync_jetski_state(catalog, model_ids, state_path=state_target)
+
+def sync_custom_models(catalog, model_ids: list, settings_path: Path = None, state_path: Path = None) -> int:
+    """Sync model definitions into ~/.gemini/antigravity-cli/settings.json and jetski_state.pbtxt.
+
+    Ensures:
+      1. `settings["customModels"]` is a map (dict) where each model key has
+         `modelName`, `label`, `maxTokens`, and `maxOutputTokens`.
+      2. `jetski_state.pbtxt` has corresponding `custom_models_config` protobuf entries.
+
+    Without `maxTokens` in `customModels`, agy defaults to a zero context budget
+    for custom gateway models, causing context compaction to fail immediately with:
+        "no messages fit within the context token budget"
+
+    Existing fields in settings.json (like `model`, `toolPermission`, `trustedWorkspaces`)
+    are strictly preserved. Both files are validated and staged under a shared lock
+    before committing; if the second commit fails, settings.json is rolled back.
+
+    Returns the number of unique requested custom models synchronized.
+    """
+    target = Path(settings_path) if settings_path else AGY_SETTINGS_PATH
+    state_target = (
+        Path(state_path)
+        if state_path
+        else (target.parent / "jetski_state.pbtxt" if settings_path else AGY_STATE_PATH)
+    )
+    meta_map = _build_meta_map(catalog)
+
+    with _sync_lock(target.parent):
+        settings_text, count = _prepare_custom_models_text(target, meta_map, model_ids)
+        state_text, _ = _prepare_jetski_state_text(state_target, meta_map, model_ids)
+
+        tmp_settings = None
+        tmp_state = None
+        try:
+            tmp_settings = _stage_temp_text(target, settings_text)
+            tmp_state = _stage_temp_text(state_target, state_text)
+
+            existed_before = target.is_file()
+            _safe_backup(target)
+            _safe_backup(state_target)
+
+            os.replace(tmp_settings, target)
+            tmp_settings = None
+            try:
+                os.replace(tmp_state, state_target)
+                tmp_state = None
+            except Exception as exc:
+                # Roll back settings.json so the two files never silently diverge.
+                bak = target.with_name(target.name + ".bak")
+                try:
+                    if existed_before and bak.is_file():
+                        shutil.copy2(bak, target)
+                    elif not existed_before and target.exists():
+                        target.unlink()
+                except OSError:
+                    pass
+                raise RuntimeError(
+                    "failed to commit %s after updating %s (rolled back): %s"
+                    % (state_target, target, exc)
+                ) from exc
+        finally:
+            for leftover in (tmp_settings, tmp_state):
+                if leftover is not None:
+                    try:
+                        leftover.unlink()
+                    except OSError:
+                        pass
 
     return count
 

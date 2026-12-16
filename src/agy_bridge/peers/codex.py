@@ -127,7 +127,13 @@ def render_codex_astra_agent() -> str:
         "2. **Check Auth Readiness First:** Run `agy-bridge codex status` to verify whether `codex` CLI "
         "OAuth or `OPENAI_API_KEY` is configured before invoking a live run. Never print `OPENAI_API_KEY` "
         "or OAuth session tokens.\n"
-        "3. **Concise Output:** Return verified diffs, test results, and concrete next actions.\n"
+        "3. **Wait for `codex exec` Completion (Never Summarize Early):** Always run `codex exec` with "
+        "`NotificationTimeoutSeconds: 300` and `WaitMsBeforeAsync: 10000` (pass `--sandbox read-only` for "
+        "reviews). If `codex exec` backgrounds, **stop calling tools** and wait for its completion "
+        "notification—never report findings or call `send_message` while the task is still `RUNNING`, "
+        "and never fabricate findings not printed in the completed `codex exec` output.\n"
+        "4. **Faithful, Concise Output:** Once `codex exec` exits, read its full output/log and return "
+        "the exact findings, file paths, symbol names, diffs, and exit status.\n"
     )
 
 
@@ -144,7 +150,9 @@ def render_codex_bridge_skill() -> str:
         "```\n\n"
         "## Step 2: Run via Configured Auth Path\n\n"
         "- **Path A — `codex` CLI OAuth (BYO ChatGPT Subscription / GPT-6.3 Astra Persistent Mode):**\n"
-        "  Invoke `codex exec \"<sanitized task>\"` directly.\n"
+        "  Invoke `codex exec --sandbox read-only --model gpt-6.3-astra \"<sanitized task>\"` for reviews "
+        "(or `codex exec \"<sanitized task>\"` for edits), using `NotificationTimeoutSeconds: 300` and "
+        "waiting for the command to exit before reading and reporting its full output.\n"
         "- **Path B — `OPENAI_API_KEY` via Hardened `GatewayProxy`:**\n"
         "  ```bash\n"
         "  agy-bridge connect openai --model gpt-6.3-astra --target cli\n"

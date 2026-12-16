@@ -13,6 +13,7 @@ jobs:
   test:
     name: Test (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -109,3 +110,36 @@ jobs:
           (cache_dir / "probe.json").write_text(json.dumps(probes), encoding="utf-8")
           PY
           XDG_CONFIG_HOME="${RUNNER_TEMP}/cfg" XDG_CACHE_HOME="${RUNNER_TEMP}" python nearai_agy.py build --all-profiles --offline --dry-run > /dev/null
+
+  dist-test:
+    name: Isolated Wheel Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build wheel and verify in isolated venv outside checkout
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip wheel --no-deps -w "${RUNNER_TEMP}/dist" .
+          python -m venv "${RUNNER_TEMP}/dist-venv"
+          "${RUNNER_TEMP}/dist-venv/bin/pip" install --no-deps "${RUNNER_TEMP}"/dist/*.whl
+          (
+            cd "${RUNNER_TEMP}"
+            export XDG_CONFIG_HOME="${RUNNER_TEMP}/dist-cfg"
+            export XDG_CACHE_HOME="${RUNNER_TEMP}/dist-cache"
+            "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" --version
+            "${RUNNER_TEMP}/dist-venv/bin/nearai-agy" --version
+            "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" init < /dev/null > /dev/null
+            "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" list-profiles > /dev/null
+            "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" doctor > /dev/null
+            "${RUNNER_TEMP}/dist-venv/bin/python" -c "import agy_bridge, agy_bridge.core.catalog, agy_bridge.core.settings_sync, agy_bridge.workflows.council; assert agy_bridge.__version__"
+          )

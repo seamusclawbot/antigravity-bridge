@@ -10,6 +10,7 @@ import http.server
 import io
 import ipaddress
 import json
+import math
 import os
 import posixpath
 import random
@@ -27,7 +28,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from pathlib import Path
+try:
+    import fcntl as _fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    _fcntl = None
 from agy_bridge.attestation.evidence import redact_secrets
 from agy_bridge.core import config as _config
 from agy_bridge.core.config import (
@@ -228,21 +234,88 @@ def _normalize_model(entry: dict, privacy: dict = None) -> dict:
     }
 
 
+_CATALOG_CACHE_SCHEMA_VERSION = 2
+_PROBE_CACHE_THREAD_LOCK = threading.Lock()
+
+
+def _normalize_gateway_identity(gateway_url: str | None) -> str:
+    """Return a credential-free normalized gateway identity string."""
+    raw = (gateway_url or DEFAULT_GATEWAY or "").strip()
+    if not raw:
+        return ""
+    parsed = urllib.parse.urlsplit(raw)
+    scheme = (parsed.scheme or "https").lower()
+    host = (parsed.hostname or "").lower()
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    netloc = f"{host}:{parsed.port}" if parsed.port else host
+    path = (parsed.path or "").rstrip("/")
+    return urllib.parse.urlunsplit((scheme, netloc, path, "", ""))
+
+
+def _validate_catalog_cache(raw: object, *, gateway_id: str = "") -> dict | None:
+    """Validate catalog cache schema and optional gateway identity."""
+    if not isinstance(raw, dict):
+        return None
+    fetched_at = raw.get("fetched_at")
+    if (
+        isinstance(fetched_at, bool)
+        or not isinstance(fetched_at, (int, float))
+        or not math.isfinite(float(fetched_at))
+    ):
+        return None
+    models = raw.get("models")
+    if not isinstance(models, list):
+        return None
+    for m in models:
+        if not isinstance(m, dict) or not isinstance(m.get("id"), str) or not m.get("id"):
+            return None
+    cached_gw = raw.get("gateway")
+    if gateway_id and isinstance(cached_gw, str) and cached_gw.strip():
+        if _normalize_gateway_identity(cached_gw) != gateway_id:
+            return None
+    return raw
+
+
+@contextmanager
+def _probe_cache_lock(cache_path: Path):
+    """Acquire a process- and thread-safe lock for probe cache updates."""
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = cache_path.with_name(cache_path.name + ".lock")
+    with _PROBE_CACHE_THREAD_LOCK:
+        with open(lock_path, "a+", encoding="utf-8") as fh:
+            if _fcntl is not None:
+                _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if _fcntl is not None:
+                    try:
+                        _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+
+
 def load_catalog(cfg: dict, force_refresh: bool = False, offline: bool = False) -> dict:
     """Return {'models': [...], 'fetched_at': float, 'source': 'api'|'cache'|'stale'}."""
+    gateway = (cfg or {}).get("gateway_url") or DEFAULT_GATEWAY
+    gw_id = _normalize_gateway_identity(gateway)
     cache = None
     try:
         with open(_config.CACHE_PATH, "r", encoding="utf-8") as fh:
-            cache = json.load(fh)
+            raw_cache = json.load(fh)
+        cache = _validate_catalog_cache(raw_cache, gateway_id=gw_id)
+        if raw_cache is not None and cache is None:
+            warn("ignoring invalid or mismatched catalog cache")
     except (OSError, ValueError):
         cache = None
 
-    ttl = int(cfg.get("cache_ttl") or DEFAULT_TTL)
+    ttl = int((cfg or {}).get("cache_ttl") or DEFAULT_TTL)
     has_privacy_field = bool(cache) and any(
         "provider_type" in m for m in (cache.get("models") or [])[:1]
     )
     privacy_complete = bool(cache) and cache.get("privacy_complete", has_privacy_field)
-    fresh = bool(cache) and privacy_complete and (time.time() - cache.get("fetched_at", 0)) < ttl
+    fresh = bool(cache) and privacy_complete and (time.time() - float(cache.get("fetched_at", 0))) < ttl
 
     if cache and fresh and not force_refresh:
         for m in cache["models"]:
@@ -263,7 +336,7 @@ def load_catalog(cfg: dict, force_refresh: bool = False, offline: bool = False) 
 
     try:
         models, privacy_ok = _fetch_catalog(
-            cfg.get("gateway_url") or DEFAULT_GATEWAY, key, return_privacy_ok=True
+            gateway, key, return_privacy_ok=True
         )
     except (urllib.error.URLError, urllib.error.HTTPError, http.client.HTTPException, OSError, ValueError) as exc:
         safe_exc = redact_secrets(str(exc))
@@ -276,7 +349,13 @@ def load_catalog(cfg: dict, force_refresh: bool = False, offline: bool = False) 
     try:
         _atomic_write_text(
             _config.CACHE_PATH,
-            json.dumps({"fetched_at": stamp, "models": models, "privacy_complete": bool(privacy_ok)}),
+            json.dumps({
+                "schema_version": _CATALOG_CACHE_SCHEMA_VERSION,
+                "gateway": gw_id,
+                "fetched_at": stamp,
+                "models": models,
+                "privacy_complete": bool(privacy_ok),
+            }),
             mode=0o600,
             dir_mode=0o700,
         )
@@ -301,14 +380,47 @@ def load_probe_cache() -> dict:
 
 def save_probe_cache(data: dict) -> None:
     try:
-        _atomic_write_text(
-            _config.PROBE_CACHE_PATH,
-            json.dumps(data, indent=1, sort_keys=True),
-            mode=0o600,
-            dir_mode=0o700,
-        )
+        with _probe_cache_lock(_config.PROBE_CACHE_PATH):
+            _atomic_write_text(
+                _config.PROBE_CACHE_PATH,
+                json.dumps(data, indent=1, sort_keys=True),
+                mode=0o600,
+                dir_mode=0o700,
+            )
     except OSError:
         pass
+
+
+def update_probe_cache(updates: dict, *, gateway: str = "") -> dict:
+    """Safely merge probe updates into PROBE_CACHE_PATH under a process/thread lock."""
+    gw_id = _normalize_gateway_identity(gateway) if gateway else ""
+    try:
+        with _probe_cache_lock(_config.PROBE_CACHE_PATH):
+            current = load_probe_cache()
+            for mid, new_entry in (updates or {}).items():
+                if not isinstance(new_entry, dict):
+                    continue
+                entry = dict(new_entry)
+                if gw_id and not entry.get("gateway"):
+                    entry["gateway"] = gw_id
+                existing = current.get(mid)
+                if isinstance(existing, dict):
+                    new_at = float(entry.get("at") or 0)
+                    old_at = float(existing.get("at") or 0)
+                    if old_at > new_at:
+                        continue
+                    if old_at == new_at and "tool_call_ok" in existing and "tool_call_ok" not in entry:
+                        continue
+                current[mid] = entry
+            _atomic_write_text(
+                _config.PROBE_CACHE_PATH,
+                json.dumps(current, indent=1, sort_keys=True),
+                mode=0o600,
+                dir_mode=0o700,
+            )
+            return current
+    except OSError:
+        return {}
 
 
 def validate_tool_response(data: dict) -> tuple[bool, str]:
@@ -470,6 +582,40 @@ def probe_entry_ttl(entry: dict, base_ttl: int = PROBE_TTL_OK) -> int:
     return 0
 
 
+def _should_reprobe(
+    hit: object,
+    *,
+    is_stripped_target: bool,
+    force: bool,
+    is_fresh: bool,
+    retry_transient: bool,
+    validate_tools: bool,
+    gateway_id: str = "",
+) -> bool:
+    """Determine whether a model must be probed rather than reusing a cached entry.
+
+    Precedence:
+      1. Forced refresh or modified request shape (`strip_effort` on anthropic/*)
+      2. Missing/invalid entry or expired TTL
+      3. Gateway identity mismatch (when the cached entry records a gateway)
+      4. Requested tool-call validation missing from cached entry
+      5. Transient retry requested and cached entry is not a positive verdict
+    """
+    if force or is_stripped_target:
+        return True
+    if not isinstance(hit, dict) or not is_fresh:
+        return True
+    cached_gw = hit.get("gateway")
+    if gateway_id and isinstance(cached_gw, str) and cached_gw.strip():
+        if _normalize_gateway_identity(cached_gw) != gateway_id:
+            return True
+    if validate_tools and "tool_call_ok" not in hit:
+        return True
+    if retry_transient and not hit.get("verdict", False):
+        return True
+    return False
+
+
 def run_probes(gateway: str, key: str, ids: list, cache: dict,
                force: bool = False, ttl: int = PROBE_TTL,
                progress=None, strip_effort: bool = False,
@@ -482,29 +628,27 @@ def run_probes(gateway: str, key: str, ids: list, cache: dict,
     faithful to unmodified `agy`.
     """
     now = time.time()
+    gw_id = _normalize_gateway_identity(gateway)
     results = {}
     todo = []
     for mid in ids:
         is_stripped_target = strip_effort and mid.lower().startswith("anthropic/")
         hit = cache.get(mid)
         eff_ttl = probe_entry_ttl(hit, base_ttl=ttl)
-        is_fresh = bool(eff_ttl > 0 and (now - float(hit.get("at") or 0) < eff_ttl))
+        is_fresh = bool(eff_ttl > 0 and isinstance(hit, dict) and (now - float(hit.get("at") or 0) < eff_ttl))
 
-        if is_stripped_target:
+        if _should_reprobe(
+            hit,
+            is_stripped_target=is_stripped_target,
+            force=force,
+            is_fresh=is_fresh,
+            retry_transient=retry_transient,
+            validate_tools=validate_tools,
+            gateway_id=gw_id,
+        ):
             todo.append(mid)
-        elif retry_transient:
-            # Re-probe only entries whose verdict is unknown/transient (or missing)
-            if is_fresh and hit.get("verdict", False):
-                results[mid] = hit
-            else:
-                todo.append(mid)
-        elif validate_tools and (not isinstance(hit, dict) or "tool_call_ok" not in hit):
-            # When tool validation is requested, if the cached result didn't test tools, re-probe
-            todo.append(mid)
-        elif not force and is_fresh:
-            results[mid] = hit
         else:
-            todo.append(mid)
+            results[mid] = hit
 
     if not todo:
         return results
@@ -517,6 +661,8 @@ def run_probes(gateway: str, key: str, ids: list, cache: dict,
         outcome = probe_one(gateway, key, mid, strip_effort=strip_effort,
                             validate_tools=validate_tools)
         outcome["at"] = time.time()
+        if gw_id:
+            outcome["gateway"] = gw_id
         with lock:
             results[mid] = outcome
             if not (strip_effort and mid.lower().startswith("anthropic/")):
@@ -962,7 +1108,13 @@ def _probe_models(cfg, models, force=False, quiet=False, strip_effort=False,
         else:
             info("%d usable, %d agy-incompatible, %d unknown%s"
                  % (good, len(bad), len(unk), suffix))
-    save_probe_cache(cache)
+    updates = {
+        mid: res
+        for mid, res in results.items()
+        if not (strip_effort and mid.lower().startswith("anthropic/"))
+    }
+    if updates:
+        update_probe_cache(updates, gateway=gateway)
     return results
 
 

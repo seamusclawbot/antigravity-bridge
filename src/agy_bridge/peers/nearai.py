@@ -46,7 +46,7 @@ from agy_bridge.core.catalog import (
     apply_filters, error_gist, fmt_ctx, fmt_price, fmt_tee, group_by_reason,
     index_models, load_catalog, load_probe_cache, print_table, probe_one,
     probe_reason, probe_verdict, reason_label, reason_note, run_probes,
-    save_probe_cache, sort_models, validate_tool_response,
+    save_probe_cache, sort_models, update_probe_cache, validate_tool_response,
 )
 from agy_bridge.core.launchers import _load_profile, resolve_profile_models
 from agy_bridge.core.ledger import _calc_task_cost, record_ledger_entry
@@ -445,18 +445,19 @@ def cmd_systems_test(args) -> int:
 
     # Update probe cache if requested
     if update_cache:
-        probe_cache = load_probe_cache()
+        updates = {}
+        now_ts = time.time()
         for mid, r in results.items():
-            probe_cache[mid] = {
+            updates[mid] = {
                 "ok": r["ping_ok"],
                 "code": r["ping_code"],
                 "error": r["ping_error"],
                 "verdict": (r["ping_code"] == 400),
                 "tool_call_ok": r["tool_ok"],
                 "tool_call_error": r["tool_error"],
-                "at": time.time(),
+                "at": now_ts,
             }
-        save_probe_cache(probe_cache)
+        update_probe_cache(updates, gateway=cfg.get("gateway_url") or DEFAULT_GATEWAY)
         print(green("updated probe cache ") + "with %d test verdicts" % len(results))
 
     # JSON export if requested

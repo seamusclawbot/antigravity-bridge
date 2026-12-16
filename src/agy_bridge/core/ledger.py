@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import json
 import re
+import sys
+import threading
 import time
 from datetime import datetime, timezone
 from typing import Any
 
+from agy_bridge.attestation.evidence import redact_secrets
 from agy_bridge.core.catalog import load_catalog
 from agy_bridge.core.config import (
     LEDGER_PATH,
@@ -17,6 +20,10 @@ from agy_bridge.core.config import (
     green,
     load_config,
 )
+
+_LEDGER_WARN_LOCK = threading.Lock()
+_LEDGER_DROPPED_RECORDS = 0
+_LAST_LEDGER_WARN_AT = 0.0
 
 KNOWN_PEERS = ("nearai", "grok", "local", "openrouter", "openai", "anthropic")
 
@@ -142,8 +149,52 @@ def record_ledger_entry(
         }
         _append_private_line(LEDGER_PATH, json.dumps(entry) + "\n")
         return entry
-    except Exception:
+    except (OSError, ValueError, TypeError) as exc:
+        global _LEDGER_DROPPED_RECORDS, _LAST_LEDGER_WARN_AT
+        now_m = time.monotonic()
+        with _LEDGER_WARN_LOCK:
+            _LEDGER_DROPPED_RECORDS += 1
+            should_warn = (now_m - _LAST_LEDGER_WARN_AT) >= 60.0
+            if should_warn:
+                _LAST_LEDGER_WARN_AT = now_m
+        if should_warn:
+            safe_msg = redact_secrets(str(exc))[:200]
+            sys.stderr.write(f"warning: failed to record usage ledger entry: {safe_msg}\n")
         return {}
+
+
+def get_ledger_health() -> dict[str, Any]:
+    """Inspect ledger file readability, corrupt lines, and in-process dropped writes."""
+    valid_entries = 0
+    corrupt_lines = 0
+    exists = LEDGER_PATH.exists()
+    if exists:
+        try:
+            with open(LEDGER_PATH, "r", encoding="utf-8", errors="replace") as fh:
+                for raw_line in fh:
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    try:
+                        item = json.loads(line)
+                    except ValueError:
+                        corrupt_lines += 1
+                        continue
+                    if not isinstance(item, dict):
+                        corrupt_lines += 1
+                        continue
+                    valid_entries += 1
+        except OSError:
+            corrupt_lines += 1
+    with _LEDGER_WARN_LOCK:
+        dropped = _LEDGER_DROPPED_RECORDS
+    return {
+        "path": str(LEDGER_PATH),
+        "exists": exists,
+        "valid_entries": valid_entries,
+        "corrupt_lines": corrupt_lines,
+        "dropped_records": dropped,
+    }
 
 
 def _safe_int(val: Any, default: int = 0) -> int:

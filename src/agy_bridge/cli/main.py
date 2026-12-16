@@ -57,7 +57,7 @@ from agy_bridge.core.launchers import (
     pick_curses, pick_numbered, resolve_profile_models,
     resolve_target_executable, verify_launcher,
 )
-from agy_bridge.core.ledger import cmd_ledger, cmd_pro_ledger
+from agy_bridge.core.ledger import cmd_ledger, cmd_pro_ledger, get_ledger_health
 from agy_bridge.workflows.council import COUNCIL_PRESETS, cmd_council, cmd_diff_review
 from agy_bridge.workflows.search import DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, cmd_search
 from agy_bridge.workflows.transcribe import DEFAULT_TRANSCRIBE_MODEL, cmd_transcribe
@@ -707,6 +707,19 @@ def cmd_doctor(args) -> int:
         missing_custom = validate_custom_models_configured(all_launcher_models)
         if missing_custom:
             print(yellow("  warning     : %d launcher model(s) missing token limits in settings.json / jetski_state.pbtxt (run `./nearai_agy.py sync-settings`)" % len(missing_custom)))
+    ledger_health = get_ledger_health()
+    if ledger_health["corrupt_lines"] or ledger_health["dropped_records"]:
+        print(
+            yellow(
+                "  ledger      : %d valid, %d corrupt line(s), %d dropped write(s) (%s)"
+                % (
+                    ledger_health["valid_entries"],
+                    ledger_health["corrupt_lines"],
+                    ledger_health["dropped_records"],
+                    ledger_health["path"],
+                )
+            )
+        )
     print()
     return 0
 

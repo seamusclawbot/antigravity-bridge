@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Backwards-compatibility shim for `nearai_agy.py` -> `agy_bridge`."""
+"""Backwards-compatibility shim for `nearai_agy.py` -> `agy_bridge` (source-checkout only).
+
+New callers and tests should import `agy_bridge.*` directly or invoke the
+installed `agy-bridge` / `nearai-agy` console entry points.
+"""
 from __future__ import annotations
 
 import importlib
@@ -35,9 +39,15 @@ for _mod in _SUBMODULES:
     for _k, _v in _mod.__dict__.items():
         if _k.startswith("__") and _k.endswith("__"):
             continue
+        # Do not re-export stdlib modules or typing helpers into the compat namespace.
+        if isinstance(_v, types.ModuleType):
+            continue
         _NS[_k] = _v
 
-# Preserve legacy `colab_hf` and `grok_peer` module attributes on `nearai_agy`
+# Preserve legacy module attributes expected on `nearai_agy`
+import subprocess  # noqa: E402
+import time  # noqa: E402
+
 colab_hf = importlib.import_module("agy_bridge.peers.colab")
 grok_peer = importlib.import_module("agy_bridge.peers.grok")
 
@@ -49,7 +59,9 @@ class _CompatModule(types.ModuleType):
         super().__setattr__(name, value)
         for mod_name, mod in list(sys.modules.items()):
             if mod is not None and mod_name.startswith("agy_bridge.") and name in mod.__dict__:
-                setattr(mod, name, value)
+                # Avoid overwriting imported module references in submodules.
+                if not isinstance(mod.__dict__[name], types.ModuleType):
+                    setattr(mod, name, value)
 
 
 if __name__ in sys.modules:

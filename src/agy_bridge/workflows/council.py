@@ -818,7 +818,10 @@ def run_council(
     )
 
     results_by_idx: dict[int, dict[str, Any]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(panel)) as pool:
+    budget_s = max(0.1, float(timeout))
+    deadline = time.monotonic() + budget_s
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(panel))
+    try:
         future_map = {
             pool.submit(
                 invoker,
@@ -832,24 +835,55 @@ def run_council(
             ): idx
             for idx, model in enumerate(panel)
         }
-        for fut in concurrent.futures.as_completed(future_map):
+        pending = set(future_map.keys())
+        while pending:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            done, pending = concurrent.futures.wait(
+                pending,
+                timeout=remaining,
+                return_when=concurrent.futures.FIRST_COMPLETED,
+            )
+            if not done:
+                break
+            for fut in done:
+                idx = future_map[fut]
+                model = panel[idx]
+                try:
+                    results_by_idx[idx] = fut.result()
+                except Exception as exc:
+                    results_by_idx[idx] = {
+                        "model": model,
+                        "peer": "unknown",
+                        "ok": False,
+                        "summary": "",
+                        "findings": [],
+                        "raw_text": "",
+                        "prompt_tokens": 0,
+                        "completion_tokens": 0,
+                        "latency_ms": 0,
+                        "error": redact_secrets(str(exc))[:300],
+                    }
+
+        for fut in pending:
+            fut.cancel()
             idx = future_map[fut]
             model = panel[idx]
-            try:
-                results_by_idx[idx] = fut.result()
-            except Exception as exc:
-                results_by_idx[idx] = {
-                    "model": model,
-                    "peer": "unknown",
-                    "ok": False,
-                    "summary": "",
-                    "findings": [],
-                    "raw_text": "",
-                    "prompt_tokens": 0,
-                    "completion_tokens": 0,
-                    "latency_ms": 0,
-                    "error": redact_secrets(str(exc))[:300],
-                }
+            results_by_idx[idx] = {
+                "model": model,
+                "peer": "unknown",
+                "ok": False,
+                "summary": "",
+                "findings": [],
+                "raw_text": "",
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "latency_ms": int(budget_s * 1000),
+                "error": f"council workflow deadline exceeded ({budget_s:.1f}s)",
+            }
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
     ordered_results = [results_by_idx[i] for i in range(len(panel))]
     synthesis = synthesize_council_results(ordered_results)
