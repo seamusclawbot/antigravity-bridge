@@ -946,7 +946,7 @@ def cmd_council(args, *, default_diff: bool = False) -> int:
     gateway_url = getattr(args, "gateway", None) or cfg.get("gateway_url") or DEFAULT_GATEWAY
     try:
         catalog = load_catalog(cfg, offline=True)
-    except Exception:
+    except (Exception, SystemExit):
         catalog = {"models": []}
 
     preset = getattr(args, "preset", "frontier")

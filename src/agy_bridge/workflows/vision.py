@@ -114,7 +114,7 @@ def run_vision(
     if catalog is None:
         try:
             catalog = load_catalog(cfg, offline=True)
-        except Exception:
+        except (Exception, SystemExit):
             catalog = {"models": []}
 
     resolved_model = require_tee_model(model, catalog, purpose="private vision")
