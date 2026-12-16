@@ -1411,6 +1411,33 @@ def render_optimize_skill(model_id: str = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
     )
 
 
+def render_council_skill() -> str:
+    return (
+        "---\n"
+        "name: agy-council\n"
+        "description: >-\n"
+        "  Run a multi-model adversarial review (`agy-bridge council` / `diff-review`) across\n"
+        "  2-4 frontier or 100% TEE models concurrently, synthesizing Consensus Issues vs.\n"
+        "  Unique Catches with automatic DLP and TEE privacy-filter enforcement.\n"
+        "---\n\n"
+        "# Antigravity Bridge Adversarial Council (`agy-council`)\n\n"
+        "Use `agy-bridge council` or `agy-bridge diff-review` before PRs, merges, or security-sensitive edits.\n\n"
+        "## Presets\n"
+        "- `--preset frontier`: `openai/gpt-6.3-astra` + `anthropic/claude-sonnet-5-5` + `grok-4.7`\n"
+        "- `--preset tee-security`: `Qwen/Qwen3.8-27B` + `Qwen/Qwen3.8-27B-abliterated` + `deepseek-ai/DeepSeek-V4.1-Flash-1017` (100% TEE)\n"
+        "- `--preset fast`: `z-ai/glm-5.3-flash` + `deepseek-ai/DeepSeek-V4.1-Flash-1017` + `openai/gpt-5-nano`\n\n"
+        "## Commands\n"
+        "```bash\n"
+        "# Pre-PR diff review (staged or working tree) with strict DLP\n"
+        "agy-bridge diff-review --preset frontier --strict-dlp\n\n"
+        "# 100% hardware-TEE security audit on sensitive files\n"
+        "agy-bridge council --preset tee-security --files src/agy_bridge/core/proxy.py\n\n"
+        "# JSON report for automated gating\n"
+        "agy-bridge diff-review --staged --preset tee-security --json\n"
+        "```\n"
+    )
+
+
 def render_convenience_wrapper_script(wrapper_name: str, preset_args: tuple) -> str:
     quoted_args = " ".join(shlex.quote(a) for a in preset_args)
     return (
@@ -1520,6 +1547,7 @@ def cmd_pro_setup(args) -> int:
         "nearai-redteam": render_redteam_skill(subagents.get("nearai-uncensored", {}).get("model", "Qwen/Qwen3.8-27B-abliterated")),
         "nearai-refactor": render_refactor_skill(subagents.get("nearai-claude", {}).get("model", "anthropic/claude-sonnet-5-5")),
         "nearai-optimize": render_optimize_skill(subagents.get("nearai-deepseek", {}).get("model", "deepseek-ai/DeepSeek-V4.1-Flash-1017")),
+        "agy-council": render_council_skill(),
     }
 
     if dry_run:

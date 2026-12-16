@@ -54,7 +54,8 @@ from agy_bridge.core.launchers import (
     pick_curses, pick_numbered, resolve_profile_models,
     resolve_target_executable, verify_launcher,
 )
-from agy_bridge.core.ledger import cmd_pro_ledger
+from agy_bridge.core.ledger import cmd_ledger, cmd_pro_ledger
+from agy_bridge.workflows.council import COUNCIL_PRESETS, cmd_council, cmd_diff_review
 from agy_bridge.core.privacy import (
     DEFAULT_DLP_MODE, DLP_MODES, _is_tee_model, build_model_trust_map,
     normalize_dlp_mode, provider_trust_class,
@@ -1201,9 +1202,58 @@ def main(argv=None) -> int:
     p_pro_rm.set_defaults(func=cmd_pro_remove)
 
     p_pro_led = pro_sub.add_parser("ledger", parents=[common], help="display subagent token usage and spending ledger")
+    p_pro_led.add_argument("--by-peer", action="store_true", help="aggregate spend and estimated savings by peer")
+    p_pro_led.add_argument("--since", metavar="WINDOW", help="filter entries (e.g. 30d, 24h, YYYY-MM-DD, all)")
     p_pro_led.add_argument("--json", dest="json_out", action="store_true", help="dump ledger records as JSON")
     p_pro_led.add_argument("--clear", action="store_true", help="reset/clear the usage ledger")
     p_pro_led.set_defaults(func=cmd_pro_ledger)
+
+    p_ledger = sub.add_parser("ledger", parents=[common], help="display unified cross-peer token usage, spend, and local savings")
+    p_ledger.add_argument("--by-peer", action="store_true", help="aggregate spend and estimated local savings by peer")
+    p_ledger.add_argument("--since", metavar="WINDOW", help="filter entries (e.g. 30d, 24h, YYYY-MM-DD, all)")
+    p_ledger.add_argument("--json", dest="json_out", action="store_true", help="emit structured JSON summary and entries")
+    p_ledger.add_argument("--clear", action="store_true", help="reset/clear the usage ledger")
+    p_ledger.set_defaults(func=cmd_ledger)
+
+    def _add_council_flags(p):
+        p.add_argument("--preset", choices=sorted(COUNCIL_PRESETS), default="frontier",
+                       help="built-in review panel preset (default: frontier)")
+        p.add_argument("--models", metavar="M1,M2,...", help="comma-separated override of 2-4 model IDs")
+        p.add_argument("--tee-only", action="store_true", help="enforce 100%% hardware-TEE panel membership")
+        p.add_argument("--files", nargs="+", metavar="PATH", help="include file contents in the review input")
+        p.add_argument("--diff", action="store_true", help="include working tree git diff")
+        p.add_argument("--staged", action="store_true", help="include staged git diff (--staged)")
+        p.add_argument("--range", dest="range_spec", metavar="REV_RANGE", help="include git diff for a commit range")
+        p.add_argument("--diff-file", metavar="PATH", help="read diff from a file instead of running git diff")
+        p.add_argument("--local-url", metavar="URL", help="OpenAI-compatible base URL for local:<model> entries")
+        p.add_argument("--allow-lan", action="store_true", help="allow RFC1918/mDNS LAN URLs for --local-url")
+        p.add_argument("--timeout", type=float, default=90.0, help="per-model request timeout in seconds (default: 90)")
+        p.add_argument("--dlp", choices=DLP_MODES, default=None,
+                       help="local outbound secret scanner mode on non-TEE panels (default: warn)")
+        p.add_argument("--strict-dlp", action="store_true",
+                       help="shorthand for --dlp block (rejects non-TEE council requests containing secrets)")
+        p.add_argument("--privacy-filter", action="store_true",
+                       help="enable Layer B TEE semantic check via openai/privacy-filter before non-TEE panels")
+        p.add_argument("--json", dest="json_out", action="store_true", help="emit structured JSON report")
+        p.add_argument("-o", "--output", metavar="PATH", help="write Markdown or JSON report to file")
+
+    p_council = sub.add_parser(
+        "council",
+        parents=[common],
+        help="run multi-model adversarial review across 2-4 models with consensus synthesis",
+    )
+    p_council.add_argument("prompt", nargs="*", help="review prompt / focus question")
+    _add_council_flags(p_council)
+    p_council.set_defaults(func=cmd_council)
+
+    p_diff_rev = sub.add_parser(
+        "diff-review",
+        parents=[common],
+        help="run multi-model adversarial review on git diff (staged/unstaged/commit range)",
+    )
+    p_diff_rev.add_argument("--prompt", dest="prompt", help="optional review focus question alongside the diff")
+    _add_council_flags(p_diff_rev)
+    p_diff_rev.set_defaults(func=cmd_diff_review)
 
     p_colab = sub.add_parser("colab", parents=[common], help="manage Colab GPU & Hugging Face peer plugin and bridges")
     colab_sub = p_colab.add_subparsers(dest="colab_command")

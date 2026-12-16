@@ -24,6 +24,7 @@ _SUBMODULE_NAMES = (
     "agy_bridge.peers.nearai",
     "agy_bridge.peers.colab",
     "agy_bridge.peers.grok",
+    "agy_bridge.workflows.council",
     "agy_bridge.cli.main",
 )
 
