@@ -84,14 +84,19 @@ def build_multipart_form_data(
 ) -> tuple[bytes, str]:
     """Build a ``multipart/form-data`` request body using Python stdlib only."""
     b = boundary or f"----agybridge{uuid.uuid4().hex}"
-    safe_name = Path(filename).name.replace('"', "").replace("\r", "").replace("\n", "") or "audio.bin"
+    while not boundary and b.encode("utf-8") in file_bytes:
+        b = f"----agybridge{uuid.uuid4().hex}"
+    safe_name = (
+        Path(filename).name.replace('"', "").replace("\\", "").replace("\r", "").replace("\n", "")
+        or "audio.bin"
+    )
     safe_ctype = content_type.replace("\r", "").replace("\n", "")
 
     parts: list[bytes] = []
     for k, v in fields.items():
         if v is None:
             continue
-        safe_k = str(k).replace('"', "").replace("\r", "").replace("\n", "")
+        safe_k = str(k).replace('"', "").replace("\\", "").replace("\r", "").replace("\n", "")
         parts.append(
             (
                 f"--{b}\r\n"
@@ -156,7 +161,7 @@ def run_transcribe(
     if catalog is None:
         try:
             catalog = load_catalog(cfg, offline=True)
-        except (Exception, SystemExit):
+        except Exception:
             catalog = {"models": []}
 
     resolved_model = require_tee_model(model, catalog, purpose="private audio transcription")
@@ -213,9 +218,15 @@ def run_transcribe(
     except json.JSONDecodeError:
         text = raw_text.strip()
 
-    usage = parsed_json.get("usage") or {}
-    p_tok = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
-    c_tok = int(usage.get("completion_tokens") or usage.get("output_tokens") or max(1, len(text) // 4))
+    usage = parsed_json.get("usage")
+    usage = usage if isinstance(usage, dict) else {}
+    def _safe_int(val: Any, default: int = 0) -> int:
+        try:
+            return int(val or 0)
+        except (TypeError, ValueError):
+            return default
+    p_tok = _safe_int(usage.get("prompt_tokens") or usage.get("input_tokens"))
+    c_tok = _safe_int(usage.get("completion_tokens") or usage.get("output_tokens")) or max(1, len(text) // 4)
     record_ledger_entry(resolved_model, p_tok, c_tok, caller="transcribe", peer="nearai")
 
     return {
@@ -251,7 +262,7 @@ def cmd_transcribe(args: Any) -> int:
             gateway=gateway,
             timeout=timeout,
         )
-    except (ValueError, FileNotFoundError, RuntimeError) as exc:
+    except (ValueError, FileNotFoundError, OSError, RuntimeError) as exc:
         if json_out:
             print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
         else:

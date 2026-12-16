@@ -104,10 +104,21 @@ def _ollama_default_url() -> str:
     if "://" not in raw:
         raw = "http://" + raw
     parts = urllib.parse.urlsplit(raw)
-    host_port = parts.netloc or parts.path
-    if ":" not in host_port:
-        host_port = f"{host_port}:11434"
-    return f"{parts.scheme}://{host_port}/v1"
+    host_port = (parts.netloc or parts.path).split("/")[0]
+    host, _, port_str = host_port.partition(":")
+    if not host:
+        return "http://127.0.0.1:11434/v1"
+    if port_str:
+        try:
+            port_num = int(port_str)
+            if not (1 <= port_num <= 65535):
+                return "http://127.0.0.1:11434/v1"
+        except ValueError:
+            return "http://127.0.0.1:11434/v1"
+    else:
+        host_port = f"{host}:11434"
+    scheme = parts.scheme if parts.scheme in ("http", "https") else "http"
+    return f"{scheme}://{host_port}/v1"
 
 
 PROVIDER_PRESETS: dict[str, dict[str, object]] = {
@@ -254,6 +265,9 @@ def _run_bridge_session(
     if api_key_arg:
         raw_key = api_key_arg
     elif api_key_env:
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]*(_API_KEY|_KEY|_TOKEN)", api_key_env):
+            sys.stderr.write("nearai: --api-key-env must name a *_API_KEY, *_KEY, or *_TOKEN variable\n")
+            return 1
         raw_key = os.environ.get(api_key_env, "")
         if not raw_key:
             sys.stderr.write("nearai: environment variable %s is not set or empty\n" % api_key_env)
@@ -440,11 +454,16 @@ def _run_bridge_session(
         ) as proxy:
             env["AGY_LLM_GATEWAY_URL"] = proxy.gateway_url
             env["AGY_LLM_GATEWAY_API_KEY"] = proxy.session_token
-            env.pop("NEAR_AI_KEY", None)
+            for _var in ("NEAR_AI_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", api_key_env):
+                if _var:
+                    env.pop(_var, None)
             try:
                 return subprocess.call(cmd, env=env)
             except KeyboardInterrupt:
                 return 130
+            except OSError as exc:
+                sys.stderr.write("nearai: failed to launch target: %s\n" % redact_secrets(str(exc)))
+                return 126
     except (RuntimeError, ValueError) as exc:
         sys.stderr.write("nearai: %s\n" % redact_secrets(str(exc)))
         return 1

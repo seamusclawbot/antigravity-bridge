@@ -114,7 +114,7 @@ def run_vision(
     if catalog is None:
         try:
             catalog = load_catalog(cfg, offline=True)
-        except (Exception, SystemExit):
+        except Exception:
             catalog = {"models": []}
 
     resolved_model = require_tee_model(model, catalog, purpose="private vision")
@@ -179,15 +179,25 @@ def run_vision(
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"Invalid JSON from vision endpoint: {exc}") from exc
 
+    if not isinstance(parsed, dict):
+        raise RuntimeError("Invalid JSON from vision endpoint: expected object")
+
     choices = parsed.get("choices") or []
     content = ""
-    if choices and isinstance(choices[0], dict):
+    if isinstance(choices, list) and choices and isinstance(choices[0], dict):
         msg = choices[0].get("message") or {}
-        content = str(msg.get("content") or "")
+        if isinstance(msg, dict):
+            content = str(msg.get("content") or "")
 
-    usage = parsed.get("usage") or {}
-    p_tok = int(usage.get("prompt_tokens") or 0)
-    c_tok = int(usage.get("completion_tokens") or 0)
+    usage = parsed.get("usage")
+    usage = usage if isinstance(usage, dict) else {}
+    def _safe_int(val: Any) -> int:
+        try:
+            return int(val or 0)
+        except (TypeError, ValueError):
+            return 0
+    p_tok = _safe_int(usage.get("prompt_tokens"))
+    c_tok = _safe_int(usage.get("completion_tokens"))
     record_ledger_entry(resolved_model, p_tok, c_tok, caller="vision", peer="nearai")
 
     return {
@@ -223,7 +233,7 @@ def cmd_vision(args: Any) -> int:
             max_tokens=max_tokens,
             timeout=timeout,
         )
-    except (ValueError, FileNotFoundError, RuntimeError) as exc:
+    except (ValueError, FileNotFoundError, OSError, RuntimeError) as exc:
         if json_out:
             print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
         else:

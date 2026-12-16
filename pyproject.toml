@@ -3,8 +3,8 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "nearai-antigravity"
-version = "2.0.0.dev0"
+name = "antigravity-bridge"
+version = "2.0.0"
 description = "Bridge NEAR AI Cloud (including hardware-attested TEE models), Google Colab GPU, Grok, and local/cloud LLM providers with Google Antigravity CLI, IDE, and Desktop App."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -50,9 +50,9 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/seamusclawbot/nearai-antigravity"
-Repository = "https://github.com/seamusclawbot/nearai-antigravity"
-Issues = "https://github.com/seamusclawbot/nearai-antigravity/issues"
+Homepage = "https://github.com/seamusclawbot/antigravity-bridge"
+Repository = "https://github.com/seamusclawbot/antigravity-bridge"
+Issues = "https://github.com/seamusclawbot/antigravity-bridge/issues"
 
 [project.scripts]
 agy-bridge = "agy_bridge.cli.main:main"

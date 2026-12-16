@@ -1,10 +1,10 @@
-# NEAR AI for Google Antigravity (CLI, IDE & Desktop App)
+# Antigravity Bridge (`agy-bridge`) for Google Antigravity (CLI, IDE & Desktop App)
 
 > *Independent, unofficial community project (MIT) — not affiliated with, endorsed by, or sponsored by Google LLC or NEAR AI.*
 
-Bridge **Google Antigravity CLI (`agy`)**, **Antigravity IDE**, and **Antigravity Desktop App** with **NEAR AI Cloud** (including TEE-classified models, DeepSeek, Qwen, and Anthropic Claude), **local/LAN OpenAI-compatible servers** (`llama-server`, `ollama`, `mlx_lm.server`, `vLLM`), **Google Colab GPUs**, and **Grok (xAI)**.
+Bridge **Google Antigravity CLI (`agy`)**, **Antigravity IDE**, and **Antigravity Desktop App** with **NEAR AI Cloud** (including TEE-classified models, DeepSeek, Qwen, GPT-6.3 Astra, and Anthropic Claude), **local/LAN OpenAI-compatible servers** (`ollama`, `mlx`, `lmstudio`, `llama-server`, `vLLM`), **cloud presets** (`openrouter`, `openai`, `anthropic`), **Google Colab GPUs**, **Grok (xAI)**, **OpenAI Codex**, and **Claude Code**.
 
-Pure Python 3.10+ standard library core (`dependencies = []`; optional `[verifiers]` and `[e2ee]` extras available).
+Pure Python 3.10+ standard library core (`dependencies = []`; optional `[verifiers]` and `[e2ee]` extras available). Primary CLI: `agy-bridge` (with backwards-compatible `nearai-agy` and `./nearai_agy.py` shims).
 
 > [!IMPORTANT]
 > **Trust Boundary:** This tool routes requests and collects attestation evidence, but does **not** independently prove remote TEE execution end-to-end (`overall: unverified` until upstream verification contracts are published — see [`SECURITY.md`](SECURITY.md)). The `private` profile is **fail-closed** by default. Google Colab and Grok (xAI) are **non-TEE** external services; never send secrets or confidential code there.
@@ -17,21 +17,21 @@ Pure Python 3.10+ standard library core (`dependencies = []`; optional `[verifie
 
 ```bash
 # Mode A: Git clone (recommended — includes all bin/nearai-* forwarders & IDE/App launchers)
-git clone https://github.com/seamusclawbot/nearai-antigravity.git && cd nearai-antigravity
+git clone https://github.com/seamusclawbot/antigravity-bridge.git && cd antigravity-bridge
 
-# Mode B: Optional pip install (puts `nearai-agy` CLI on PATH; does NOT install bin/ bash forwarders)
-# pip install -e .                 # stdlib-only core (run `nearai-agy run frontier`, etc.)
+# Mode B: Optional pip install (puts `agy-bridge` and `nearai-agy` CLIs on PATH)
+# pip install -e .                 # stdlib-only core (run `agy-bridge run frontier`, `agy-bridge connect ollama`, etc.)
 # pip install -e ".[verifiers]"    # include optional TDX/NRAS/OHTTP/signature verifiers
 # pip install -e ".[e2ee]"         # include optional E2EE v4 transport (Python 3.12+)
 
 # Option A: Interactive setup (asks [y/N] before saving to mode-0600 config.json)
-./nearai_agy.py init
+agy-bridge init   # or ./nearai_agy.py init
 
 # Option B: Keep your key purely in the shell environment (never written to disk)
 export NEAR_AI_KEY="sk-..."
 ```
 
-> Verify everything is ready at any time with `./nearai_agy.py doctor`.
+> Verify everything is ready at any time with `agy-bridge doctor` (or `./nearai_agy.py doctor`).
 
 ### 2. Pick how you want to use NEAR AI in Antigravity
 
@@ -42,7 +42,12 @@ export NEAR_AI_KEY="sk-..."
 | **Launch Antigravity IDE** side-by-side with your existing IDE window | `./bin/nearai-ide-frontier --isolated .` |
 | **Launch Antigravity Desktop App** side-by-side | `./bin/nearai-app-qwen --isolated` |
 | **Use TEE-only (`private`) models** *(checks attestation first; fails closed by default)* | `./bin/nearai-private-check` then `./bin/nearai-private --allow-unverified` |
-| **Keep Gemini as main agent + add NEAR AI specialist subagents** *(Method 2)* | `./nearai_agy.py pro setup` then open a new `agy` / IDE chat |
+| **Keep Gemini as main agent + add NEAR AI specialist subagents** *(Method 2)* | `agy-bridge pro setup` then open a new `agy` / IDE chat |
+| **Connect any local/cloud provider preset** (`ollama`, `mlx`, `openrouter`, `openai`, `anthropic`) | `agy-bridge connect ollama` |
+| **Run multi-model adversarial review** (`frontier`, `tee-security`, `fast`) | `agy-bridge diff-review --staged` |
+| **Refresh floating `latest:*` frontier selectors** | `agy-bridge refresh-frontiers` |
+| **Private TEE vision / semantic search / voice transcription** | `agy-bridge vision`, `agy-bridge search`, `agy-bridge transcribe` |
+| **Unified cross-peer spend & local-savings ledger** | `agy-bridge ledger --by-peer --since 30d` |
 
 ---
 

@@ -370,7 +370,7 @@ def fetch_embeddings(
     if catalog is None:
         try:
             catalog = load_catalog(cfg, offline=True)
-        except (Exception, SystemExit):
+        except Exception:
             catalog = {"models": []}
 
     resolved_model = require_tee_model(model, catalog, purpose="private semantic search (embed)")
@@ -385,18 +385,37 @@ def fetch_embeddings(
         timeout=timeout,
         purpose="embeddings",
     )
+    def _safe_int(val: Any, default: int = 0) -> int:
+        try:
+            return int(val or 0)
+        except (TypeError, ValueError):
+            return default
+
     data = parsed.get("data") or []
     ordered = sorted(
         (d for d in data if isinstance(d, dict) and isinstance(d.get("embedding"), list)),
-        key=lambda d: int(d.get("index", 0)),
+        key=lambda d: _safe_int(d.get("index"), 0),
     )
     if len(ordered) != len(texts):
         raise RuntimeError(
             f"Embedding count mismatch: sent {len(texts)} chunks, got {len(ordered)} embeddings"
         )
-    usage = parsed.get("usage") or {}
-    tokens = int(usage.get("prompt_tokens") or usage.get("total_tokens") or 0)
-    return [[float(v) for v in item["embedding"]] for item in ordered], tokens
+    vectors: list[list[float]] = []
+    for item in ordered:
+        vec: list[float] = []
+        for v in item["embedding"]:
+            try:
+                fv = float(v)
+            except (TypeError, ValueError) as exc:
+                raise RuntimeError("Invalid non-numeric embedding value") from exc
+            if not math.isfinite(fv):
+                raise RuntimeError("Invalid non-finite embedding value")
+            vec.append(fv)
+        vectors.append(vec)
+    usage = parsed.get("usage")
+    usage = usage if isinstance(usage, dict) else {}
+    tokens = _safe_int(usage.get("prompt_tokens") or usage.get("total_tokens"), 0)
+    return vectors, tokens
 
 
 def rerank_documents(
@@ -417,7 +436,7 @@ def rerank_documents(
     if catalog is None:
         try:
             catalog = load_catalog(cfg, offline=True)
-        except (Exception, SystemExit):
+        except Exception:
             catalog = {"models": []}
 
     resolved_model = require_tee_model(model, catalog, purpose="private semantic search (rerank)")
@@ -439,15 +458,26 @@ def rerank_documents(
     )
     raw_results = parsed.get("results") or parsed.get("data") or []
     ranked: list[tuple[int, float]] = []
+    seen_idx: set[int] = set()
     for item in raw_results:
         if not isinstance(item, dict):
             continue
-        idx = int(item.get("index", -1))
-        score = float(item.get("relevance_score", item.get("score", 0.0)))
-        if 0 <= idx < len(documents):
+        try:
+            idx = int(item.get("index", -1))
+            score = float(item.get("relevance_score", item.get("score", 0.0)))
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(score):
+            continue
+        if 0 <= idx < len(documents) and idx not in seen_idx:
+            seen_idx.add(idx)
             ranked.append((idx, score))
-    usage = parsed.get("usage") or {}
-    tokens = int(usage.get("prompt_tokens") or usage.get("total_tokens") or 0)
+    usage = parsed.get("usage")
+    usage = usage if isinstance(usage, dict) else {}
+    try:
+        tokens = int(usage.get("prompt_tokens") or usage.get("total_tokens") or 0)
+    except (TypeError, ValueError):
+        tokens = 0
     return ranked, tokens
 
 
@@ -471,7 +501,7 @@ def index_directory(
     if catalog is None:
         try:
             catalog = load_catalog(cfg, offline=True)
-        except (Exception, SystemExit):
+        except Exception:
             catalog = {"models": []}
     resolved_model = require_tee_model(model, catalog, purpose="private semantic search (index)")
     db_path = resolve_index_path(root, index_path)
@@ -529,6 +559,10 @@ def index_directory(
             for chunk, vec in zip(batch, vectors):
                 if not dims and vec:
                     dims = len(vec)
+                elif dims and vec and len(vec) != dims:
+                    raise RuntimeError(
+                        f"Embedding dimension mismatch: expected {dims}, got {len(vec)}"
+                    )
                 conn.execute(
                     "INSERT INTO chunks (path, start_line, end_line, content_hash, content, embedding_json) "
                     "VALUES (?, ?, ?, ?, ?, ?) "
@@ -546,6 +580,7 @@ def index_directory(
                     ),
                 )
                 embedded_count += 1
+            conn.commit()
 
         meta_items = {
             "embed_model": resolved_model,
@@ -565,7 +600,10 @@ def index_directory(
         conn.close()
 
     if total_tokens > 0 or embedded_count > 0:
-        record_ledger_entry(resolved_model, total_tokens, 0, caller="search index", peer="nearai")
+        try:
+            record_ledger_entry(resolved_model, total_tokens, 0, caller="search index", peer="nearai")
+        except Exception:
+            pass
 
     return {
         "ok": True,
@@ -613,7 +651,7 @@ def search_index(
     if catalog is None:
         try:
             catalog = load_catalog(cfg, offline=True)
-        except (Exception, SystemExit):
+        except Exception:
             catalog = {"models": []}
     resolved_embed = require_tee_model(embed_model, catalog, purpose="private semantic search (embed)")
     resolved_rerank = require_tee_model(rerank_model, catalog, purpose="private semantic search (rerank)")
@@ -628,7 +666,10 @@ def search_index(
         catalog=catalog,
     )
     q_vec = q_vecs[0]
-    record_ledger_entry(resolved_embed, q_tokens, 0, caller="search query", peer="nearai")
+    try:
+        record_ledger_entry(resolved_embed, q_tokens, 0, caller="search query", peer="nearai")
+    except Exception:
+        pass
 
     conn = sqlite3.connect(str(db_path))
     try:
@@ -675,9 +716,12 @@ def search_index(
             )
             if ranked_pairs:
                 reranked = True
-                record_ledger_entry(
-                    resolved_rerank, rerank_tokens, 0, caller="search rerank", peer="nearai"
-                )
+                try:
+                    record_ledger_entry(
+                        resolved_rerank, rerank_tokens, 0, caller="search rerank", peer="nearai"
+                    )
+                except Exception:
+                    pass
                 reordered: list[dict[str, Any]] = []
                 for idx, rel_score in ranked_pairs:
                     item = dict(top_cands[idx])
@@ -757,13 +801,14 @@ def cmd_search(args: Any) -> int:
                 print(bold(f"{rank}. {item['path']}:{item['start_line']}-{item['end_line']} ") + dim(f"(score={item['score']:.4f})"))
                 preview_lines = item["content"].splitlines()[:8]
                 for ln in preview_lines:
-                    print(f"   {ln}")
+                    safe_ln = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", ln)[:240]
+                    print(f"   {safe_ln}")
                 print()
             return 0
 
         err("Specify a search subcommand: `agy-bridge search index <dir>` or `agy-bridge search query \"...\"`")
         return 2
-    except (ValueError, FileNotFoundError, RuntimeError) as exc:
+    except (ValueError, FileNotFoundError, OSError, RuntimeError) as exc:
         if json_out:
             print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
         else:

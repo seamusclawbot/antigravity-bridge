@@ -176,9 +176,7 @@ def resolve_council_panel(
     if len(panel) < 2 or len(panel) > 4:
         raise ValueError(f"Council panel must contain 2-4 unique models (got {len(panel)}: {panel})")
 
-    enforce_tee = tee_only or ((preset or "").strip().lower() == "tee-security" and not models_csv)
-    if (preset or "").strip().lower() == "tee-security":
-        enforce_tee = True
+    enforce_tee = tee_only or (preset or "").strip().lower() == "tee-security"
 
     if enforce_tee:
         non_tee = [m for m in panel if not is_model_tee(m, catalog)]
@@ -194,7 +192,9 @@ def _run_git_diff(*, staged: bool = False, range_spec: str | None = None, cwd: P
     if staged:
         cmd.append("--staged")
     elif range_spec:
-        cmd.append(range_spec)
+        if range_spec.startswith("-"):
+            raise ValueError(f"Invalid git range_spec {range_spec!r}: must not start with '-'")
+        cmd.extend(["--", range_spec])
     proc = subprocess.run(
         cmd,
         cwd=str(cwd) if cwd else None,
@@ -378,22 +378,100 @@ def _call_openai_compat(
             {"role": "user", "content": user_prompt},
         ],
         "temperature": 0.2,
+        "stream": True,
     }
     if not strip_reasoning_effort and not model.lower().startswith("anthropic/"):
         payload["reasoning_effort"] = "medium"
 
     headers = {
         "Content-Type": "application/json",
-        "Accept": "application/json",
+        "Accept": "text/event-stream, application/json",
     }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
+
+    def _read_compat_response(resp) -> tuple[str, int, int]:
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if "text/event-stream" not in ctype:
+            raw = _read_http_bounded(resp, 4 * 1024 * 1024).decode("utf-8", "replace")
+            try:
+                data = json.loads(raw)
+            except ValueError as exc:
+                raise RuntimeError(f"Invalid JSON from model: {exc}") from exc
+            if not isinstance(data, dict):
+                raise RuntimeError("Invalid JSON from model: expected object")
+            choices = data.get("choices") or []
+            if not choices or not isinstance(choices[0], dict):
+                raise RuntimeError("Empty choices in model response")
+            msg = choices[0].get("message") or {}
+            content = (msg.get("content") if isinstance(msg, dict) else "") or ""
+            if not content and isinstance(msg, dict) and msg.get("reasoning_content"):
+                content = msg.get("reasoning_content") or ""
+            usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+            try:
+                pt = int(usage.get("prompt_tokens") or 0)
+            except (TypeError, ValueError):
+                pt = 0
+            try:
+                ct = int(usage.get("completion_tokens") or 0)
+            except (TypeError, ValueError):
+                ct = 0
+            return str(content), pt, ct
+
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        pt = 0
+        ct = 0
+        total_bytes = 0
+        buf = b""
+        while True:
+            chunk = resp.read1(4096) if hasattr(resp, "read1") else resp.read(4096)
+            if not chunk:
+                break
+            total_bytes += len(chunk)
+            if total_bytes > 8 * 1024 * 1024:
+                raise RuntimeError("SSE response exceeded 8 MiB limit")
+            buf += chunk
+            while b"\n" in buf:
+                line_b, buf = buf.split(b"\n", 1)
+                line = line_b.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                item_raw = line[5:].strip()
+                if not item_raw or item_raw == "[DONE]":
+                    continue
+                try:
+                    ev = json.loads(item_raw)
+                except ValueError:
+                    continue
+                if not isinstance(ev, dict):
+                    continue
+                usage = ev.get("usage")
+                if isinstance(usage, dict):
+                    try:
+                        pt = int(usage.get("prompt_tokens") or pt)
+                    except (TypeError, ValueError):
+                        pass
+                    try:
+                        ct = int(usage.get("completion_tokens") or ct)
+                    except (TypeError, ValueError):
+                        pass
+                choices = ev.get("choices") or []
+                if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+                    delta = choices[0].get("delta") or {}
+                    if isinstance(delta, dict):
+                        if delta.get("content"):
+                            content_parts.append(str(delta["content"]))
+                        elif delta.get("reasoning_content"):
+                            reasoning_parts.append(str(delta["reasoning_content"]))
+        final_text = "".join(content_parts) or "".join(reasoning_parts)
+        return final_text, pt, ct
 
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(f"{validated}/chat/completions", data=body, headers=headers, method="POST")
     try:
         with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
-            raw = _read_http_bounded(resp, 4 * 1024 * 1024).decode("utf-8", "replace")
+            return _read_compat_response(resp)
     except urllib.error.HTTPError as exc:
         detail = ""
         try:
@@ -408,25 +486,16 @@ def _call_openai_compat(
                 headers=headers,
                 method="POST",
             )
-            with _NO_REDIRECT_OPENER.open(retry_req, timeout=timeout) as resp:
-                raw = _read_http_bounded(resp, 4 * 1024 * 1024).decode("utf-8", "replace")
-        else:
-            raise RuntimeError(f"HTTP {exc.code}: {redact_secrets(detail or str(exc))[:240]}") from exc
+            try:
+                with _NO_REDIRECT_OPENER.open(retry_req, timeout=timeout) as resp:
+                    return _read_compat_response(resp)
+            except urllib.error.HTTPError as exc2:
+                raise RuntimeError(f"HTTP {exc2.code} on retry") from exc2
+            except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc2:
+                raise RuntimeError(redact_secrets(str(exc2))[:240]) from exc2
+        raise RuntimeError(f"HTTP {exc.code}: {redact_secrets(detail or str(exc))[:240]}") from exc
     except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
         raise RuntimeError(redact_secrets(str(exc))[:240]) from exc
-
-    data = json.loads(raw)
-    choices = data.get("choices") or []
-    if not choices:
-        raise RuntimeError("Empty choices in model response")
-    msg = choices[0].get("message") or {}
-    content = msg.get("content") or ""
-    if not content and msg.get("reasoning_content"):
-        content = msg.get("reasoning_content") or ""
-    usage = data.get("usage") or {}
-    ptok = int(usage.get("prompt_tokens") or 0)
-    ctok = int(usage.get("completion_tokens") or 0)
-    return str(content), ptok, ctok
 
 
 def _invoke_panel_member(
@@ -618,7 +687,7 @@ def parse_member_response(raw_text: str) -> dict[str, Any]:
             sev = "medium"
             low_body = body.lower()
             for candidate_sev in ("critical", "high", "medium", "low"):
-                if candidate_sev in low_body[:24]:
+                if re.search(rf"\b{candidate_sev}\b", low_body[:24]):
                     sev = candidate_sev
                     break
             findings.append({
@@ -877,7 +946,7 @@ def cmd_council(args, *, default_diff: bool = False) -> int:
     gateway_url = getattr(args, "gateway", None) or cfg.get("gateway_url") or DEFAULT_GATEWAY
     try:
         catalog = load_catalog(cfg, offline=True)
-    except (Exception, SystemExit):
+    except Exception:
         catalog = {"models": []}
 
     preset = getattr(args, "preset", "frontier")

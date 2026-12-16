@@ -67,6 +67,7 @@ class CircuitBreaker:
         self._lock = threading.Lock()
         self._failures: dict[str, int] = {}
         self._opened_at: dict[str, float] = {}
+        self._probing: set[str] = set()
 
     def is_open(self, model_id: str) -> bool:
         key = (model_id or "").strip().lower()
@@ -79,6 +80,20 @@ class CircuitBreaker:
             if (time.monotonic() - opened) < self.cooldown_seconds:
                 return True
             # Cooldown elapsed -> half-open probe allowed
+            return False
+
+    def allow_probe(self, model_id: str) -> bool:
+        """Single-flight half-open gate: allow one concurrent probe after cooldown."""
+        key = (model_id or "").strip().lower()
+        if not key:
+            return True
+        with self._lock:
+            opened = self._opened_at.get(key)
+            if opened is None:
+                return True
+            if (time.monotonic() - opened) >= self.cooldown_seconds and key not in self._probing:
+                self._probing.add(key)
+                return True
             return False
 
     def state(self, model_id: str) -> str:
@@ -100,12 +115,14 @@ class CircuitBreaker:
         with self._lock:
             self._failures.pop(key, None)
             self._opened_at.pop(key, None)
+            self._probing.discard(key)
 
     def record_failure(self, model_id: str) -> None:
         key = (model_id or "").strip().lower()
         if not key:
             return
         with self._lock:
+            self._probing.discard(key)
             if key in self._opened_at:
                 # Failed during half-open probe -> re-open immediately
                 self._opened_at[key] = time.monotonic()
@@ -238,14 +255,32 @@ def _create_e2ee_transport(upstream_url: str, upstream_key: str, e2ee_version: i
     return E2EETransport(upstream_url, upstream_key, e2ee_version=e2ee_version)
 
 
+def _has_unsafe_path_segments(path: str) -> bool:
+    """Iteratively decode percent-encoding and reject traversal/control chars."""
+    if "\\" in path or any(ord(c) < 0x20 or ord(c) == 0x7F for c in path):
+        return True
+    prev = path
+    for _ in range(3):
+        cur = urllib.parse.unquote(prev)
+        if "\\" in cur or any(ord(c) < 0x20 or ord(c) == 0x7F for c in cur):
+            return True
+        if any(seg in (".", "..") for seg in cur.split("/")):
+            return True
+        if cur == prev:
+            break
+        prev = cur
+    return False
+
+
 def _supports_e2ee_url(url: str) -> bool:
     raw = (url or "").strip()
     if not raw:
         return False
     parsed = urllib.parse.urlsplit(raw)
-    decoded = urllib.parse.unquote(parsed.path or "")
-    if "\\" in decoded or any(seg in (".", "..") for seg in decoded.split("/")):
+    raw_path = parsed.path or ""
+    if _has_unsafe_path_segments(raw_path):
         return False
+    decoded = urllib.parse.unquote(raw_path)
     norm = posixpath.normpath(decoded).rstrip("/").lower()
     return any(
         norm.endswith(sfx)
@@ -306,18 +341,28 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         if len(cl_values) == 0:
             self._reject(411, "Content-Length required")
             return None
-        if len(cl_values) > 1 or not cl_values[0].strip().isdigit():
+        cl_str = cl_values[0].strip() if len(cl_values) == 1 else ""
+        if len(cl_values) > 1 or not re.fullmatch(r"[0-9]+", cl_str):
             self._reject(400, "Invalid Content-Length")
             return None
-        n = int(cl_values[0].strip())
+        n = int(cl_str)
         if n > MAX_PROXY_REQUEST_BODY:
             self._reject(413, "Request payload too large")
             return None
-        raw = self.rfile.read(n)
-        if len(raw) != n:
+        deadline = time.monotonic() + 30.0
+        buf = bytearray()
+        while len(buf) < n:
+            if time.monotonic() >= deadline:
+                self._reject(408, "Request body read timed out")
+                return None
+            chunk = self.rfile.read(min(65536, n - len(buf)))
+            if not chunk:
+                break
+            buf.extend(chunk)
+        if len(buf) != n:
             self._reject(400, "Incomplete request body")
             return None
-        return raw
+        return bytes(buf)
 
     def _debug_log(self, event: dict):
         log_path = getattr(self.server, "debug_log_path", None)
@@ -424,10 +469,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         elif req_path.startswith("/v1/"):
             req_path = req_path[3:]
 
-        decoded = urllib.parse.unquote(req_path)
-        if "\\" in req_path or "\\" in decoded or any(ord(c) < 0x20 or ord(c) == 0x7F for c in decoded):
-            return None
-        if any(seg in (".", "..") for seg in decoded.split("/")):
+        if _has_unsafe_path_segments(req_path):
             return None
 
         base = self.server.upstream_parts
@@ -568,10 +610,10 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             and method == "POST"
             and body_bytes
             and primary_model
-            and breaker.is_open(primary_model)
+            and not breaker.allow_probe(primary_model)
         ):
             for cand in self._candidate_fallbacks(primary_model):
-                if breaker.is_open(cand):
+                if not breaker.allow_probe(cand):
                     continue
                 fb_body, fb_meta = self._rewrite_body_model(body_bytes, cand)
                 if fb_body is not None:
@@ -765,6 +807,13 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             else:
                 self.close_connection = True
 
+    @staticmethod
+    def _safe_int(val) -> int:
+        try:
+            return int(val or 0)
+        except (TypeError, ValueError):
+            return 0
+
     def _record_proxy_usage_json(self, data: bytes, meta: dict) -> None:
         peer = getattr(self.server, "ledger_peer", "")
         if not peer:
@@ -778,8 +827,8 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         usage = payload.get("usage")
         if not isinstance(usage, dict):
             return
-        ptok = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
-        ctok = int(usage.get("completion_tokens") or usage.get("output_tokens") or 0)
+        ptok = self._safe_int(usage.get("prompt_tokens") or usage.get("input_tokens"))
+        ctok = self._safe_int(usage.get("completion_tokens") or usage.get("output_tokens"))
         model = str(payload.get("model") or meta.get("model") or "").strip()
         if model and (ptok or ctok):
             caller = getattr(self.server, "ledger_caller", "") or "connect"
@@ -803,8 +852,8 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 continue
             if isinstance(payload, dict) and isinstance(payload.get("usage"), dict):
                 usage = payload["usage"]
-                ptok = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
-                ctok = int(usage.get("completion_tokens") or usage.get("output_tokens") or 0)
+                ptok = self._safe_int(usage.get("prompt_tokens") or usage.get("input_tokens"))
+                ctok = self._safe_int(usage.get("completion_tokens") or usage.get("output_tokens"))
                 model = str(payload.get("model") or meta.get("model") or "").strip()
                 if model and (ptok or ctok):
                     caller = getattr(self.server, "ledger_caller", "") or "connect"

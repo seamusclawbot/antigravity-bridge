@@ -1,8 +1,28 @@
 # Changelog
 
-All notable changes to `nearai-antigravity` are documented in this file.
+All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [2.0.0] - 2026-12-16
+
+### Added
+- **Modular `src/agy_bridge/` Package & `agy-bridge` CLI (Phase V2.0):**
+  - Reorganized the stdlib-only runtime (`dependencies = []`, Python 3.10+) into `agy_bridge.{core,peers,workflows,attestation,cli}` with `agy-bridge` as primary CLI and `nearai-agy` / `nearai_agy.py` preserved as zero-regression compatibility shims.
+- **Dynamic Frontier Refresh, Trust-Tier Fallback & Two-Layer DLP (Phase V2.1):**
+  - Added floating `latest:*` selectors (`latest:openai/gpt-*-astra`, `latest:anthropic/claude-fable-*`, `latest:z-ai/glm-*`) and `agy-bridge refresh-frontiers`.
+  - Added `CircuitBreaker` + automatic `GatewayProxy` failover on HTTP `429`/`502`/`503`/`504` with strict trust-tier enforcement (TEE models never fail over to non-TEE providers).
+  - Added Layer A deterministic secret scanner (`--dlp off|warn|redact|block`, `--strict-dlp`) and opt-in Layer B TEE semantic gate (`--privacy-filter` via `openai/privacy-filter`).
+- **Multi-Model Adversarial Review & Unified Cross-Peer Ledger (Phase V2.2):**
+  - Added `agy-bridge council` / `agy-bridge diff-review` (`--preset frontier|tee-security|fast`, `--tee-only`) with concurrent fan-out, consensus/unique-catch synthesis, and `agy-council` plugin skill.
+  - Extended `usage_ledger.jsonl` with `peer` attribution and `estimated_savings_usd`, plus `agy-bridge ledger [--by-peer] [--since 30d]`.
+- **Universal Provider Presets & Peer 4/5 Bridges (Phase V2.3):**
+  - Added `agy-bridge connect <preset>` for `ollama`, `mlx`, `lmstudio`, `llama-server`, `openrouter`, `openai`, and `anthropic`.
+  - Added Peer 4 (`agy-bridge codex`) and Peer 5 (`agy-bridge claude`) dual-auth status, plugin installers, and `doctor` diagnostics.
+- **Private Non-Chat TEE Utilities (Phase V2.4):**
+  - Added `agy-bridge vision` (`Qwen/Qwen3-VL-30B-A3B-Instruct` + `agy-vision` skill), `agy-bridge search index|query` (`Qwen/Qwen3-Embedding-0.6B` + `Qwen/Qwen3-Reranker-0.6B` with `.gitignore`-aware & secret-excluding local SQLite index), and `agy-bridge transcribe` (`openai/whisper-large-v3`), all enforcing strict TEE model routing.
+- **Dual-Peer Audit & Hardening (Phase V2.5):**
+  - Audited `src/agy_bridge/` via `agy-bridge council --preset tee-security`, `nearai-agent-runner --stream --tee`, and `grok-live` (`grok-4.7`), and remediated verified findings across `privacy.py` (redacted finding previews, overlapping span union merge, expanded outbound key coverage, strict bool parsing), `proxy.py` (bounded chunked request-body deadline, fixpoint double-percent-encoding traversal check, single-flight half-open `CircuitBreaker.allow_probe()`, ASCII `Content-Length`, safe usage ints), `council.py` (SSE streaming support, git option-injection guard, word-boundary severity matching), `search.py` (per-batch SQLite commits, embedding dimensionality/finiteness checks, rerank deduplication, ANSI preview sanitization), `vision.py`/`transcribe.py` (safe JSON/usage parsing, multipart boundary collision & backslash sanitization), `ledger.py` (corrupt-line tolerance), and `peers/local.py` (child env key stripping, `OLLAMA_HOST` validation, `--api-key-env` naming guard, `OSError` spawn handling).
 
 ## [1.3.2] - 2026-12-14
 

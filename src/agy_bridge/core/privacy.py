@@ -34,21 +34,39 @@ _OUTBOUND_TEXT_KEYS = frozenset({
     "prompt",
     "instructions",
     "system",
+    "tools",
+    "functions",
+    "metadata",
+    "extra_body",
 })
+
+
+def _mask_secret_preview(val: str) -> str:
+    """Return a non-sensitive redacted preview for DLP finding metadata."""
+    if not val:
+        return "[REDACTED]"
+    if len(val) <= 8:
+        return "[REDACTED]"
+    return val[:4] + "...[REDACTED]"
 
 
 def normalize_dlp_mode(mode: str | None, *, strict: bool = False) -> str:
     """Validate and normalize a DLP mode string."""
+    if mode is not None and str(mode).strip():
+        cleaned = str(mode).strip().lower()
+        if cleaned not in DLP_MODES:
+            raise ValueError("Unsupported DLP mode %r (expected one of %s)" % (mode, ", ".join(DLP_MODES)))
+    else:
+        cleaned = DEFAULT_DLP_MODE
     if strict:
         return "block"
-    cleaned = (mode or DEFAULT_DLP_MODE).strip().lower()
-    if cleaned not in DLP_MODES:
-        raise ValueError("Unsupported DLP mode %r (expected one of %s)" % (mode, ", ".join(DLP_MODES)))
     return cleaned
 
 
 def provider_trust_class(model: dict) -> str:
     """Classify provider conservatively for incident-aware filtering."""
+    if not isinstance(model, dict):
+        return "unknown"
     provider = (model.get("provider_type") or "").strip().lower()
     if provider in {"vllm", "chutes", "tinfoil"}:
         return "tee"
@@ -183,7 +201,7 @@ def scan_text_for_secrets(text: str) -> list[dict[str, Any]]:
                 "kind": kind,
                 "start": m.start(),
                 "end": m.end(),
-                "match": m.group(0),
+                "match": _mask_secret_preview(m.group(0)),
             })
     for m in _ASSIGNMENT_RE.finditer(text):
         val = m.group(1)
@@ -192,17 +210,18 @@ def scan_text_for_secrets(text: str) -> list[dict[str, Any]]:
                 "kind": "high_entropy_assignment",
                 "start": m.start(1),
                 "end": m.end(1),
-                "match": val,
+                "match": _mask_secret_preview(val),
             })
 
-    # Deduplicate overlapping spans (earliest start, longest span wins)
+    # Merge overlapping spans (earliest start, union of overlapping intervals)
     raw_hits.sort(key=lambda h: (h["start"], -(h["end"] - h["start"])))
     merged: list[dict[str, Any]] = []
-    last_end = -1
     for hit in raw_hits:
-        if hit["start"] >= last_end:
+        if not merged or hit["start"] >= merged[-1]["end"]:
             merged.append(hit)
-            last_end = hit["end"]
+        elif hit["end"] > merged[-1]["end"]:
+            merged[-1]["end"] = hit["end"]
+            merged[-1]["match"] = _mask_secret_preview(text[merged[-1]["start"]:merged[-1]["end"]])
     return merged
 
 
@@ -221,7 +240,9 @@ def redact_text_secrets(text: str) -> tuple[str, list[dict[str, Any]]]:
     return "".join(parts), hits
 
 
-def _walk_outbound(value: Any, *, redact: bool, findings: list[dict[str, Any]]) -> Any:
+def _walk_outbound(value: Any, *, redact: bool, findings: list[dict[str, Any]], depth: int = 0) -> Any:
+    if depth > 32:
+        return value
     if isinstance(value, str):
         if redact:
             cleaned, hits = redact_text_secrets(value)
@@ -230,9 +251,9 @@ def _walk_outbound(value: Any, *, redact: bool, findings: list[dict[str, Any]]) 
         findings.extend(scan_text_for_secrets(value))
         return value
     if isinstance(value, list):
-        return [_walk_outbound(item, redact=redact, findings=findings) for item in value]
+        return [_walk_outbound(item, redact=redact, findings=findings, depth=depth + 1) for item in value]
     if isinstance(value, dict):
-        return {k: _walk_outbound(v, redact=redact, findings=findings) for k, v in value.items()}
+        return {k: _walk_outbound(v, redact=redact, findings=findings, depth=depth + 1) for k, v in value.items()}
     return value
 
 
@@ -326,13 +347,19 @@ def check_privacy_filter_tee(
     if not isinstance(data, dict):
         return {"checked": False, "flagged": False, "categories": [], "error": "non-object response"}
 
-    flagged = bool(
-        data.get("flagged")
-        or data.get("sensitive")
-        or data.get("is_sensitive")
-        or data.get("has_pii")
-        or (str(data.get("label") or "").strip().lower() in ("sensitive", "pii", "secret", "block", "unsafe"))
-    )
+    def _strict_bool(val: Any) -> bool | None:
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, (int, float)):
+            return bool(val)
+        if isinstance(val, str):
+            low = val.strip().lower()
+            if low in ("true", "1", "yes"):
+                return True
+            if low in ("false", "0", "no", ""):
+                return False
+        return None
+
     cats_raw = data.get("categories") or data.get("labels") or data.get("entities") or []
     categories: list[str] = []
     if isinstance(cats_raw, list):
@@ -343,4 +370,8 @@ def check_privacy_filter_tee(
                 categories.append(str(c["label"]))
     elif isinstance(cats_raw, dict):
         categories = [str(k) for k, v in cats_raw.items() if v]
+
+    explicit_flags = [_strict_bool(data.get(k)) for k in ("flagged", "sensitive", "is_sensitive", "has_pii")]
+    label_flagged = str(data.get("label") or "").strip().lower() in ("sensitive", "pii", "secret", "block", "unsafe")
+    flagged = any(f is True for f in explicit_flags) or label_flagged or bool(categories)
     return {"checked": True, "flagged": flagged, "categories": categories, "error": ""}

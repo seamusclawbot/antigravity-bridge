@@ -1,8 +1,10 @@
-# User Guide: NEAR AI Models in Antigravity (CLI, IDE & Desktop App)
+# User Guide: Antigravity Bridge (`agy-bridge`) — NEAR AI, Local & Multi-Peer Models in Antigravity (CLI, IDE & Desktop App)
 
 A practical guide to running **Antigravity CLI (`agy`)**, **Antigravity IDE**,
-and **Antigravity Desktop App** against **NEAR AI Cloud** instead of, or
-alongside, the models they ship with.
+and **Antigravity Desktop App** against **NEAR AI Cloud** (v2.0 `agy-bridge`,
+with backwards-compatible `nearai-agy` / `./nearai_agy.py` shims) as well as
+universal provider presets (`ollama`, `mlx`, `lmstudio`, `llama-server`,
+`openrouter`, `openai`, `anthropic`), Google Colab GPUs, Grok, Codex, and Claude Code.
 
 - **Audience:** anyone who wants to use Antigravity with private TEE or open-weight models.
 - **Time to first launch:** about two minutes.
@@ -11,12 +13,13 @@ alongside, the models they ship with.
 
 > [!TIP]
 > **60-Second Out-of-the-Box Start (Zero Learning Curve):**
-> 1. **Set your key:** `./nearai_agy.py init` *(prompts `[y/N]` before saving to mode-0600 `config.json`, or just `export NEAR_AI_KEY="sk-..."`)*
+> 1. **Set your key:** `agy-bridge init` *(or `./nearai_agy.py init` — prompts `[y/N]` before saving to mode-0600 `config.json`, or just `export NEAR_AI_KEY="sk-..."`)*
 > 2. **Launch immediately (pick one):**
->    - **CLI (Frontier / Qwen):** `./bin/nearai-frontier` or `./bin/nearai-qwen`
+>    - **CLI (Frontier / Qwen):** `./bin/nearai-frontier` or `./bin/nearai-qwen` (or `agy-bridge connect ollama`)
 >    - **IDE / Desktop App (side-by-side):** `./bin/nearai-ide-frontier --isolated .` or `./bin/nearai-app-qwen --isolated` *(keep the terminal open until you quit so the local proxy tears down cleanly)*
 >    - **TEE-only (`private` profile):** `./bin/nearai-private-check` then `./bin/nearai-private --allow-unverified`
->    - **Hybrid Mode (keep Gemini + add NEAR AI specialist subagents):** `./nearai_agy.py pro setup` then open a fresh chat in CLI, IDE, or Desktop App.
+>    - **Hybrid Mode (keep Gemini + add NEAR AI specialist subagents):** `agy-bridge pro setup` then open a fresh chat in CLI, IDE, or Desktop App.
+>    - **v2.0 Workflows:** `agy-bridge diff-review --staged`, `agy-bridge vision`, `agy-bridge search`, `agy-bridge transcribe`, `agy-bridge ledger --by-peer --since 30d`.
 
 > [!NOTE]
 > This guide doubles as a storyboard. Section 9 maps each part to a short video

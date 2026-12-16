@@ -142,8 +142,22 @@ def record_ledger_entry(
         }
         _append_private_line(LEDGER_PATH, json.dumps(entry) + "\n")
         return entry
-    except (Exception, SystemExit):
+    except Exception:
         return {}
+
+
+def _safe_int(val: Any, default: int = 0) -> int:
+    try:
+        return int(val or 0)
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    try:
+        return float(val or 0.0)
+    except (TypeError, ValueError):
+        return default
 
 
 def load_ledger_entries(since: str | None = None, *, now: float | None = None) -> list[dict[str, Any]]:
@@ -152,15 +166,18 @@ def load_ledger_entries(since: str | None = None, *, now: float | None = None) -
         return []
     cutoff = parse_since_cutoff(since, now=now)
     entries: list[dict[str, Any]] = []
-    with open(LEDGER_PATH, "r", encoding="utf-8") as fh:
+    with open(LEDGER_PATH, "r", encoding="utf-8", errors="replace") as fh:
         for line in fh:
             line = line.strip()
             if not line:
                 continue
-            item = json.loads(line)
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
             if not isinstance(item, dict):
                 continue
-            ts = float(item.get("timestamp") or 0.0)
+            ts = _safe_float(item.get("timestamp"), 0.0)
             if cutoff is not None and ts < cutoff:
                 continue
             norm = dict(item)
@@ -169,10 +186,10 @@ def load_ledger_entries(since: str | None = None, *, now: float | None = None) -
                 caller=str(item.get("caller") or ""),
                 peer=item.get("peer"),
             )
-            norm["prompt_tokens"] = int(item.get("prompt_tokens") or 0)
-            norm["completion_tokens"] = int(item.get("completion_tokens") or 0)
-            norm["cost_usd"] = float(item.get("cost_usd") or 0.0)
-            norm["estimated_savings_usd"] = float(item.get("estimated_savings_usd") or 0.0)
+            norm["prompt_tokens"] = _safe_int(item.get("prompt_tokens"), 0)
+            norm["completion_tokens"] = _safe_int(item.get("completion_tokens"), 0)
+            norm["cost_usd"] = _safe_float(item.get("cost_usd"), 0.0)
+            norm["estimated_savings_usd"] = _safe_float(item.get("estimated_savings_usd"), 0.0)
             entries.append(norm)
     return entries
 
