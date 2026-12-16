@@ -1,4 +1,4 @@
-# Video Storyboard & Voiceover Script: Private Agentic Coding with NEAR AI & Antigravity
+# Video Storyboard & Voiceover Script: Private Agentic Coding with Antigravity Bridge (`v2.1.0`)
 
 **Target Length:** ~4 minutes 30 seconds  
 **Resolution:** 1080p60 or 4K, 16:9  
@@ -40,7 +40,7 @@
 **On Screen:**
 - Clean terminal. Type:
   ```bash
-  ./nearai_agy.py verify Qwen/Qwen3.8-27B
+  agy-bridge verify Qwen/Qwen3.8-27B
   ```
 - Output prints:
   ```
@@ -68,16 +68,17 @@
 **On Screen:**
 - Terminal:
   ```bash
-  git clone https://github.com/seamusclawbot/nearai-antigravity.git && cd nearai-antigravity
-  ./nearai_agy.py init
-  ./nearai_agy.py doctor
+  git clone https://github.com/seamusclawbot/antigravity-bridge.git && cd antigravity-bridge
+  python3 -m venv .venv && ./.venv/bin/pip install --no-deps -e .
+  agy-bridge init
+  agy-bridge doctor
   ```
-- Terminal outputs health summary showing Python 3.13, agy CLI detected, API key present, settings synchronized, and 0 external dependencies.
+- Terminal outputs health summary showing Python 3.13, `agy` CLI/IDE/App detected, API key present, settings synchronized, peer bridges, and 0 external runtime dependencies.
 
 **Voiceover:**
-> *"Getting started takes under two minutes. Clone the repo and run `init`. It prompts for your NEAR AI API key and stores it securely with 0600 file permissions.*  
-> *The entire tool is written in zero-dependency Python standard library — no pip packages, no external daemons.*  
-> *Running `doctor` verifies your local Antigravity binary, checks settings budgets, and inspects pre-built launchers."*
+> *"Getting started takes under two minutes. Clone Antigravity Bridge, install the zero-dependency package, and run `init`. It prompts for your NEAR AI API key and stores it securely with 0600 file permissions.*  
+> *The entire core is written in pure Python standard library — no third-party runtime packages, no external daemons.*  
+> *Running `doctor` verifies your local Antigravity binaries, checks context-window budgets, inspects peer plugins, and validates pre-built launchers."*
 
 ---
 
@@ -93,30 +94,31 @@
   `10 of 32 slots` and `models are re-validated against the catalog at launch`.
 - Next, run:
   ```bash
-  ./nearai_agy.py probe --tools-only
+  agy-bridge probe --tools-only
   ```
 - Display the grouped failure analysis (`incompatible`, `reasoning_effort`, `route`).
 
 **Voiceover:**
-> *"Now for the practical reality that makes a tool necessary.*  
+> *"Now for the practical reality that makes a bridge necessary.*  
 > *Antigravity hard-caps custom gateway models at 32 entries, silently discarding anything past the 32nd model. Yet NEAR AI serves over 60 models.*  
 > *Furthermore, catalog membership does not guarantee a model is usable by an agent. Many models reject function-calling or require parameter shims.*  
-> *`nearai_agy.py` probes every candidate with realistic OpenAI function-calling schemas, shims parameters like `reasoning_effort` for Anthropic models via a transparent local loopback, and packages working models into clean, self-healing launchers."*
+> *`agy-bridge` probes every candidate with realistic OpenAI function-calling schemas, shims parameters like `reasoning_effort` via a transparent local loopback with trust-tier-preserving failover and two-layer DLP, and packages working models into clean, self-healing launchers."*
 
 ---
 
-## Segment 6: Hybrid Orchestration with Gemini (Method 2) (3:30 – 4:10)
+## Segment 6: Multi-Peer Hybrid Orchestration, Council & MCP (3:30 – 4:10)
 
 **On Screen:**
 - Terminal:
   ```bash
-  ./nearai_agy.py pro setup
-  ./nearai_agy.py pro list
+  agy-bridge pro setup
+  agy-bridge council --preset tee-security --staged
+  agy-bridge mcp-serve --print-config
   ```
-- Display installed subagents: `nearai-private`, `nearai-uncensored`, `nearai-claude`, `nearai-deepseek`.
+- Display installed subagents: `nearai-private`, `nearai-uncensored`, `nearai-claude`, `nearai-deepseek`, plus peer bridges (`codex`, `grok`, `colab-hf`, `lobster`).
 - Terminal demonstration of dynamic recommender:
   ```bash
-  ./nearai_agy.py pro recommend "audit cryptographic timing leaks in token comparator"
+  agy-bridge pro recommend "audit cryptographic timing leaks in token comparator"
   ```
 - Show empirical latency and cost output.
 - Next, launch Antigravity:
@@ -126,13 +128,12 @@
 - Show Google Gemini operating as primary orchestrator, then delegating a sensitive cryptographic check to subagent `nearai-private`.
 
 **Voiceover:**
-> *"If you don't want to replace Gemini, you don't have to. With Method 2 — Agy Pro Hybrid Mode — Google Gemini remains your primary orchestrator in Antigravity, retaining its 1-million-token context and native workspace tools.*  
-> *Gemini then delegates specialized tasks to NEAR AI subagents:*  
+> *"If you don't want to replace Gemini, you don't have to. With Hybrid Mode, Google Gemini remains your primary orchestrator in Antigravity, retaining its 1-million-token context and native workspace tools.*  
+> *Gemini then delegates specialized tasks across peers:*  
 > *- Confidential security audits go to `nearai-private` inside the hardware TEE.*  
 > *- Vulnerability fuzzing goes to `nearai-uncensored` without refusal interruptions.*  
-> *- Deep AST refactoring delegates to `nearai-claude`.*  
-> *- And math proofs run on `nearai-deepseek` at fractions of a cent.*  
-> *Our dynamic recommender benchmarks models empirically, tracking exact token costs and latency for every task domain."*
+> *- Deep AST refactoring delegates to `nearai-claude` or `codex-astra`, and math proofs run on `nearai-deepseek` at fractions of a cent.*  
+> *You can even run multi-model adversarial `council` reviews on your staged git diff, connect local Ollama/MLX/llama-server endpoints, or expose TEE preflight, DLP, and council over `agy-bridge mcp-serve` to Codex and Claude Code."*
 
 ---
 
@@ -143,7 +144,7 @@
   - `Qwen/Qwen3.8-27B-abliterated`
   - `deepseek-ai/DeepSeek-V4.1-Flash-1017-abliterated`
 - End card showing:
-  - GitHub Repository: `https://github.com/seamusclawbot/nearai-antigravity`
+  - GitHub Repository: `https://github.com/seamusclawbot/antigravity-bridge`
   - Documentation: `ExecutiveBrief.md` & `UserGuide.md`
   - NEAR AI Docs: `https://docs.near.ai/cloud/private-inference`
 

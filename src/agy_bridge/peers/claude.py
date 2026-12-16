@@ -67,7 +67,7 @@ def detect_claude_auth(
     )
 
 
-def render_claude_plugin_json(version: str = "2.0.0") -> str:
+def render_claude_plugin_json(version: str = "2.1.0") -> str:
     manifest = {
         "name": CLAUDE_PLUGIN_NAME,
         "displayName": "Claude Code & Anthropic Peer",

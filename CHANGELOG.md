@@ -4,6 +4,20 @@ All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-16
+
+### Added
+- **Outbound Stdio MCP Server (`agy-bridge mcp-serve`, Phase V2.6):**
+  - Added stdlib-only `McpServer` (`src/agy_bridge/workflows/mcp_server.py`) over newline-delimited JSON-RPC 2.0 stdio (`4 MiB` per-line framing bounds) exposing `tee_attestation_preflight`, `privacy_filter`, and `council_review` for external coding tools (Codex CLI, Claude Code, Cursor, Zed, Antigravity), plus `--print-config`.
+
+### Changed & Fixed
+- **GPT-6.3 Astra Persistent-State & Workflow Hardening:**
+  - Added shared `_sync_lock` (`fcntl.flock` + `threading.Lock`), two-file pre-commit staging, and automatic `settings.json` rollback on `jetski_state.pbtxt` failure in `core/settings_sync.py`.
+  - Added schema v2 + gateway identity validation, `_probe_cache_lock` merge protection, and `_should_reprobe()` precedence fix in `core/catalog.py` and `peers/nearai.py`.
+  - Added monotonic workflow deadline in `workflows/council.py`, narrowed `record_ledger_entry()` error handling + `get_ledger_health()` in `core/ledger.py` (`doctor`), `types.ModuleType` namespace filtering in `nearai_agy.py`, `NotificationTimeoutSeconds: 300` guardrails in `codex-astra`, and isolated wheel `dist-test` CI job.
+- **Repository & Package Rename:**
+  - Renamed repository and package references from `nearai-antigravity` to `antigravity-bridge` (`agy-bridge` primary CLI, with `nearai-agy` / `nearai_agy.py` compatibility shims preserved).
+
 ## [2.0.0] - 2026-12-16
 
 ### Added

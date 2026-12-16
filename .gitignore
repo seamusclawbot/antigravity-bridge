@@ -20,3 +20,4 @@ build/
 config.json
 *.key
 ResumeWork.md
+bin/nearai-custom

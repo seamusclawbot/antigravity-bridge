@@ -67,7 +67,7 @@ def detect_codex_auth(
     )
 
 
-def render_codex_plugin_json(version: str = "2.0.0") -> str:
+def render_codex_plugin_json(version: str = "2.1.0") -> str:
     manifest = {
         "name": CODEX_PLUGIN_NAME,
         "displayName": "OpenAI Codex & GPT-6.3 Astra Peer",

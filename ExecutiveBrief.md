@@ -43,12 +43,13 @@ This repository provides two turnkey architectures connecting Google Antigravity
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │                 METHOD 2: HYBRID ORCHESTRATOR MODE (AGY PRO)                │
 │                                                                             │
-│  User ───> Gemini 3.5 Pro/Flash ───> Subagent Router ───> NEAR AI Subagent  │
-│            (Primary Orchestrator)     (Agy Pro Plugin)     (Specialist TEE) │
+│  User ───> Gemini (Primary) ───> Subagent Router ───> NEAR AI / Peer Agents │
+│            (Orchestrator)        (Peer Plugins)       (TEE / Cloud / Local) │
 │  • Native Gemini manages 1M+ context window, workspace tools & UI.         │
 │  • Seamlessly delegates sensitive code audits to hardware TEE subagents.   │
 │  • Seamlessly delegates exploit simulations to refusal-free models.        │
 │  • Seamlessly delegates math & micro-optimizations to DeepSeek at pennies.  │
+│  • Routes across peers (codex, grok, colab-hf, lobster) with Two-Layer DLP.│
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -68,26 +69,28 @@ This repository provides two turnkey architectures connecting Google Antigravity
 
 ---
 
-## 5. Engineering Safeguards & Stdlib Core
+## 5. Engineering Safeguards, Stdlib Core & v2 Workflows
 
-The integration engine (`nearai_agy.py`) focuses on predictable, offline-tested behavior:
-- **Zero Third-Party Core Dependencies:** 100% Python standard library (Python 3.10+; optional `[verifiers]` and `[e2ee]` extras).
-- **Automated Context Window Safeguard:** Synchronizes positive model context budgets in Antigravity settings with atomic `.bak` backups to prevent the `ErrNoMessagesFit` compaction crash.
-- **Live Tool-Calling Probes:** Includes a live probe (`probe --validate-tools`) to test models against OpenAI structured `tool_calls` schemas (`read_file`).
-- **Empirical Benchmarking & Dynamic Routing:** Includes an evaluator measuring pass rates, roundtrip latency, and dollar-per-task estimates across 5 task domains.
-- **Offline CI Suite:** 126 offline unit and security-hygiene tests passing across Python 3.10–3.13.
+The modular integration engine (`src/agy_bridge/`, with `agy-bridge` as the primary CLI and `nearai_agy.py` / `nearai-agy` preserved as compatibility shims) focuses on predictable, offline-tested behavior:
+- **Zero Third-Party Core Dependencies:** 100% Python standard library (Python 3.10+, `dependencies = []`; optional `[verifiers]` and `[e2ee]` extras).
+- **Automated Context Window Safeguard:** Synchronizes positive model context budgets in Antigravity settings with atomic `.bak` backups and rollback protection to prevent the `ErrNoMessagesFit` compaction crash.
+- **Trust-Tier Failover & Two-Layer DLP:** `GatewayProxy` enforces circuit-breaker failover that never downgrades a TEE model to a non-TEE provider, paired with Layer A deterministic secret scanning (`--dlp warn|redact|block`) and opt-in Layer B TEE semantic classification (`--privacy-filter`).
+- **Multi-Model Council & Private TEE Utilities:** Concurrent adversarial review (`agy-bridge council` / `diff-review`), private TEE `vision`, semantic `search`, and `transcribe`, universal provider presets (`agy-bridge connect <preset>`), and an outbound stdio MCP server (`agy-bridge mcp-serve`).
+- **Live Tool-Calling Probes & Unified Ledger:** Includes `probe --validate-tools` for structured `tool_calls` verification and `agy-bridge ledger --by-peer` for cross-peer spend/savings tracking.
+- **Offline CI Suite:** 178 offline unit and security-hygiene tests (168 core stdlib + 10 optional verifier/E2EE) passing across Python 3.10–3.13, plus isolated wheel `dist-test`.
 
 ---
 
 ## 6. Quickstart: 60 Seconds to First Launch
 
 ```bash
-# 1. Clone & Configure (asks [y/N] before saving key to mode-0600 config.json)
-git clone https://github.com/seamusclawbot/nearai-antigravity.git && cd nearai-antigravity
-./nearai_agy.py init
+# 1. Clone, Install CLI & Configure (asks [y/N] before saving key to mode-0600 config.json)
+git clone https://github.com/seamusclawbot/antigravity-bridge.git && cd antigravity-bridge
+python3 -m venv .venv && ./.venv/bin/pip install --no-deps -e .
+agy-bridge init
 
 # 2. Collect keyless attestation evidence before sending credentials
-./nearai_agy.py verify Qwen/Qwen3.8-27B
+agy-bridge verify Qwen/Qwen3.8-27B
 
 # 3. Launch immediately (CLI, IDE, or Desktop App)
 ./bin/nearai-frontier                      # CLI (32 frontier models incl. Claude)
@@ -95,9 +98,11 @@ git clone https://github.com/seamusclawbot/nearai-antigravity.git && cd nearai-a
 ./bin/nearai-private-check                 # Cryptographic TDX/GPU/signature preflight
 ./bin/nearai-private --allow-unverified    # Opt-in TEE-only profile
 
-# 4. Or Enable Method 2 (Gemini Hybrid Orchestration with NEAR AI Subagents)
-./nearai_agy.py pro setup
-agy  # Gemini automatically delegates to nearai-private, nearai-deepseek, etc.
+# 4. Or Enable Hybrid Multi-Peer Orchestration, Council & MCP
+agy-bridge pro setup
+agy-bridge council --preset tee-security --staged
+agy-bridge connect ollama                  # Also: mlx, lmstudio, openrouter, openai, anthropic
+agy-bridge mcp-serve --print-config        # Outbound stdio MCP for Codex/Claude Code/Cursor
 ```
 
 ---
