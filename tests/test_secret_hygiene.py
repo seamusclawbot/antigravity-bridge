@@ -29,6 +29,7 @@ ALLOWED_TEST_PLACEHOLDERS = {
     "sk-test-real-key-12345",
     "sk-ephemeral-env-key",
     "sk-fake-example.invalid",
+    "sk-ant-api03-abcdefghijklmnopqrstuvwxyz123456",
 }
 
 LOCAL_HOME_PATH_RE = re.compile(r"(?:/Users/(?!you\b)[A-Za-z0-9._-]+|/home/(?!you\b|user\b)[A-Za-z0-9._-]+)")

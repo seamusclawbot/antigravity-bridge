@@ -28,8 +28,11 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from agy_bridge.attestation.evidence import redact_secrets
+from agy_bridge.peers import claude as claude_peer
+from agy_bridge.peers import codex as codex_peer
 from agy_bridge.peers import colab as colab_hf
 from agy_bridge.peers import grok as grok_peer
+from agy_bridge.peers import local as local_peer
 from agy_bridge.core import catalog as _catalog
 from agy_bridge.core import config as _config
 from agy_bridge.core import launchers as _launchers
@@ -65,7 +68,7 @@ from agy_bridge.core.settings_sync import (
     AGY_SETTINGS_PATH, AGY_STATE_PATH, sync_custom_models,
     validate_custom_models_configured,
 )
-from agy_bridge.peers.local import cmd_local_model_run
+from agy_bridge.peers.local import CONNECT_PRESET_NAMES, cmd_connect, cmd_local_model_run
 from agy_bridge.peers.nearai import (
     PRO_PLUGIN_GLOBAL_DIR, _evaluate_attestation_route, cmd_attest_evidence,
     cmd_attest_route_check, cmd_pro_add, cmd_pro_benchmark, cmd_pro_exec,
@@ -605,6 +608,9 @@ def cmd_doctor(args) -> int:
 
     colab_hf.print_colab_doctor_section()
     grok_peer.print_grok_doctor_section()
+    local_peer.print_doctor_section()
+    codex_peer.print_doctor_section()
+    claude_peer.print_doctor_section()
 
     try:
         from agy_bridge.attestation.verifiers.e2ee import e2ee_sdk_version, is_e2ee_available
@@ -1362,6 +1368,7 @@ def main(argv=None) -> int:
     )
     p_local_run.add_argument("--url", required=True, help="OpenAI-compatible base URL (e.g., http://127.0.0.1:8080/v1 or https://<tunnel>/v1)")
     p_local_run.add_argument("--model", help="model name (or comma-separated list); if omitted, auto-discovers from GET <url>/models")
+    p_local_run.add_argument("--fallback", help="comma-separated fallback model IDs for automatic GatewayProxy failover")
     p_local_run.add_argument("--context", type=int, default=4096, help="context window tokens for settings.json budget sync (default: 4096)")
     p_local_run.add_argument("--max-output", dest="max_output", type=int, help="max output tokens (clamped to <= context/2 to prevent ErrNoMessagesFit)")
     p_local_run.add_argument("--api-key", dest="api_key", help="optional upstream bearer token (prefer --api-key-env to avoid shell history exposure)")
@@ -1378,6 +1385,32 @@ def main(argv=None) -> int:
     p_local_run.add_argument("--json", dest="json_out", action="store_true", help="emit dry-run plan as JSON")
     p_local_run.add_argument("agy_args", nargs=argparse.REMAINDER, help="extra arguments forwarded to Antigravity")
     p_local_run.set_defaults(func=cmd_local_model_run)
+
+    p_connect = sub.add_parser(
+        "connect",
+        parents=[common],
+        help="connect a universal provider preset (ollama, mlx, lmstudio, llama-server, openrouter, openai, anthropic) to Antigravity",
+    )
+    p_connect.add_argument("preset", choices=CONNECT_PRESET_NAMES, help="provider preset name")
+    p_connect.add_argument("--url", help="override preset upstream OpenAI-compatible base URL")
+    p_connect.add_argument("--model", help="model name (or comma-separated list); if omitted, auto-discovers from provider")
+    p_connect.add_argument("--fallback", help="comma-separated fallback model IDs for automatic GatewayProxy failover")
+    p_connect.add_argument("--context", type=int, default=None, help="context window tokens for settings.json budget sync")
+    p_connect.add_argument("--max-output", dest="max_output", type=int, help="max output tokens (clamped to <= context/2)")
+    p_connect.add_argument("--api-key", dest="api_key", help="optional upstream bearer token (prefer --api-key-env)")
+    p_connect.add_argument("--api-key-env", dest="api_key_env", help="override environment variable name for upstream bearer token")
+    p_connect.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow http:// for private RFC1918 or .local LAN hosts")
+    p_connect.add_argument("--target", choices=LAUNCH_TARGETS, default="cli", help="Antigravity target: cli (default), ide, or app")
+    p_connect.add_argument("--isolated", action="store_true", help="launch IDE/Desktop App with an isolated --user-data-dir")
+    p_connect.add_argument("--debug-proxy", dest="debug_proxy", action="store_true", help="write redacted proxy request/response diagnostics JSONL")
+    p_connect.add_argument("--proxy-log", dest="proxy_log", help="explicit file path for redacted proxy debug JSONL")
+    p_connect.add_argument("--dlp", choices=DLP_MODES, default=None, help="local outbound secret scanner mode on non-TEE routes (default: warn)")
+    p_connect.add_argument("--strict-dlp", dest="strict_dlp", action="store_true", help="shorthand for --dlp block")
+    p_connect.add_argument("--privacy-filter", dest="privacy_filter", action="store_true", help="enable Layer B TEE semantic check via openai/privacy-filter")
+    p_connect.add_argument("--dry-run", dest="dry_run", action="store_true", help="validate preset, token budget, and settings without launching Antigravity")
+    p_connect.add_argument("--json", dest="json_out", action="store_true", help="emit dry-run plan as JSON")
+    p_connect.add_argument("agy_args", nargs="*", help="extra arguments forwarded to Antigravity (after --)")
+    p_connect.set_defaults(func=cmd_connect)
 
     p_grok = sub.add_parser("grok", parents=[common], help="manage Grok (xAI) Peer 3 plugin and dual auth detection")
     grok_sub = p_grok.add_subparsers(dest="grok_command")
@@ -1408,6 +1441,48 @@ def main(argv=None) -> int:
     p_grok_doctor.add_argument("--path", help="custom plugin directory to inspect")
     p_grok_doctor.set_defaults(func=grok_peer.cmd_grok_doctor)
 
+    def _register_peer_cli(cmd_name: str, sub_attr: str, help_text: str, plugin_label: str, mod, prefix: str):
+        p_peer = sub.add_parser(cmd_name, parents=[common], help=help_text)
+        peer_sub = p_peer.add_subparsers(dest=sub_attr)
+
+        p_st = peer_sub.add_parser("status", parents=[common], help=f"inspect {plugin_label} auth and plugin")
+        p_st.add_argument("--workspace", action="store_true", help=f"check workspace (.agents/plugins/{plugin_label})")
+        p_st.add_argument("--path", help="custom plugin directory to inspect")
+        p_st.add_argument("--json", dest="json_out", action="store_true", help="emit status as JSON")
+        p_st.set_defaults(func=getattr(mod, f"cmd_{prefix}_status"))
+
+        p_su = peer_sub.add_parser("setup", parents=[common], help=f"install the {plugin_label} peer plugin")
+        p_su.add_argument("--plugin", action="store_true", help=f"install the {plugin_label} peer plugin (default)")
+        p_su.add_argument("--workspace", action="store_true", help=f"install plugin to workspace (.agents/plugins/{plugin_label})")
+        p_su.add_argument("--path", help="custom target plugin directory")
+        p_su.add_argument("--dry-run", action="store_true", help="preview changes without writing files")
+        p_su.add_argument("--force", action="store_true", help="overwrite existing plugin files")
+        p_su.set_defaults(func=lambda a, _fn=getattr(mod, f"cmd_{prefix}_setup"): _fn(a, version=VERSION))
+
+        p_un = peer_sub.add_parser("uninstall", parents=[common], help=f"remove the {plugin_label} peer plugin directory")
+        p_un.add_argument("--plugin", action="store_true", help=f"remove the {plugin_label} peer plugin directory (default)")
+        p_un.add_argument("--workspace", action="store_true", help="uninstall plugin from workspace")
+        p_un.add_argument("--path", help="custom plugin directory to remove")
+        p_un.add_argument("--dry-run", action="store_true", help="preview removal without deleting files")
+        p_un.set_defaults(func=getattr(mod, f"cmd_{prefix}_uninstall"))
+
+        p_dr = peer_sub.add_parser("doctor", parents=[common], help=f"run focused {plugin_label} peer diagnostics")
+        p_dr.add_argument("--workspace", action="store_true", help=f"check workspace (.agents/plugins/{plugin_label})")
+        p_dr.add_argument("--path", help="custom plugin directory to inspect")
+        p_dr.set_defaults(func=getattr(mod, f"cmd_{prefix}_doctor"))
+        return p_peer
+
+    p_codex = _register_peer_cli(
+        "codex", "codex_command",
+        "manage OpenAI Codex Peer 4 plugin and dual auth detection",
+        "codex", codex_peer, "codex",
+    )
+    p_claude = _register_peer_cli(
+        "claude", "claude_command",
+        "manage Claude Code Peer 5 plugin and dual auth detection",
+        "claude-code", claude_peer, "claude",
+    )
+
     args = parser.parse_args(argv)
     if not getattr(args, "command", None):
         parser.print_help()
@@ -1427,6 +1502,14 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "grok" and not getattr(args, "grok_command", None):
         p_grok.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "codex" and not getattr(args, "codex_command", None):
+        p_codex.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "claude" and not getattr(args, "claude_command", None):
+        p_claude.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.

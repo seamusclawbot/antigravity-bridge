@@ -34,6 +34,7 @@ from agy_bridge.core.config import (
     _validate_api_key, _validate_gateway_url, warn,
 )
 from agy_bridge.core.catalog import agy_effort_for
+from agy_bridge.core.ledger import record_ledger_entry
 from agy_bridge.core.privacy import (
     DEFAULT_DLP_MODE,
     DEFAULT_PRIVACY_FILTER_MODEL,
@@ -650,6 +651,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     self.end_headers()
                     deadline = time.monotonic() + MAX_PROXY_SSE_SECONDS
                     streamed = 0
+                    sse_tail = bytearray()
                     read_fn = getattr(resp, "read1", None) or resp.read
                     while time.monotonic() < deadline:
                         chunk = read_fn(4096)
@@ -658,8 +660,13 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                         streamed += len(chunk)
                         if streamed > MAX_PROXY_SSE_BYTES:
                             break
+                        if getattr(self.server, "ledger_peer", ""):
+                            sse_tail.extend(chunk)
+                            if len(sse_tail) > 16384:
+                                del sse_tail[: len(sse_tail) - 16384]
                         self.wfile.write(chunk)
                         self.wfile.flush()
+                    self._record_proxy_usage_sse(bytes(sse_tail), meta)
                     self._debug_log({
                         "method": method, "path": self.path, "status": resp.status,
                         "sse_bytes": streamed, "ms": int((time.monotonic() - t0) * 1000), **meta,
@@ -673,6 +680,8 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
                     self.wfile.write(data)
+                    if method == "POST" and "application/json" in ct.lower():
+                        self._record_proxy_usage_json(data, meta)
                     self._debug_log({
                         "method": method, "path": self.path, "status": resp.status,
                         "bytes": len(data), "ms": int((time.monotonic() - t0) * 1000), **meta,
@@ -755,6 +764,52 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 self._reject(502, "Bad Gateway: upstream request failed")
             else:
                 self.close_connection = True
+
+    def _record_proxy_usage_json(self, data: bytes, meta: dict) -> None:
+        peer = getattr(self.server, "ledger_peer", "")
+        if not peer:
+            return
+        try:
+            payload = json.loads(data.decode("utf-8"))
+        except Exception:
+            return
+        if not isinstance(payload, dict):
+            return
+        usage = payload.get("usage")
+        if not isinstance(usage, dict):
+            return
+        ptok = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+        ctok = int(usage.get("completion_tokens") or usage.get("output_tokens") or 0)
+        model = str(payload.get("model") or meta.get("model") or "").strip()
+        if model and (ptok or ctok):
+            caller = getattr(self.server, "ledger_caller", "") or "connect"
+            record_ledger_entry(model, ptok, ctok, caller=caller, peer=peer)
+
+    def _record_proxy_usage_sse(self, tail: bytes, meta: dict) -> None:
+        peer = getattr(self.server, "ledger_peer", "")
+        if not peer or not tail:
+            return
+        text = tail.decode("utf-8", "replace")
+        for line in reversed(text.splitlines()):
+            line = line.strip()
+            if not line.startswith("data:"):
+                continue
+            raw = line[5:].strip()
+            if not raw or raw == "[DONE]":
+                continue
+            try:
+                payload = json.loads(raw)
+            except Exception:
+                continue
+            if isinstance(payload, dict) and isinstance(payload.get("usage"), dict):
+                usage = payload["usage"]
+                ptok = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+                ctok = int(usage.get("completion_tokens") or usage.get("output_tokens") or 0)
+                model = str(payload.get("model") or meta.get("model") or "").strip()
+                if model and (ptok or ctok):
+                    caller = getattr(self.server, "ledger_caller", "") or "connect"
+                    record_ledger_entry(model, ptok, ctok, caller=caller, peer=peer)
+                return
 
     def _decide_effort_retry(self, body_bytes: bytes, err_text: str):
         err_low = err_text.lower()
@@ -940,6 +995,8 @@ class GatewayProxy:
         privacy_filter_gateway: str = "",
         privacy_filter_key: str = "",
         privacy_filter_model: str = DEFAULT_PRIVACY_FILTER_MODEL,
+        ledger_peer: str = "",
+        ledger_caller: str = "",
     ):
         self.upstream_url = _validate_gateway_url(upstream_url, allow_lan=allow_lan).rstrip("/")
         self.upstream_parts = urllib.parse.urlsplit(self.upstream_url)
@@ -960,6 +1017,8 @@ class GatewayProxy:
         )
         self.privacy_filter_key = _validate_api_key(privacy_filter_key) if privacy_filter_key else ""
         self.privacy_filter_model = (privacy_filter_model or DEFAULT_PRIVACY_FILTER_MODEL).strip()
+        self.ledger_peer = (ledger_peer or "").strip().lower()
+        self.ledger_caller = (ledger_caller or "").strip()
         self.host = host
         self.requested_port = port
         self.session_token = secrets.token_urlsafe(32)
@@ -995,6 +1054,8 @@ class GatewayProxy:
         self.server.privacy_filter_gateway = self.privacy_filter_gateway
         self.server.privacy_filter_key = self.privacy_filter_key
         self.server.privacy_filter_model = self.privacy_filter_model
+        self.server.ledger_peer = self.ledger_peer
+        self.server.ledger_caller = self.ledger_caller
         self.server.effort_cache_lock = threading.Lock()
         self.server.strip_effort_models = set()
         self.server.inject_effort_models = {}
