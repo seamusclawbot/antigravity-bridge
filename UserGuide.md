@@ -19,7 +19,7 @@ universal provider presets (`ollama`, `mlx`, `lmstudio`, `llama-server`,
 >    - **IDE / Desktop App (side-by-side):** `./bin/nearai-ide-frontier --isolated .` or `./bin/nearai-app-qwen --isolated` *(keep the terminal open until you quit so the local proxy tears down cleanly)*
 >    - **TEE-only (`private` profile):** `./bin/nearai-private-check` then `./bin/nearai-private --allow-unverified`
 >    - **Hybrid Mode (keep Gemini + add NEAR AI specialist subagents):** `agy-bridge pro setup` then open a fresh chat in CLI, IDE, or Desktop App.
->    - **v2.0 Workflows:** `agy-bridge diff-review --staged`, `agy-bridge vision`, `agy-bridge search`, `agy-bridge transcribe`, `agy-bridge ledger --by-peer --since 30d`.
+>    - **v2.0 Workflows:** `agy-bridge diff-review --staged`, `agy-bridge vision`, `agy-bridge search`, `agy-bridge transcribe`, `agy-bridge ledger --by-peer --since 30d`, `agy-bridge mcp-serve` (`--print-config` for Codex/Claude/Cursor/Zed).
 
 > [!NOTE]
 > This guide doubles as a storyboard. Section 9 maps each part to a short video

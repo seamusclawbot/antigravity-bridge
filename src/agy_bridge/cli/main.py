@@ -59,6 +59,7 @@ from agy_bridge.core.launchers import (
 )
 from agy_bridge.core.ledger import cmd_ledger, cmd_pro_ledger, get_ledger_health
 from agy_bridge.workflows.council import COUNCIL_PRESETS, cmd_council, cmd_diff_review
+from agy_bridge.workflows.mcp_server import cmd_mcp_serve
 from agy_bridge.workflows.search import DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, cmd_search
 from agy_bridge.workflows.transcribe import DEFAULT_TRANSCRIBE_MODEL, cmd_transcribe
 from agy_bridge.workflows.vision import DEFAULT_VISION_MODEL, DEFAULT_VISION_PROMPT, cmd_vision
@@ -1276,6 +1277,17 @@ def main(argv=None) -> int:
     p_diff_rev.add_argument("--prompt", dest="prompt", help="optional review focus question alongside the diff")
     _add_council_flags(p_diff_rev)
     p_diff_rev.set_defaults(func=cmd_diff_review)
+
+    p_mcp = sub.add_parser(
+        "mcp-serve",
+        parents=[common],
+        help="run stdio MCP server exposing TEE attestation preflight, privacy_filter, and council_review",
+    )
+    p_mcp.add_argument("--gateway", help="override default NEAR AI gateway URL")
+    p_mcp.add_argument("--local-url", dest="local_url", help="local OpenAI-compatible URL for local:* council models")
+    p_mcp.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow private/LAN IP URLs for --local-url")
+    p_mcp.add_argument("--print-config", dest="print_config", action="store_true", help="print ready-to-paste mcpServers JSON snippet and exit")
+    p_mcp.set_defaults(func=cmd_mcp_serve)
 
     p_vision = sub.add_parser(
         "vision",

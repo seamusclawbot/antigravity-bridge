@@ -48,6 +48,7 @@ export NEAR_AI_KEY="sk-..."
 | **Refresh floating `latest:*` frontier selectors** | `agy-bridge refresh-frontiers` |
 | **Private TEE vision / semantic search / voice transcription** | `agy-bridge vision`, `agy-bridge search`, `agy-bridge transcribe` |
 | **Unified cross-peer spend & local-savings ledger** | `agy-bridge ledger --by-peer --since 30d` |
+| **Expose TEE preflight, `privacy_filter`, and `council_review` via stdio MCP** | `agy-bridge mcp-serve` *(or `--print-config`)* |
 
 ---
 
