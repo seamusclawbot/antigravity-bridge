@@ -1,0 +1,1596 @@
+"""Main CLI entrypoint for agy-bridge."""
+from __future__ import annotations
+
+import argparse
+import getpass
+import hmac
+import http.client
+import http.server
+import io
+import ipaddress
+import json
+import os
+import posixpath
+import random
+import re
+import secrets
+import select
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from agy_bridge.attestation.evidence import redact_secrets
+from agy_bridge.peers import claude as claude_peer
+from agy_bridge.peers import codex as codex_peer
+from agy_bridge.peers import colab as colab_hf
+from agy_bridge.peers import grok as grok_peer
+from agy_bridge.peers import local as local_peer
+from agy_bridge.core import catalog as _catalog
+from agy_bridge.core import config as _config
+from agy_bridge.core import launchers as _launchers
+from agy_bridge.core import ledger as _ledger
+from agy_bridge.core import settings_sync as _settings_sync
+from agy_bridge.core.config import (
+    BENCHMARK_CACHE_PATH, CACHE_DIR, CACHE_PATH, CAP_FALLBACK, CONFIG_PATH,
+    DEFAULT_GATEWAY, DEFAULT_TTL, LAUNCHER_DIR, LEDGER_PATH, PROFILE_DIR,
+    TOOL_DIR, VERSION, _atomic_write_text, _validate_api_key,
+    _validate_gateway_url, bold, cyan, die, dim, err, green, info,
+    load_config, red, resolve_api_key, save_config, warn, yellow,
+)
+from agy_bridge.core.catalog import (
+    SORT_KEYS, _extract_models, _probe_models, apply_filters, cmd_refresh_frontiers,
+    group_by_reason, index_models, load_catalog, load_probe_cache, plan_slots,
+    print_table, probe_verdict, reason_label, report_drops, sort_models,
+)
+from agy_bridge.core.launchers import (
+    LAUNCH_TARGETS, SAMPLE_PROFILES, TARGET_DISPLAY_NAMES,
+    _build, _load_profile, _namespace_for_profile, _read_macos_app_version,
+    build_target_command, detect_cap, is_gui_target_running, launcher_filename,
+    pick_curses, pick_numbered, resolve_profile_models,
+    resolve_target_executable, verify_launcher,
+)
+from agy_bridge.core.ledger import cmd_ledger, cmd_pro_ledger
+from agy_bridge.workflows.council import COUNCIL_PRESETS, cmd_council, cmd_diff_review
+from agy_bridge.workflows.search import DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, cmd_search
+from agy_bridge.workflows.transcribe import DEFAULT_TRANSCRIBE_MODEL, cmd_transcribe
+from agy_bridge.workflows.vision import DEFAULT_VISION_MODEL, DEFAULT_VISION_PROMPT, cmd_vision
+from agy_bridge.core.privacy import (
+    DEFAULT_DLP_MODE, DLP_MODES, _is_tee_model, build_model_trust_map,
+    normalize_dlp_mode, provider_trust_class,
+)
+from agy_bridge.core.proxy import GatewayProxy
+from agy_bridge.core.settings_sync import (
+    AGY_SETTINGS_PATH, AGY_STATE_PATH, sync_custom_models,
+    validate_custom_models_configured,
+)
+from agy_bridge.peers.local import CONNECT_PRESET_NAMES, cmd_connect, cmd_local_model_run
+from agy_bridge.peers.nearai import (
+    PRO_PLUGIN_GLOBAL_DIR, _evaluate_attestation_route, cmd_attest_evidence,
+    cmd_attest_route_check, cmd_pro_add, cmd_pro_benchmark, cmd_pro_exec,
+    cmd_pro_list, cmd_pro_recommend, cmd_pro_remove, cmd_pro_setup,
+    cmd_pro_uninstall, cmd_probe, cmd_smoke_test, cmd_systems_test, cmd_verify,
+    cmd_verify_chat,
+)
+
+def cmd_list(args) -> int:
+    cfg = load_config()
+    catalog = load_catalog(cfg, force_refresh=args.refresh, offline=args.offline)
+    models = catalog["models"]
+    total = len(models)
+
+    if args.search:
+        needle = args.search.lower()
+        models = [m for m in models if needle in m["id"].lower()]
+    models = apply_filters(models, args)
+    models = sort_models(models, getattr(args, "sort", None) or "catalog")
+
+    index = index_models(catalog["models"])
+
+    probes = None
+    if getattr(args, "probe", False):
+        probes = _probe_models(cfg, models, force=getattr(args, "refresh", False))
+        if getattr(args, "agy_only", False):
+            models = [m for m in models
+                      if probe_verdict(probes.get(m["id"])) == "ok"]
+    elif not getattr(args, "no_probe_cache", False):
+        cached = load_probe_cache()
+        if cached:
+            # Show what we already know, without spending a request.
+            probes = cached
+
+    print()
+    if (args.search or args.provider or args.family or args.tools_only
+            or args.ready_only or getattr(args, "tee_only", False)):
+        print(bold("%d of %d models" % (len(models), total)))
+    else:
+        print(bold("%d models" % total))
+    if catalog["source"] != "api":
+        age = (time.time() - catalog["fetched_at"]) / 60.0
+        print(dim("catalog source: %s (%.0f min old)" % (catalog["source"], age)))
+    print()
+    print_table(models, index, probes=probes)
+    return 0
+
+
+
+def cmd_pick(args) -> int:
+    cfg = load_config()
+    catalog = load_catalog(cfg, force_refresh=args.refresh, offline=args.offline)
+    models = apply_filters(catalog["models"], args)
+    if not models:
+        print("no models matched those filters")
+        return 1
+
+    probes = load_probe_cache() or None
+    tiers = {"pro": args.tier_pro or "", "flash": args.tier_flash or "",
+             "flash_lite": args.tier_flash_lite or ""}
+    reserved = len([t for t in tiers.values() if t])
+    cap = int(cfg.get("model_cap") or CAP_FALLBACK)
+
+    preselected = [m["id"] for m in models[: min(len(models), max(0, cap - reserved))]] \
+        if args.preselect_all else []
+
+    if sys.stdout.isatty() and sys.stdin.isatty():
+        chosen = pick_curses(models, preselected, cap, reserved, probes=probes)
+    else:
+        chosen = pick_numbered(models, preselected, cap, reserved, probes=probes)
+
+    if not chosen:
+        print("cancelled")
+        return 1
+
+    if not getattr(args, "strip_effort", False) and any(m.lower().startswith("anthropic/") for m in chosen):
+        info("selection includes anthropic/*; enabling local reasoning_effort stripper shim")
+        args.strip_effort = True
+
+    name = args.name or "custom"
+    return _build(args, cfg, chosen, tiers, name, catalog=catalog)
+
+
+
+def cmd_run(args) -> int:
+    """Execute Antigravity CLI, IDE, or Desktop App using a profile with transparent loopback proxying."""
+    cfg = load_config()
+    profile_name = args.profile
+    target = getattr(args, "target", "cli") or "cli"
+    isolated = bool(getattr(args, "isolated", False))
+    agy_args = list(getattr(args, "agy_args", []) or [])
+    if agy_args and agy_args[0] == "--":
+        agy_args = agy_args[1:]
+
+    direct = getattr(args, "direct", False)
+    allow_unverified = bool(getattr(args, "allow_unverified", False))
+    debug_proxy = bool(getattr(args, "debug_proxy", False))
+    proxy_log = getattr(args, "proxy_log", None) or ""
+    e2ee = bool(getattr(args, "e2ee", False))
+    e2ee_version_arg = getattr(args, "e2ee_version", None)
+    e2ee_version = int(e2ee_version_arg) if e2ee_version_arg in (3, 4) else None
+    dlp_arg = getattr(args, "dlp", None)
+    strict_dlp = bool(getattr(args, "strict_dlp", False))
+    privacy_filter = bool(getattr(args, "privacy_filter", False))
+    if "--direct" in agy_args:
+        direct = True
+        agy_args.remove("--direct")
+    if "--no-proxy" in agy_args:
+        direct = True
+        agy_args.remove("--no-proxy")
+    if "--isolated" in agy_args:
+        isolated = True
+        agy_args.remove("--isolated")
+    if "--allow-unverified" in agy_args:
+        allow_unverified = True
+        agy_args.remove("--allow-unverified")
+    if "--e2ee" in agy_args:
+        e2ee = True
+        agy_args.remove("--e2ee")
+    if "--e2ee-version" in agy_args:
+        eidx = agy_args.index("--e2ee-version")
+        if eidx + 1 < len(agy_args) and agy_args[eidx + 1] in ("3", "4"):
+            e2ee_version = int(agy_args[eidx + 1])
+            del agy_args[eidx:eidx + 2]
+    for a in list(agy_args):
+        if a.startswith("--e2ee-version="):
+            ev = a.split("=", 1)[1]
+            if ev in ("3", "4"):
+                e2ee_version = int(ev)
+                agy_args.remove(a)
+                break
+    if "--debug-proxy" in agy_args:
+        debug_proxy = True
+        agy_args.remove("--debug-proxy")
+    if "--proxy-log" in agy_args:
+        pidx = agy_args.index("--proxy-log")
+        if pidx + 1 < len(agy_args):
+            proxy_log = agy_args[pidx + 1]
+            del agy_args[pidx:pidx + 2]
+    for a in list(agy_args):
+        if a.startswith("--proxy-log="):
+            proxy_log = a.split("=", 1)[1]
+            agy_args.remove(a)
+            break
+    if "--privacy-filter" in agy_args:
+        privacy_filter = True
+        agy_args.remove("--privacy-filter")
+    if "--strict-dlp" in agy_args:
+        strict_dlp = True
+        agy_args.remove("--strict-dlp")
+    if "--dlp" in agy_args:
+        didx = agy_args.index("--dlp")
+        if didx + 1 < len(agy_args):
+            dlp_arg = agy_args[didx + 1]
+            del agy_args[didx:didx + 2]
+    for a in list(agy_args):
+        if a.startswith("--dlp="):
+            dlp_arg = a.split("=", 1)[1]
+            agy_args.remove(a)
+            break
+    if "--target" in agy_args:
+        tidx = agy_args.index("--target")
+        if tidx + 1 < len(agy_args) and agy_args[tidx + 1] in LAUNCH_TARGETS:
+            target = agy_args[tidx + 1]
+            del agy_args[tidx:tidx + 2]
+    for a in list(agy_args):
+        if a.startswith("--target="):
+            tval = a.split("=", 1)[1]
+            if tval in LAUNCH_TARGETS:
+                target = tval
+                agy_args.remove(a)
+                break
+
+    if target not in LAUNCH_TARGETS:
+        sys.stderr.write("nearai: unsupported target: %s (expected cli, ide, or app)\n" % target)
+        return 1
+
+    key = resolve_api_key(cfg)
+    if not key:
+        sys.stderr.write(
+            "nearai: NEAR_AI_KEY is not set.\n"
+            "  export NEAR_AI_KEY=sk-...   (or run: ./nearai_agy.py init)\n"
+        )
+        return 1
+
+    executable, is_cli_wrapper = resolve_target_executable(target)
+    if not executable:
+        if target == "cli":
+            sys.stderr.write("nearai: agy not found on PATH\n")
+        elif target == "ide":
+            sys.stderr.write(
+                "nearai: Antigravity IDE not found.\n"
+                "  Checked /Applications/Antigravity IDE.app, ~/Applications/Antigravity IDE.app, and `antigravity-ide` on PATH.\n"
+                "  Set AGY_IDE_BIN or AGY_IDE_APP to point to a custom installation.\n"
+            )
+        else:
+            sys.stderr.write(
+                "nearai: Antigravity Desktop App not found.\n"
+                "  Checked /Applications/Antigravity.app, ~/Applications/Antigravity.app, and `antigravity` on PATH.\n"
+                "  Set AGY_DESKTOP_BIN or AGY_DESKTOP_APP to point to a custom installation.\n"
+            )
+        return 127
+
+    has_explicit_udd = any(
+        a == "--user-data-dir" or a.startswith("--user-data-dir=") for a in agy_args
+    )
+    if target in ("ide", "app") and not isolated and not has_explicit_udd:
+        if is_gui_target_running(target, executable):
+            display = TARGET_DISPLAY_NAMES[target]
+            launcher_hint = "./bin/%s --isolated" % launcher_filename(Path(profile_name).stem, target)
+            sys.stderr.write(
+                "nearai: %s is already running.\n"
+                "  Electron reuses the existing instance and will ignore new NEAR AI gateway settings.\n"
+                "  Either quit %s first, or launch side-by-side with:\n"
+                "    ./nearai_agy.py run %s --target %s --isolated\n"
+                "    %s\n" % (display, display, profile_name, target, launcher_hint)
+            )
+            return 1
+
+    profile_path = PROFILE_DIR / (profile_name + ".json")
+    if not profile_path.is_file():
+        candidate = Path(profile_name).expanduser()
+        if candidate.is_file():
+            profile_path = candidate
+        else:
+            sys.stderr.write("nearai: no such profile: %s\n" % profile_name)
+            return 1
+
+    try:
+        with open(profile_path, "r", encoding="utf-8") as fh:
+            profile = json.load(fh)
+    except Exception as exc:
+        sys.stderr.write("nearai: failed to load profile %s: %s\n" % (profile_path, exc))
+        return 1
+
+    try:
+        catalog = load_catalog(cfg, force_refresh=getattr(args, "refresh", False),
+                               offline=getattr(args, "offline", False))
+    except Exception as exc:
+        sys.stderr.write("nearai: failed to load catalog: %s\n" % exc)
+        return 1
+
+    plan, default_model, strip_effort, _ = resolve_profile_models(profile, catalog, cfg, overrides=None)
+
+    if not plan["models"]:
+        sys.stderr.write("nearai: no usable models left after validation; refusing to launch\n")
+        return 1
+
+    raw_gateway_url = _validate_gateway_url(cfg.get("gateway_url") or DEFAULT_GATEWAY)
+
+    if profile.get("attestation_required"):
+        if allow_unverified:
+            warn(
+                "profile '%s' sets attestation_required=true; launching with --allow-unverified "
+                "(TEE provider filtering remains active; run ./bin/nearai-private-check to inspect cryptographic evidence)"
+                % profile_name
+            )
+        else:
+            gate = _evaluate_attestation_route(
+                gateway=raw_gateway_url,
+                model=default_model or plan["models"][0],
+            )
+            if gate["failed"]:
+                launcher_cmd = "./bin/%s" % launcher_filename(Path(profile_name).stem, target)
+                sys.stderr.write(
+                    "nearai: refusing to launch attestation_required profile '%s' (fail-closed preflight).\n"
+                    "  unverified checks: %s\n"
+                    "  To inspect live cryptographic TDX/GPU/signature evidence, run:\n"
+                    "    ./bin/nearai-private-check %s\n"
+                    "  To launch with TEE-only provider filtering while upstream verification contracts remain open:\n"
+                    "    %s --allow-unverified\n"
+                    % (profile_name, ", ".join(gate["failed"]), default_model or plan["models"][0], launcher_cmd)
+                )
+                return 1
+
+    # Ensure settings.json and jetski_state.pbtxt are validated; only sync if active token limits missing
+    models_to_sync = list(plan["models"])
+    for t in plan["tiers"].values():
+        if t and t not in models_to_sync:
+            models_to_sync.append(t)
+    missing = validate_custom_models_configured(models_to_sync)
+    if missing:
+        try:
+            sync_custom_models(catalog, missing)
+        except Exception as exc:
+            warn("could not sync customModels to settings.json: %s" % exc)
+
+    cmd = build_target_command(
+        target=target,
+        executable=executable,
+        is_cli_wrapper=is_cli_wrapper,
+        passthrough_args=agy_args,
+        default_model=default_model,
+        isolated=isolated,
+        profile_name=profile_name,
+    )
+
+    env = dict(os.environ)
+    env["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] = "openai"
+    env["AGY_LLM_GATEWAY_MODELS"] = ",".join(plan["models"])
+    for var, key_name in (
+        ("AGY_LLM_GATEWAY_TIER_PRO", "pro"),
+        ("AGY_LLM_GATEWAY_TIER_FLASH", "flash"),
+        ("AGY_LLM_GATEWAY_TIER_FLASH_LITE", "flash_lite"),
+    ):
+        val = plan["tiers"].get(key_name)
+        if val:
+            env[var] = val
+        else:
+            env.pop(var, None)
+
+    if target in ("ide", "app"):
+        mode_note = "isolated" if (isolated or has_explicit_udd) else "attached"
+        info(
+            "launching %s (%s, profile=%s, %d models); keep this terminal open until you quit %s"
+            % (TARGET_DISPLAY_NAMES[target], mode_note, profile_name, len(plan["models"]), TARGET_DISPLAY_NAMES[target])
+        )
+
+    e2ee = e2ee or bool(profile.get("e2ee"))
+    if e2ee_version is None:
+        prof_ev = profile.get("e2ee_version")
+        e2ee_version = int(prof_ev) if prof_ev in (3, 4) else 4
+    if e2ee and direct:
+        sys.stderr.write("nearai: --e2ee cannot be combined with --direct/--no-proxy (E2EE terminates in GatewayProxy)\n")
+        return 1
+
+    if direct:
+        warn("--direct/--no-proxy passes the real NEAR AI API key directly in the child environment")
+        env["AGY_LLM_GATEWAY_URL"] = raw_gateway_url
+        env["AGY_LLM_GATEWAY_API_KEY"] = key
+        env.pop("NEAR_AI_KEY", None)
+        try:
+            return subprocess.call(cmd, env=env)
+        except KeyboardInterrupt:
+            return 130
+
+    debug_log_path = None
+    if proxy_log:
+        debug_log_path = Path(proxy_log).expanduser()
+    elif os.environ.get("NEARAI_PROXY_LOG", "").strip():
+        debug_log_path = Path(os.environ["NEARAI_PROXY_LOG"].strip()).expanduser()
+    elif debug_proxy or os.environ.get("NEARAI_PROXY_DEBUG", "").strip().lower() in ("1", "true", "yes"):
+        debug_log_path = CACHE_DIR / "proxy_debug.log"
+
+    if debug_log_path:
+        info("proxy debug logging enabled -> %s" % debug_log_path)
+    if e2ee:
+        info("E2EE v%d enabled (transparent enclave encryption via GatewayProxy)" % e2ee_version)
+
+    try:
+        dlp_mode = normalize_dlp_mode(
+            dlp_arg or cfg.get("dlp_mode") or DEFAULT_DLP_MODE,
+            strict=strict_dlp,
+        )
+    except ValueError as exc:
+        sys.stderr.write("nearai: %s\n" % exc)
+        return 1
+    model_trust_map = build_model_trust_map(catalog["models"])
+
+    try:
+        with GatewayProxy(
+            raw_gateway_url,
+            key,
+            debug_log_path=debug_log_path,
+            e2ee=e2ee,
+            e2ee_version=e2ee_version,
+            force_strip_effort=strip_effort,
+            model_trust_map=model_trust_map,
+            default_fallbacks=list(plan["models"]),
+            dlp_mode=dlp_mode,
+            privacy_filter=privacy_filter,
+        ) as proxy:
+            env["AGY_LLM_GATEWAY_URL"] = proxy.gateway_url
+            env["AGY_LLM_GATEWAY_API_KEY"] = proxy.session_token
+            env.pop("NEAR_AI_KEY", None)
+            try:
+                return subprocess.call(cmd, env=env)
+            except KeyboardInterrupt:
+                return 130
+    except RuntimeError as exc:
+        sys.stderr.write("nearai: %s\n" % redact_secrets(str(exc)))
+        return 1
+
+
+
+def cmd_build(args) -> int:
+    cfg = load_config()
+
+    if getattr(args, "all_targets", False):
+        rc = 0
+        for t in LAUNCH_TARGETS:
+            sub_t = argparse.Namespace(**vars(args))
+            sub_t.target = t
+            sub_t.all_targets = False
+            rc = cmd_build(sub_t) or rc
+        return rc
+
+    if args.all_profiles:
+        names = sorted(p.stem for p in PROFILE_DIR.glob("*.json"))
+        if not names:
+            print("no profiles found in %s" % PROFILE_DIR)
+            return 1
+        rc = 0
+        for name in names:
+            rc = cmd_build(_namespace_for_profile(args, name)) or rc
+        return rc
+
+    profile = {}
+    if args.profile_or_name and (PROFILE_DIR / (args.profile_or_name + ".json")).is_file():
+        profile = _load_profile(args.profile_or_name)
+        build_name = args.name or args.profile_or_name
+        profile_ref = args.profile_or_name
+    else:
+        build_name = args.name or args.profile_or_name or "custom"
+        profile_ref = args.profile_or_name or build_name
+
+    catalog = load_catalog(cfg, force_refresh=args.refresh, offline=args.offline)
+    plan, default_model, strip_effort, dropped = resolve_profile_models(profile, catalog, cfg, overrides=args)
+    if profile.get("attestation_required"):
+        print(yellow("attestation_required: model selection guarded; run attest-route-check before private launch"))
+
+    if not plan["models"]:
+        print("no models matched that profile/filters")
+        return 1
+
+    drop_probes = getattr(args, "drop_probe_failures", False) or \
+        bool((profile.get("probe") or {}).get("drop_failures"))
+
+    by_id = {m["id"]: m for m in catalog["models"]}
+    if getattr(args, "probe", False) and not drop_probes:
+        results = _probe_models(cfg, [by_id[i] for i in plan["models"] if i in by_id],
+                                force=args.refresh, quiet=not sys.stderr.isatty(),
+                                strip_effort=strip_effort)
+        bad = [mid for mid in plan["models"]
+               if probe_verdict(results.get(mid)) == "incompatible"]
+        for key, group in group_by_reason(bad, results):
+            sys.stderr.write(yellow("  warning: ") + "%d selected model(s) %s\n"
+                             % (len(group), reason_label(key)))
+            for mid in group:
+                sys.stderr.write("           %s\n" % mid)
+        if bad:
+            info("build with --drop-probe-failures to swap these for working models")
+
+    sub = argparse.Namespace(**vars(args))
+    sub.model = default_model
+    sub.profile_name = profile_ref
+    sub.strip_effort = strip_effort
+    sub.dropped_ids = dropped
+    return _build(sub, cfg, plan["models"], plan["tiers"], build_name, catalog=catalog)
+
+
+
+def cmd_doctor(args) -> int:
+    cfg = load_config()
+    print()
+    print(bold("nearai_agy %s" % VERSION))
+    print("  python      : %s" % sys.version.split()[0])
+    print("  tool dir    : %s" % TOOL_DIR)
+
+    agy = shutil.which("agy")
+    if agy:
+        try:
+            ver = subprocess.run(["agy", "--version"], capture_output=True,
+                                 text=True, timeout=20).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            ver = "?"
+        print("  agy (cli)   : %s (%s)" % (ver or "?", agy))
+    else:
+        print("  agy (cli)   : " + red("NOT FOUND on PATH"))
+
+    ide_hub_bin = Path.home() / ".gemini" / "bin" / "agy"
+    if ide_hub_bin.is_file():
+        hub_ver = ""
+        hub_ver_file = ide_hub_bin.parent / "agy.version.json"
+        if hub_ver_file.is_file():
+            try:
+                hub_ver = json.loads(hub_ver_file.read_text(encoding="utf-8")).get("version", "")
+            except Exception:
+                hub_ver = ""
+        print("  agy (hub)   : %s (%s)" % (hub_ver or "present", ide_hub_bin))
+
+    for tkey, label in (("ide", "ide app"), ("app", "desktop app")):
+        texe, is_wrap = resolve_target_executable(tkey)
+        if texe:
+            tver = _read_macos_app_version(texe)
+            ver_part = "%s " % tver if tver else ""
+            wrap_part = " [cli wrapper]" if is_wrap else ""
+            print("  %-12s: %s(%s)%s" % (label, ver_part, texe, wrap_part))
+        else:
+            print("  %-12s: %s" % (label, dim("not detected")))
+
+    key = resolve_api_key(cfg)
+    print("  api key     : %s" % (green("present") if key else red("missing")))
+    print("  gateway     : %s" % (cfg.get("gateway_url") or DEFAULT_GATEWAY))
+    print("  config      : %s" % (CONFIG_PATH if CONFIG_PATH.exists() else "(none yet)"))
+    print("  cache       : %s" % (CACHE_PATH if CACHE_PATH.exists() else "(none yet)"))
+
+    settings_file = AGY_SETTINGS_PATH
+    if settings_file.exists():
+        try:
+            with open(settings_file, "r", encoding="utf-8") as fh:
+                sdata = json.load(fh)
+            cms = sdata.get("customModels")
+            if not isinstance(cms, dict):
+                cms = {}
+            valid_cms = [k for k, v in cms.items() if isinstance(v, dict) and (v.get("maxTokens") or 0) > 0]
+            print("  settings    : %s (%d custom models, %d with token limits)" % (
+                settings_file, len(cms), len(valid_cms)
+            ))
+        except Exception:
+            print("  settings    : " + yellow("%s (unreadable)" % settings_file))
+    else:
+        print("  settings    : %s (none yet - run `./nearai_agy.py sync-settings`)" % settings_file)
+
+    state_file = AGY_STATE_PATH
+    if state_file.exists():
+        try:
+            with open(state_file, "r", encoding="utf-8") as fh:
+                pbtxt = fh.read()
+            pbtxt_models = re.findall(r'custom_models:\s*\{\s*key:\s*"([^"]+)"', pbtxt)
+            print("  jetski state: %s (%d custom models configured)" % (state_file, len(pbtxt_models)))
+        except Exception:
+            print("  jetski state: " + yellow("%s (unreadable)" % state_file))
+    else:
+        print("  jetski state: %s (none yet)" % state_file)
+
+    pro_dir = PRO_PLUGIN_GLOBAL_DIR
+    if pro_dir.exists() and (pro_dir / "plugin.json").exists():
+        sub_count = len(list((pro_dir / "agents").glob("*.md"))) if (pro_dir / "agents").is_dir() else 0
+        print("  pro plugin  : %s (%d subagents installed)" % (pro_dir, sub_count))
+    else:
+        print("  pro plugin  : none (run `./nearai_agy.py pro setup` to enable Method 2)")
+
+    runner_bin = LAUNCHER_DIR / "nearai-agent-runner"
+    if runner_bin.exists():
+        print("  agent runner: %s (ok)" % runner_bin)
+
+    colab_hf.print_colab_doctor_section()
+    grok_peer.print_grok_doctor_section()
+    local_peer.print_doctor_section()
+    codex_peer.print_doctor_section()
+    claude_peer.print_doctor_section()
+
+    try:
+        from agy_bridge.attestation.verifiers.e2ee import e2ee_sdk_version, is_e2ee_available
+        if is_e2ee_available():
+            print("  e2ee sdk    : %s" % green("nearai-inference-sdk %s (E2EE v4 ready)" % (e2ee_sdk_version() or "installed")))
+        else:
+            print("  e2ee sdk    : %s" % dim("not installed (optional: pip install 'nearai-antigravity[e2ee]')"))
+    except Exception:
+        print("  e2ee sdk    : %s" % dim("unavailable"))
+
+    if BENCHMARK_CACHE_PATH.exists():
+        try:
+            with open(BENCHMARK_CACHE_PATH, "r", encoding="utf-8") as fh:
+                bdata = json.load(fh)
+            mcount = len(bdata.get("models", {}))
+            print("  benchmark   : %s (%d models profiled)" % (BENCHMARK_CACHE_PATH, mcount))
+        except Exception:
+            print("  benchmark   : " + yellow("cache unreadable"))
+    else:
+        print("  benchmark   : none yet (run `./nearai_agy.py pro benchmark` to generate matrix)")
+
+    if LEDGER_PATH.exists():
+        try:
+            l_count = 0
+            l_cost = 0.0
+            with open(LEDGER_PATH, "r", encoding="utf-8") as fh:
+                for line in fh:
+                    if line.strip():
+                        l_count += 1
+                        l_cost += (json.loads(line).get("cost_usd") or 0.0)
+            print("  usage ledger: %s (%d calls, $%0.6f spend)" % (LEDGER_PATH, l_count, l_cost))
+        except Exception:
+            print("  usage ledger: " + yellow("unreadable"))
+
+    if CACHE_PATH.exists():
+        try:
+            with open(CACHE_PATH, "r", encoding="utf-8") as fh:
+                cached = json.load(fh)
+            age = (time.time() - cached.get("fetched_at", 0)) / 60.0
+            print("  catalog     : %d models, %.0f min old" % (len(cached.get("models", [])), age))
+        except (OSError, ValueError):
+            print("  catalog     : " + yellow("cache unreadable"))
+
+    if agy:
+        detected = detect_cap()
+        stored = int(cfg.get("model_cap") or CAP_FALLBACK)
+        line = "  model cap   : %d" % detected
+        if detected != stored:
+            line += yellow("  (config says %d - run `doctor --save-cap`)" % stored)
+        print(line)
+        if args.save_cap and detected != stored:
+            cfg["model_cap"] = detected
+            save_config(cfg)
+            info("saved cap=%d to %s" % (detected, CONFIG_PATH))
+
+    print()
+    print(bold("launchers in %s" % LAUNCHER_DIR))
+    launchers = [p for p in sorted(LAUNCHER_DIR.glob("nearai-*")) if p.name != "nearai-agent-runner"] if LAUNCHER_DIR.is_dir() else []
+    if not launchers:
+        print(dim("  (none yet - run `./nearai_agy.py build <profile>`)"))
+    else:
+        live = {}
+        if key:
+            try:
+                catalog = load_catalog(cfg, offline=args.offline)
+                live = {m["id"]: m for m in catalog["models"]}
+            except SystemExit:
+                live = {}
+        for path in launchers:
+            text = path.read_text(encoding="utf-8", errors="replace")
+            built = "?"
+            for line in text.splitlines():
+                if ("-- generated by nearai_agy.py" in line or "-- forwarder generated by nearai_agy.py" in line) and " on " in line:
+                    built = line.split(" on ", 1)[1].strip()
+                    break
+            ids = _extract_models(text)
+            if not live:
+                status = dim("unchecked (no catalog)")
+            else:
+                dead = [m for m in ids if m not in live]
+                status = green("ok") if not dead else yellow("%d stale" % len(dead))
+            print("  %-28s %2d models  built %s  %s"
+                  % (path.name, len(ids), built, status))
+            if live:
+                for mid in dead[:5]:
+                    print(dim("      - %s" % mid))
+        all_launcher_models = []
+        for path in launchers:
+            text = path.read_text(encoding="utf-8", errors="replace")
+            all_launcher_models.extend(_extract_models(text))
+        missing_custom = validate_custom_models_configured(all_launcher_models)
+        if missing_custom:
+            print(yellow("  warning     : %d launcher model(s) missing token limits in settings.json / jetski_state.pbtxt (run `./nearai_agy.py sync-settings`)" % len(missing_custom)))
+    print()
+    return 0
+
+
+
+def cmd_sync_settings(args) -> int:
+    cfg = load_config()
+    catalog = load_catalog(cfg, force_refresh=args.refresh, offline=args.offline)
+
+    target_ids = []
+    if getattr(args, "models", None):
+        target_ids = [m.strip() for m in args.models.split(",") if m.strip()]
+    elif getattr(args, "all_catalog", False):
+        target_ids = [m["id"] for m in catalog["models"] if m.get("is_chat", True)]
+    else:
+        seen = set()
+        profile_files = sorted(PROFILE_DIR.glob("*.json")) if PROFILE_DIR.is_dir() else []
+        for pf in profile_files:
+            try:
+                pdata = json.loads(pf.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            sel_inc = (pdata.get("select") or {}).get("include") if isinstance(pdata.get("select"), dict) else []
+            for mid in list(pdata.get("include") or []) + list(sel_inc or []):
+                if mid and mid not in seen:
+                    seen.add(mid)
+                    target_ids.append(mid)
+            for mid in (pdata.get("tiers") or {}).values():
+                if mid and mid not in seen:
+                    seen.add(mid)
+                    target_ids.append(mid)
+        if LAUNCHER_DIR.is_dir():
+            for lf in LAUNCHER_DIR.glob("nearai-*"):
+                try:
+                    text = lf.read_text(encoding="utf-8", errors="replace")
+                    for mid in _extract_models(text):
+                        if mid and mid not in seen:
+                            seen.add(mid)
+                            target_ids.append(mid)
+                except Exception:
+                    pass
+        if not target_ids:
+            target_ids = [m["id"] for m in catalog["models"] if m.get("is_chat", True)]
+
+    if getattr(args, "check", False):
+        missing = validate_custom_models_configured(target_ids)
+        if missing:
+            sys.stderr.write(yellow("check failed: ") + "%d target model(s) missing token limits in settings.json / jetski_state.pbtxt\n" % len(missing))
+            for mid in missing:
+                sys.stderr.write("  missing: %s\n" % mid)
+            return 1
+        print(green("check passed: ") + "all %d target model(s) are configured with positive token limits" % len(target_ids))
+        return 0
+
+    if getattr(args, "dry_run", False):
+        missing = validate_custom_models_configured(target_ids)
+        print("[dry-run] target models : %d" % len(target_ids))
+        print("[dry-run] already valid : %d" % (len(target_ids) - len(missing)))
+        print("[dry-run] to be synced  : %d" % len(missing))
+        if missing:
+            print("[dry-run] models that would be added/updated:")
+            by_id = {m["id"]: m for m in catalog.get("models", []) if isinstance(m, dict) and "id" in m}
+            for mid in missing:
+                m = by_id.get(mid) or {}
+                ctx = m.get("context") or m.get("context_length") or 131072
+                out_tok = m.get("max_output") or m.get("max_output_length") or 8192
+                print("  + %s (maxTokens: %d, maxOutputTokens: %d)" % (mid, ctx, out_tok))
+        return 0
+
+    count = sync_custom_models(catalog, target_ids)
+    print(green("synced ") + "%d model(s) into %s and %s" % (count, AGY_SETTINGS_PATH, AGY_STATE_PATH))
+    return 0
+
+
+def cmd_init(args) -> int:
+    cfg = load_config()
+    save_key = bool(getattr(args, "save_key", False))
+    print()
+    print(bold("nearai_agy init"))
+    if not cfg.get("api_key") and not os.environ.get("NEAR_AI_KEY"):
+        if sys.stdin.isatty():
+            key = resolve_api_key(cfg, prompt=True, save=True if save_key else None)
+            if not key:
+                warn("no key entered; you can set NEAR_AI_KEY later")
+        else:
+            warn("not a TTY and NEAR_AI_KEY is unset; skipping key entry")
+    else:
+        print(green("  api key already available"))
+
+    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    LAUNCHER_DIR.mkdir(parents=True, exist_ok=True)
+
+    # Only persist an env-provided NEAR_AI_KEY to disk when explicitly requested via --save-key.
+    env_key_raw = os.environ.get("NEAR_AI_KEY", "")
+    if save_key and not cfg.get("api_key") and env_key_raw.strip():
+        try:
+            cfg["api_key"] = _validate_api_key(env_key_raw)
+        except ValueError as exc:
+            die(str(exc))
+        save_config(cfg)
+        print("  wrote %s (mode 600)" % CONFIG_PATH)
+    elif not CONFIG_PATH.exists():
+        save_config(cfg)
+        print("  wrote %s (mode 600)" % CONFIG_PATH)
+        if env_key_raw.strip() and not cfg.get("api_key"):
+            info("NEAR_AI_KEY from environment was kept ephemeral (pass --save-key to persist in config.json)")
+    elif env_key_raw.strip() and not cfg.get("api_key"):
+        info("NEAR_AI_KEY from environment is kept ephemeral (pass --save-key to persist in config.json)")
+    if not cfg.get("api_key"):
+        warn("config has no api_key; launchers will need NEAR_AI_KEY in the environment")
+
+    if not list(PROFILE_DIR.glob("*.json")):
+        for name, data in SAMPLE_PROFILES.items():
+            path = PROFILE_DIR / (name + ".json")
+            path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            print("  wrote %s" % path)
+
+    print()
+    print("  config : %s" % CONFIG_PATH)
+    print("  profiles: %s" % PROFILE_DIR)
+    print("  launchers: %s" % LAUNCHER_DIR)
+    print()
+    print("  next: ./nearai_agy.py list")
+    print("        ./nearai_agy.py build lite")
+    print()
+    return 0
+
+
+def cmd_list_profiles(args) -> int:
+    if not PROFILE_DIR.is_dir():
+        print("no profile directory at %s" % PROFILE_DIR)
+        return 1
+    names = sorted(PROFILE_DIR.glob("*.json"))
+    if not names:
+        print("no profiles in %s" % PROFILE_DIR)
+        return 1
+    print()
+    for path in names:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            print("  %-12s " % path.stem + red("invalid JSON"))
+            continue
+        desc = data.get("description", "")
+        print("  %-12s %s" % (bold(path.stem), desc))
+        sel = data.get("select") or {}
+        bits = []
+        if sel.get("family"):
+            bits.append("family=" + ",".join(sel["family"]))
+        if sel.get("provider"):
+            bits.append("provider=" + ",".join(sel["provider"]))
+        if sel.get("tools_only"):
+            bits.append("tools-only")
+        if sel.get("tee_only") or sel.get("private_only"):
+            bits.append("tee-only")
+        if data.get("count"):
+            bits.append("count=%d" % data["count"])
+        take = data.get("take") or {}
+        if take.get("first"):
+            bits.append("first=%d" % take["first"])
+        if take.get("last"):
+            bits.append("last=%d" % take["last"])
+        if bits:
+            print(dim("               " + " ".join(bits)))
+    print()
+    return 0
+
+
+
+def add_filter_args(p, chat_default=True) -> None:
+    p.add_argument("--provider", action="append", metavar="NAME",
+                   help="only models from this provider (repeatable)")
+    p.add_argument("--family", action="append", metavar="NAME",
+                   help="only models whose id prefix matches (repeatable)")
+    p.add_argument("--exclude", action="append", metavar="ID",
+                   help="drop this exact model id (repeatable)")
+    p.add_argument("--tools-only", action="store_true",
+                   help="only models advertising tool support")
+    p.add_argument("--tools-verified", action="store_true",
+                   help="only models verified by live probe to execute tool calls")
+    p.add_argument("--tee-only", "--private-only", dest="tee_only", action="store_true",
+                   help="only hardware-attested TEE models (vllm / chutes / tinfoil)")
+    p.add_argument("--ready-only", action="store_true",
+                   help="only models the catalog marks is_ready (advisory only)")
+    p.add_argument("--chat-only", dest="chat_only", action="store_true", default=chat_default,
+                   help="only models that speak /chat/completions (default)")
+    p.add_argument("--include-all-kinds", dest="chat_only", action="store_false",
+                   help="include image/embedding/rerank/systemone models too")
+
+
+def main(argv=None) -> int:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--refresh", action="store_true", help="bypass the cache")
+    common.add_argument("--offline", action="store_true", help="never touch the network")
+
+    parser = argparse.ArgumentParser(
+        prog="nearai_agy.py",
+        description="Build self-healing Antigravity CLI launchers for NEAR AI models.",
+    )
+    parser.add_argument("--version", action="version", version="nearai_agy.py " + VERSION)
+    sub = parser.add_subparsers(dest="command")
+
+    p_run = sub.add_parser("run", parents=[common], help="run Antigravity CLI, IDE, or Desktop App with a profile")
+    p_run.add_argument("profile", help="profile name or path (e.g. qwen, anthropic)")
+    p_run.add_argument("--target", choices=LAUNCH_TARGETS, default="cli",
+                       help="Antigravity surface to launch: cli (default), ide, or app")
+    p_run.add_argument("--isolated", action="store_true",
+                       help="launch IDE/App with an isolated --user-data-dir so it runs side-by-side with an existing instance")
+    p_run.add_argument("--direct", action="store_true",
+                       help="bypass local parameter-stripping loopback proxy")
+    p_run.add_argument("--allow-unverified", action="store_true",
+                       help="explicitly bypass fail-closed attestation preflight on attestation_required profiles (keeps tee_only model filtering)")
+    p_run.add_argument("--e2ee", action="store_true",
+                       help="enable opt-in E2EE v4 enclave encryption via GatewayProxy (requires nearai-inference-sdk>=0.4.0)")
+    p_run.add_argument("--e2ee-version", type=int, choices=[3, 4], default=None,
+                       help="E2EE protocol version when --e2ee is active (default: profile or 4)")
+    p_run.add_argument("--debug-proxy", action="store_true",
+                       help="log redacted proxy request/error diagnostics to ~/.cache/nearai-agy/proxy_debug.log")
+    p_run.add_argument("--proxy-log", metavar="FILE",
+                       help="write redacted proxy request/error diagnostics (JSONL) to FILE")
+    p_run.add_argument("--dlp", choices=DLP_MODES, default=None,
+                       help="local outbound secret scanner mode on non-TEE routes (default: warn)")
+    p_run.add_argument("--strict-dlp", action="store_true",
+                       help="shorthand for --dlp block (rejects outbound non-TEE requests containing secrets)")
+    p_run.add_argument("--privacy-filter", action="store_true",
+                       help="enable Layer B TEE semantic check via openai/privacy-filter before non-TEE peers")
+    p_run.add_argument("agy_args", nargs=argparse.REMAINDER,
+                       help="arguments passed through to agy / Antigravity IDE / Desktop App")
+    p_run.set_defaults(func=cmd_run)
+
+    p_refresh = sub.add_parser(
+        "refresh-frontiers",
+        parents=[common],
+        help="refresh catalog, probe frontier models with tool validation, and resolve latest:* selectors",
+    )
+    p_refresh.add_argument("--force", action="store_true", help="re-probe even if cached verdicts are fresh")
+    p_refresh.add_argument("--no-probe", action="store_true", help="refresh catalog and resolve selectors without probing")
+    p_refresh.add_argument("--no-validate-tools", dest="validate_tools", action="store_false", default=True,
+                           help="skip tool-calling validation during frontier probes")
+    p_refresh.add_argument("--json", action="store_true", help="emit JSON summary")
+    p_refresh.set_defaults(func=cmd_refresh_frontiers)
+
+    p_list = sub.add_parser("list", parents=[common], help="show the live catalog")
+    add_filter_args(p_list)
+    p_list.add_argument("--search", metavar="TEXT", help="substring match on model id")
+    p_list.add_argument("--sort", choices=sorted(SORT_KEYS), default=None,
+                        help="reorder the table (default: catalog order)")
+    p_list.add_argument("--probe", action="store_true",
+                        help="make a real request per model and show agy usability")
+    p_list.add_argument("--agy-only", action="store_true",
+                        help="with --probe: hide models agy cannot use")
+    p_list.add_argument("--no-probe-cache", action="store_true",
+                        help="ignore cached probe results and show catalog is_ready")
+    p_list.set_defaults(func=cmd_list)
+
+    p_probe = sub.add_parser("probe", parents=[common],
+                             help="test which models actually work through agy")
+    add_filter_args(p_probe)
+    p_probe.add_argument("--search", metavar="TEXT", help="substring match on model id")
+    p_probe.add_argument("--sort", choices=sorted(SORT_KEYS), default=None)
+    p_probe.add_argument("--validate-tools", "--tools", dest="validate_tools", action="store_true",
+                         help="send realistic function schema and verify structured tool_calls")
+    p_probe.add_argument("--what-if", "--strip-effort", dest="what_if", action="store_true",
+                         help="test with `reasoning_effort` stripped for anthropic/* "
+                              "(does not overwrite default probe cache)")
+    p_probe.add_argument("--retry-transient", action="store_true",
+                         help="re-probe only models in the unknown/transient bucket")
+    p_probe.set_defaults(func=cmd_probe)
+
+    p_pick = sub.add_parser("pick", parents=[common], help="interactively select and build")
+    add_filter_args(p_pick)
+    p_pick.add_argument("--name", help="name of the launcher to write")
+    p_pick.add_argument("--preselect-all", action="store_true",
+                        help="start with every visible model selected")
+    p_pick.add_argument("--tier-pro")
+    p_pick.add_argument("--tier-flash")
+    p_pick.add_argument("--tier-flash-lite")
+    p_pick.add_argument("--model", help="default --model for the launcher")
+    p_pick.add_argument("--strip-effort", action="store_true",
+                        help="embed local reasoning_effort stripper shim for anthropic/*")
+    p_pick.add_argument("--output-dir")
+    p_pick.add_argument("--dry-run", action="store_true")
+    p_pick.add_argument("--verify", action="store_true")
+    p_pick.set_defaults(func=cmd_pick)
+
+    p_build = sub.add_parser("build", parents=[common],
+                             help="build a launcher from a profile or filters")
+    p_build.add_argument("profile_or_name", nargs="?", help="profile name (without .json)")
+    p_build.add_argument("--name", help="launcher name (defaults to the profile name)")
+    p_build.add_argument("--target", choices=LAUNCH_TARGETS, default="cli",
+                         help="target surface for the generated launcher: cli (default), ide, or app")
+    p_build.add_argument("--all-targets", action="store_true",
+                         help="build launchers for all targets (cli, ide, and app)")
+    p_build.add_argument("--all-profiles", action="store_true",
+                         help="rebuild every profile in profiles/")
+    add_filter_args(p_build, chat_default=None)
+    p_build.add_argument("--first", type=int, metavar="N", help="take the first N models")
+    p_build.add_argument("--last", type=int, metavar="N", help="take the last N models")
+    p_build.add_argument("--sort", choices=sorted(SORT_KEYS), default=None,
+                         help="order before slicing (default: catalog order)")
+    p_build.add_argument("--tier-pro")
+    p_build.add_argument("--tier-flash")
+    p_build.add_argument("--tier-flash-lite")
+    p_build.add_argument("--model", help="default --model for the launcher")
+    p_build.add_argument("--output-dir")
+    p_build.add_argument("--dry-run", action="store_true", help="print the script only")
+    p_build.add_argument("--verify", action="store_true",
+                         help="run `agy models` afterwards and diff")
+    p_build.add_argument("--strict", action="store_true",
+                         help="exit non-zero if the selection overflows the cap")
+    p_build.add_argument("--probe", action="store_true",
+                         help="warn about models that agy cannot actually use")
+    p_build.add_argument("--drop-probe-failures", action="store_true",
+                         help="drop models that fail a live probe, replacing them")
+    p_build.add_argument("--strip-effort", action="store_true",
+                         help="embed local reasoning_effort stripper shim to unlock anthropic/*")
+    p_build.set_defaults(func=cmd_build)
+
+    p_smoke = sub.add_parser("smoke-test", parents=[common],
+                             help="run live end-to-end smoke checks (budget, SSE stream, tools) through GatewayProxy")
+    p_smoke.add_argument("--profile", help="test the default model of a specific profile (e.g. lite, qwen, private)")
+    p_smoke.add_argument("--all-profiles", action="store_true",
+                         help="test the default model of every profile in profiles/")
+    p_smoke.add_argument("--models", help="comma-separated list of model IDs to smoke-test")
+    p_smoke.add_argument("--e2ee", action="store_true",
+                         help="enable opt-in E2EE v4 encryption during smoke-test")
+    p_smoke.add_argument("--e2ee-version", type=int, choices=[3, 4], default=4,
+                         help="E2EE protocol version when --e2ee is active (default: 4)")
+    p_smoke.add_argument("--skip-tools", action="store_true",
+                         help="skip tool-calling check (budget + SSE stream only)")
+    p_smoke.add_argument("--timeout", type=int, default=45,
+                         help="per-request timeout in seconds (default: 45)")
+    p_smoke.set_defaults(func=cmd_smoke_test)
+
+    p_verify = sub.add_parser("verify", parents=[common],
+                              help="verify NEAR AI gateway & model TEE attestation")
+    p_verify.add_argument("model", nargs="?", help="optional model id to attest")
+    p_verify.add_argument("--json", action="store_true", help="print raw JSON report and pins")
+    p_verify.set_defaults(func=cmd_verify)
+
+    p_route = sub.add_parser("attest-route-check", parents=[common],
+                             help="fail-closed preflight for opt-in attestation routing")
+    p_route.add_argument("model", nargs="?", help="optional model id")
+    p_route.add_argument("--provider", default="", help="optional attestation provider")
+    p_route.add_argument("--verify-crypto", action="store_true",
+                         help="run cryptographic TDX/GPU verifiers (requires optional verifier deps)")
+    p_route.add_argument("--allow-out-of-date-tcb", action="store_true",
+                         help="accept OutOfDate TDX TCB status in addition to UpToDate")
+    p_route.set_defaults(func=cmd_attest_route_check)
+
+    p_evidence = sub.add_parser("attest-evidence", aliases=["attestation-evidence"], parents=[common],
+                                help="collect nonce/TLS-bound attestation evidence")
+    p_evidence.add_argument("model", nargs="?", help="optional model id")
+    p_evidence.add_argument("--provider", default="", help="optional attestation provider")
+    p_evidence.add_argument("--no-tls-fingerprint", action="store_true",
+                            help="do not request or require TLS fingerprint binding")
+    p_evidence.add_argument("--verify-crypto", action="store_true",
+                            help="run cryptographic TDX/GPU verifiers (requires optional verifier deps)")
+    p_evidence.add_argument("--allow-out-of-date-tcb", action="store_true",
+                            help="accept OutOfDate TDX TCB status in addition to UpToDate")
+    p_evidence.add_argument("--json", action="store_true", help="print raw JSON evidence")
+    p_evidence.set_defaults(func=cmd_attest_evidence)
+
+    p_verify_chat = sub.add_parser("verify-chat", parents=[common],
+                                   help="run an attested /chat/completions call and verify /signature/{chat_id}")
+    p_verify_chat.add_argument("model", help="canonical model id (e.g. Qwen/Qwen3.8-27B)")
+    p_verify_chat.add_argument("--prompt", default="Reply with OK.", help="test prompt to send")
+    p_verify_chat.add_argument("--signing-algo", choices=["ecdsa", "ed25519"], default="ecdsa",
+                               help="signature algorithm to request (default: ecdsa)")
+    p_verify_chat.add_argument("--no-verify-crypto", action="store_true",
+                               help="skip TDX/GPU preflight quote verification")
+    p_verify_chat.add_argument("--allow-out-of-date-tcb", action="store_true",
+                               help="accept OutOfDate TDX TCB status in addition to UpToDate")
+    p_verify_chat.add_argument("--no-tls-fingerprint", action="store_true",
+                               help="do not request or require TLS fingerprint binding")
+    p_verify_chat.add_argument("--json", action="store_true", help="print raw JSON result")
+    p_verify_chat.set_defaults(func=cmd_verify_chat)
+
+    p_doctor = sub.add_parser("doctor", parents=[common], help="health check")
+    p_doctor.add_argument("--save-cap", action="store_true",
+                          help="store the detected model cap in the config")
+    p_doctor.set_defaults(func=cmd_doctor)
+
+    p_init = sub.add_parser("init", parents=[common], help="store the API key, seed profiles")
+    p_init.add_argument("--save-key", action="store_true",
+                        help="persist NEAR_AI_KEY (from environment or prompt) into config.json (mode 0600)")
+    p_init.set_defaults(func=cmd_init)
+
+    p_sync = sub.add_parser("sync-settings", parents=[common],
+                            help="sync model token limits into agy settings.json")
+    for p in [p_sync, sub.add_parser("sync_settings", parents=[common],
+                                     help="alias for sync-settings")]:
+        p.add_argument("--models", help="comma-separated list of model IDs to sync")
+        p.add_argument("--all-catalog", action="store_true",
+                       help="sync all chat models from the live catalog")
+        p.add_argument("--check", action="store_true",
+                       help="read-only audit reporting whether target models are configured")
+        p.add_argument("--dry-run", action="store_true",
+                       help="show models that would be added/updated without modifying files")
+        p.set_defaults(func=cmd_sync_settings)
+
+    p_prof = sub.add_parser("list-profiles", parents=[common], help="show available profiles")
+    p_prof.set_defaults(func=cmd_list_profiles)
+    sub.add_parser("profiles", parents=[common], help="alias for list-profiles").set_defaults(
+        func=cmd_list_profiles)
+
+    p_systest = sub.add_parser("systems-test", parents=[common],
+                               help="run full end-to-end systems test against NEAR AI gateway")
+    for p in [p_systest, sub.add_parser("test-systems", parents=[common],
+                                        help="alias for systems-test")]:
+        p.add_argument("--profile", help="test models from a specific profile (e.g. qwen, frontier)")
+        p.add_argument("--models", help="comma-separated list of model IDs to test")
+        p.add_argument("--all-catalog", action="store_true",
+                       help="test all chat models in the live catalog (default)")
+        p.add_argument("--skip-tools", action="store_true",
+                       help="skip function-calling / tool validation (ping only)")
+        p.add_argument("--workers", type=int, default=3,
+                       help="number of concurrent worker threads (default: 3)")
+        p.add_argument("--json", dest="json_path", metavar="FILE",
+                       help="save full JSON report to specified file")
+        p.add_argument("--update-cache", action="store_true",
+                       help="update probe cache with test results")
+        p.add_argument("--limit", type=int, default=None,
+                       help="limit number of models tested (useful for quick smoke runs)")
+        p.set_defaults(func=cmd_systems_test)
+
+    p_pro = sub.add_parser("pro", parents=[common], help="manage Agy Pro plugin and external subagents")
+    pro_sub = p_pro.add_subparsers(dest="pro_command")
+
+    p_pro_setup = pro_sub.add_parser("setup", parents=[common], help="install Agy Pro plugin and subagents")
+    p_pro_setup.add_argument("--workspace", action="store_true",
+                             help="install to workspace (.agents/plugins/nearai) instead of global (~/.gemini/config/plugins/nearai)")
+    p_pro_setup.add_argument("--path", help="custom target plugin directory")
+    p_pro_setup.add_argument("--force", action="store_true", help="overwrite existing files")
+    p_pro_setup.add_argument("--dry-run", action="store_true", help="show actions without modifying files")
+    p_pro_setup.add_argument("--models", help="additional comma-separated model IDs to register")
+    p_pro_setup.set_defaults(func=cmd_pro_setup)
+
+    p_pro_list = pro_sub.add_parser("list", parents=[common], help="list installed NEAR AI subagents and status")
+    p_pro_list.add_argument("--workspace", action="store_true", help="check workspace (.agents/plugins/nearai)")
+    p_pro_list.add_argument("--path", help="custom plugin directory to inspect")
+    p_pro_list.set_defaults(func=cmd_pro_list)
+
+    p_pro_exec = pro_sub.add_parser("exec", parents=[common], help="execute non-MCP subagent bridge request")
+    p_pro_exec.add_argument("--model", default=None, help="exact target model ID (overrides --profile/--budget)")
+    p_pro_exec.add_argument("--profile", help="resolve model from profiles/<name>.json (e.g. lite, qwen, private, anthropic, frontier)")
+    p_pro_exec.add_argument("--tier", choices=["pro", "flash", "flash_lite"], help="select a tier from --profile (pro, flash, flash_lite)")
+    p_pro_exec.add_argument("--budget", choices=["cheap", "balanced", "frontier"], help="dynamically pick model by cost/capability tier from catalog")
+    p_pro_exec.add_argument("--tee", action="store_true", help="restrict dynamic selection or --list-models to hardware-attested TEE models")
+    p_pro_exec.add_argument("--min-context", dest="min_context", help="minimum context window for dynamic selection or --list-models (e.g. 256k, 500k, 1m)")
+    p_pro_exec.add_argument("--list-models", action="store_true", help="list available NEAR AI models with pricing/TEE status and exit")
+    p_pro_exec.add_argument("--sort", choices=["catalog", "cheap", "context", "expensive", "name", "price_completion", "price_prompt"], default="cheap", help="sort order for --list-models (default: cheap)")
+    p_pro_exec.add_argument("--search", help="substring filter on model ID for --list-models")
+    p_pro_exec.add_argument("--prompt", help="prompt text")
+    p_pro_exec.add_argument("--file", "-f", dest="input_file", help="read prompt or data from file")
+    p_pro_exec.add_argument("--system", help="system instructions for subagent")
+    p_pro_exec.add_argument("--json", dest="json_out", action="store_true", help="emit output as JSON")
+    p_pro_exec.add_argument("--stream", action="store_true", default=True, help="stream SSE output (default: True)")
+    p_pro_exec.add_argument("--no-stream", dest="stream", action="store_false", help="buffer response and print all at once")
+    p_pro_exec.add_argument("--e2ee", action="store_true", help="enable opt-in E2EE v4 enclave encryption (requires nearai-inference-sdk>=0.4.0)")
+    p_pro_exec.add_argument("--e2ee-version", type=int, choices=[3, 4], default=4, help="E2EE protocol version (default: 4)")
+    p_pro_exec.add_argument("--show-reasoning", action="store_true", help="stream reasoning_content deltas to stderr")
+    p_pro_exec.add_argument("--reasoning-effort", dest="reasoning_effort", choices=["none", "low", "medium", "high"], default=None, help="optional reasoning effort hint (auto-stripped if rejected by model)")
+    p_pro_exec.add_argument("--max-tokens", dest="max_tokens", type=int, default=None, help="optional max completion tokens")
+    p_pro_exec.add_argument("--max-retries", dest="max_retries", type=int, default=3, help="max retries with exponential backoff on HTTP 429/502/503/504 (default: 3, 0 to disable)")
+    p_pro_exec.add_argument("--timeout", type=int, default=300, help="request timeout in seconds (default: 300)")
+    p_pro_exec.set_defaults(func=cmd_pro_exec)
+
+    p_pro_uninst = pro_sub.add_parser("uninstall", parents=[common], help="uninstall Agy Pro plugin")
+    p_pro_uninst.add_argument("--workspace", action="store_true", help="uninstall from workspace")
+    p_pro_uninst.add_argument("--path", help="custom plugin directory to remove")
+    p_pro_uninst.add_argument("--dry-run", action="store_true", help="show actions without removing files")
+    p_pro_uninst.set_defaults(func=cmd_pro_uninstall)
+
+    p_pro_bench = pro_sub.add_parser("benchmark", parents=[common],
+                                     help="run empirical benchmark across task domains")
+    p_pro_bench.add_argument("--models", help="comma-separated model IDs to benchmark")
+    p_pro_bench.add_argument("--tasks", help="comma-separated task IDs to run")
+    p_pro_bench.add_argument("--json", dest="json_path", help="save benchmark JSON report to file")
+    p_pro_bench.add_argument("--timeout", type=int, default=60, help="request timeout in seconds (default: 60)")
+    p_pro_bench.set_defaults(func=cmd_pro_benchmark)
+
+    p_pro_recom = pro_sub.add_parser("recommend", parents=[common],
+                                     help="recommend optimal model and skill for task")
+    p_pro_recom.add_argument("query", nargs="?", default="", help="task description, keyword, or domain category")
+    p_pro_recom.add_argument("--json", dest="as_json", action="store_true", help="output recommendation in JSON format")
+    p_pro_recom.set_defaults(func=cmd_pro_recommend)
+
+    p_pro_add = pro_sub.add_parser("add", parents=[common], help="register a new custom subagent targeting a model")
+    p_pro_add.add_argument("--name", required=True, help="subagent name (e.g. nearai-kimi or kimi)")
+    p_pro_add.add_argument("--model", required=True, help="target model ID (e.g. moonshotai/kimi-k3)")
+    p_pro_add.add_argument("--role", help="short 2-5 word role description")
+    p_pro_add.add_argument("--description", help="detailed task description for subagent")
+    p_pro_add.add_argument("--workspace", action="store_true", help="install to workspace instead of global")
+    p_pro_add.add_argument("--path", help="custom plugin directory")
+    p_pro_add.set_defaults(func=cmd_pro_add)
+
+    p_pro_rm = pro_sub.add_parser("remove", parents=[common], help="remove an installed subagent")
+    p_pro_rm.add_argument("name", help="subagent name to remove")
+    p_pro_rm.add_argument("--workspace", action="store_true", help="remove from workspace instead of global")
+    p_pro_rm.add_argument("--path", help="custom plugin directory")
+    p_pro_rm.set_defaults(func=cmd_pro_remove)
+
+    p_pro_led = pro_sub.add_parser("ledger", parents=[common], help="display subagent token usage and spending ledger")
+    p_pro_led.add_argument("--by-peer", action="store_true", help="aggregate spend and estimated savings by peer")
+    p_pro_led.add_argument("--since", metavar="WINDOW", help="filter entries (e.g. 30d, 24h, YYYY-MM-DD, all)")
+    p_pro_led.add_argument("--json", dest="json_out", action="store_true", help="dump ledger records as JSON")
+    p_pro_led.add_argument("--clear", action="store_true", help="reset/clear the usage ledger")
+    p_pro_led.set_defaults(func=cmd_pro_ledger)
+
+    p_ledger = sub.add_parser("ledger", parents=[common], help="display unified cross-peer token usage, spend, and local savings")
+    p_ledger.add_argument("--by-peer", action="store_true", help="aggregate spend and estimated local savings by peer")
+    p_ledger.add_argument("--since", metavar="WINDOW", help="filter entries (e.g. 30d, 24h, YYYY-MM-DD, all)")
+    p_ledger.add_argument("--json", dest="json_out", action="store_true", help="emit structured JSON summary and entries")
+    p_ledger.add_argument("--clear", action="store_true", help="reset/clear the usage ledger")
+    p_ledger.set_defaults(func=cmd_ledger)
+
+    def _add_council_flags(p):
+        p.add_argument("--preset", choices=sorted(COUNCIL_PRESETS), default="frontier",
+                       help="built-in review panel preset (default: frontier)")
+        p.add_argument("--models", metavar="M1,M2,...", help="comma-separated override of 2-4 model IDs")
+        p.add_argument("--tee-only", action="store_true", help="enforce 100%% hardware-TEE panel membership")
+        p.add_argument("--files", nargs="+", metavar="PATH", help="include file contents in the review input")
+        p.add_argument("--diff", action="store_true", help="include working tree git diff")
+        p.add_argument("--staged", action="store_true", help="include staged git diff (--staged)")
+        p.add_argument("--range", dest="range_spec", metavar="REV_RANGE", help="include git diff for a commit range")
+        p.add_argument("--diff-file", metavar="PATH", help="read diff from a file instead of running git diff")
+        p.add_argument("--local-url", metavar="URL", help="OpenAI-compatible base URL for local:<model> entries")
+        p.add_argument("--allow-lan", action="store_true", help="allow RFC1918/mDNS LAN URLs for --local-url")
+        p.add_argument("--timeout", type=float, default=90.0, help="per-model request timeout in seconds (default: 90)")
+        p.add_argument("--dlp", choices=DLP_MODES, default=None,
+                       help="local outbound secret scanner mode on non-TEE panels (default: warn)")
+        p.add_argument("--strict-dlp", action="store_true",
+                       help="shorthand for --dlp block (rejects non-TEE council requests containing secrets)")
+        p.add_argument("--privacy-filter", action="store_true",
+                       help="enable Layer B TEE semantic check via openai/privacy-filter before non-TEE panels")
+        p.add_argument("--json", dest="json_out", action="store_true", help="emit structured JSON report")
+        p.add_argument("-o", "--output", metavar="PATH", help="write Markdown or JSON report to file")
+
+    p_council = sub.add_parser(
+        "council",
+        parents=[common],
+        help="run multi-model adversarial review across 2-4 models with consensus synthesis",
+    )
+    p_council.add_argument("prompt", nargs="*", help="review prompt / focus question")
+    _add_council_flags(p_council)
+    p_council.set_defaults(func=cmd_council)
+
+    p_diff_rev = sub.add_parser(
+        "diff-review",
+        parents=[common],
+        help="run multi-model adversarial review on git diff (staged/unstaged/commit range)",
+    )
+    p_diff_rev.add_argument("--prompt", dest="prompt", help="optional review focus question alongside the diff")
+    _add_council_flags(p_diff_rev)
+    p_diff_rev.set_defaults(func=cmd_diff_review)
+
+    p_vision = sub.add_parser(
+        "vision",
+        parents=[common],
+        help="analyze an image/screenshot using a hardware-TEE vision model",
+    )
+    p_vision.add_argument("image", help="path to image file (PNG, JPEG, WebP, GIF)")
+    p_vision.add_argument("--prompt", default=DEFAULT_VISION_PROMPT, help="question or instruction for image analysis")
+    p_vision.add_argument("--model", default=DEFAULT_VISION_MODEL, help=f"TEE vision model ID (default: {DEFAULT_VISION_MODEL})")
+    p_vision.add_argument("--gateway", help="override NEAR AI gateway URL")
+    p_vision.add_argument("--max-tokens", dest="max_tokens", type=int, default=2048, help="max response tokens (default: 2048)")
+    p_vision.add_argument("--timeout", type=int, default=120, help="request timeout in seconds (default: 120)")
+    p_vision.add_argument("--json", dest="json_out", action="store_true", help="emit JSON output")
+    p_vision.set_defaults(func=cmd_vision)
+
+    p_search = sub.add_parser(
+        "search",
+        parents=[common],
+        help="private hardware-TEE semantic code search (index & query)",
+    )
+    search_sub = p_search.add_subparsers(dest="search_command")
+
+    p_search_index = search_sub.add_parser(
+        "index",
+        parents=[common],
+        help="index a directory into a local SQLite vector store using TEE embeddings",
+    )
+    p_search_index.add_argument("directory", nargs="?", default=".", help="directory to index (default: .)")
+    p_search_index.add_argument("--index", help="custom SQLite index path")
+    p_search_index.add_argument("--model", default=DEFAULT_EMBED_MODEL, help=f"TEE embedding model ID (default: {DEFAULT_EMBED_MODEL})")
+    p_search_index.add_argument("--batch-size", dest="batch_size", type=int, default=16, help="embedding batch size (default: 16)")
+    p_search_index.add_argument("--gateway", help="override NEAR AI gateway URL")
+    p_search_index.add_argument("--timeout", type=int, default=60, help="request timeout in seconds (default: 60)")
+    p_search_index.add_argument("--json", dest="json_out", action="store_true", help="emit JSON output")
+    p_search_index.set_defaults(func=cmd_search)
+
+    p_search_query = search_sub.add_parser(
+        "query",
+        parents=[common],
+        help="query a local semantic index with TEE embeddings and reranking",
+    )
+    p_search_query.add_argument("query", help="natural-language or code search query")
+    p_search_query.add_argument("--dir", dest="directory", default=".", help="indexed directory (default: .)")
+    p_search_query.add_argument("--index", help="custom SQLite index path")
+    p_search_query.add_argument("--top-k", dest="top_k", type=int, default=5, help="number of results to return (default: 5)")
+    p_search_query.add_argument("--candidates", type=int, default=20, help="cosine candidates to send to reranker (default: 20)")
+    p_search_query.add_argument("--no-rerank", dest="no_rerank", action="store_true", help="skip TEE reranker step")
+    p_search_query.add_argument("--embed-model", dest="embed_model", default=DEFAULT_EMBED_MODEL, help=f"TEE embedding model ID (default: {DEFAULT_EMBED_MODEL})")
+    p_search_query.add_argument("--rerank-model", dest="rerank_model", default=DEFAULT_RERANK_MODEL, help=f"TEE reranker model ID (default: {DEFAULT_RERANK_MODEL})")
+    p_search_query.add_argument("--gateway", help="override NEAR AI gateway URL")
+    p_search_query.add_argument("--timeout", type=int, default=60, help="request timeout in seconds (default: 60)")
+    p_search_query.add_argument("--json", dest="json_out", action="store_true", help="emit JSON output")
+    p_search_query.set_defaults(func=cmd_search)
+
+    p_transcribe = sub.add_parser(
+        "transcribe",
+        parents=[common],
+        help="transcribe audio to text using a hardware-TEE Whisper model",
+    )
+    p_transcribe.add_argument("audio", help="path to audio file (mp3, wav, m4a, webm, ogg, flac)")
+    p_transcribe.add_argument("--model", default=DEFAULT_TRANSCRIBE_MODEL, help=f"TEE transcription model ID (default: {DEFAULT_TRANSCRIBE_MODEL})")
+    p_transcribe.add_argument("--language", help="optional ISO-639-1 language hint (e.g. en)")
+    p_transcribe.add_argument("--prompt", help="optional context/vocabulary prompt")
+    p_transcribe.add_argument("--copy", action="store_true", help="copy transcript to clipboard (pbcopy/wl-copy/xclip)")
+    p_transcribe.add_argument("--gateway", help="override NEAR AI gateway URL")
+    p_transcribe.add_argument("--timeout", type=int, default=120, help="request timeout in seconds (default: 120)")
+    p_transcribe.add_argument("--json", dest="json_out", action="store_true", help="emit JSON output")
+    p_transcribe.set_defaults(func=cmd_transcribe)
+
+    p_colab = sub.add_parser("colab", parents=[common], help="manage Colab GPU & Hugging Face peer plugin and bridges")
+    colab_sub = p_colab.add_subparsers(dest="colab_command")
+
+    p_colab_status = colab_sub.add_parser("status", parents=[common], help="inspect uv/uvx, colab-mcp, google-colab-cli, and colab-hf plugin")
+    p_colab_status.add_argument("--workspace", action="store_true", help="check workspace (.agents/plugins/colab-hf)")
+    p_colab_status.add_argument("--path", help="custom plugin directory to inspect")
+    p_colab_status.add_argument("--json", dest="json_out", action="store_true", help="emit status as JSON")
+    p_colab_status.set_defaults(func=colab_hf.cmd_colab_status)
+
+    p_colab_setup = colab_sub.add_parser("setup", parents=[common], help="configure colab-mcp, colab-hf peer plugin, and google-colab-cli guidance")
+    p_colab_setup.add_argument("--mcp", action="store_true", help="register colab-mcp in ~/.gemini/config/mcp_config.json")
+    p_colab_setup.add_argument("--cli", action="store_true", help="check and print google-colab-cli install guidance")
+    p_colab_setup.add_argument("--plugin", action="store_true", help="install the colab-hf peer plugin")
+    p_colab_setup.add_argument("--workspace", action="store_true", help="install plugin to workspace (.agents/plugins/colab-hf)")
+    p_colab_setup.add_argument("--path", help="custom target plugin directory")
+    p_colab_setup.add_argument("--uvx-path", dest="uvx_path", help="explicit uvx command/path to record in mcp_config.json")
+    p_colab_setup.add_argument("--dry-run", action="store_true", help="preview changes without writing files")
+    p_colab_setup.add_argument("--force", action="store_true", help="overwrite existing mcp_config entry or plugin files")
+    p_colab_setup.set_defaults(func=lambda a: colab_hf.cmd_colab_setup(a, version=VERSION))
+
+    p_colab_uninst = colab_sub.add_parser("uninstall", parents=[common], help="remove colab-mcp entry and/or colab-hf peer plugin")
+    p_colab_uninst.add_argument("--mcp", action="store_true", help="remove colab-mcp from mcp_config.json")
+    p_colab_uninst.add_argument("--plugin", action="store_true", help="remove the colab-hf peer plugin directory")
+    p_colab_uninst.add_argument("--workspace", action="store_true", help="uninstall plugin from workspace")
+    p_colab_uninst.add_argument("--path", help="custom plugin directory to remove")
+    p_colab_uninst.add_argument("--dry-run", action="store_true", help="preview removal without deleting files")
+    p_colab_uninst.set_defaults(func=colab_hf.cmd_colab_uninstall)
+
+    p_colab_fit = colab_sub.add_parser("fit", parents=[common], help="estimate Hugging Face model VRAM/RAM fit across Colab GPUs, Apple Silicon, and Lenovo M90n-1")
+    p_colab_fit.add_argument("model_id", help="Hugging Face repo ID (e.g., Qwen/Qwen2.5-1.5B-Instruct)")
+    p_colab_fit.add_argument("--target", default="all", help="hardware target or comma-separated list (all, colab-t4, colab-l4, colab-a100-40, colab-a100-80, colab-h100, apple-silicon, m90n-edge)")
+    p_colab_fit.add_argument("--context", type=int, default=colab_hf.DEFAULT_CONTEXT_LENGTH, help="context length in tokens for KV-cache sizing (default: 4096)")
+    p_colab_fit.add_argument("--apple-ram-gb", dest="apple_ram_gb", type=float, default=colab_hf.DEFAULT_APPLE_RAM_GB, help="Apple Silicon unified memory in GB (default: 24)")
+    p_colab_fit.add_argument("--revision", default="main", help="Hugging Face git revision/branch (default: main)")
+    p_colab_fit.add_argument("--config-file", dest="config_file", help="read local config.json instead of fetching from Hugging Face Hub (offline mode)")
+    p_colab_fit.add_argument("--explain", action="store_true", help="include plain-English educational breakdown of params, quantization, KV cache, and headroom")
+    p_colab_fit.add_argument("--json", dest="json_out", action="store_true", help="emit full fit analysis as JSON")
+    p_colab_fit.set_defaults(func=colab_hf.cmd_colab_fit)
+
+    p_colab_script = colab_sub.add_parser("script-hf", parents=[common], help="generate a reproducible Mode A Colab GPU Python runner script for a Hugging Face model")
+    p_colab_script.add_argument("model_id", help="Hugging Face repo ID (e.g., Qwen/Qwen2.5-1.5B-Instruct)")
+    p_colab_script.add_argument("--prompt", default="Explain what quantization is in two clear sentences.", help="prompt to run on the model")
+    p_colab_script.add_argument("--quant", default="auto", choices=colab_hf.VALID_SCRIPT_QUANTS, help="precision/quantization mode (default: auto)")
+    p_colab_script.add_argument("--max-new-tokens", dest="max_new_tokens", type=int, default=256, help="maximum generated tokens (default: 256)")
+    p_colab_script.add_argument("--temperature", type=float, default=0.2, help="sampling temperature; 0 for greedy decoding (default: 0.2)")
+    p_colab_script.add_argument("--compare-tool-call", dest="compare_tool_call", action="store_true", help="append a structured JSON / tool-calling adherence probe")
+    p_colab_script.add_argument("--output", help="write generated script to a file instead of stdout")
+    p_colab_script.set_defaults(func=colab_hf.cmd_colab_script_hf)
+
+    p_colab_shrink = colab_sub.add_parser("shrink-hf", parents=[common], help="generate a reproducible Colab GGUF + imatrix quantization & shrinking script")
+    p_colab_shrink.add_argument("model_id", help="Hugging Face repo ID (e.g., Qwen/Qwen2.5-1.5B-Instruct)")
+    p_colab_shrink.add_argument("--quants", default=",".join(colab_hf.DEFAULT_SHRINK_QUANTS), help="comma-separated GGUF quantization tiers (default: Q8_0,Q4_K_M,Q3_K_S,Q2_K)")
+    p_colab_shrink.add_argument("--no-imatrix", dest="no_imatrix", action="store_true", help="skip llama-imatrix calibration (imatrix is enabled by default)")
+    p_colab_shrink.add_argument("--calibration-file", dest="calibration_file", help="path to a public/sanitized calibration text file for llama-imatrix")
+    p_colab_shrink.add_argument("--eval-prompt", dest="eval_prompt", help="sample prompt used to test each quantized GGUF")
+    p_colab_shrink.add_argument("--target-budget-gb", dest="target_budget_gb", type=float, default=2.0, help="edge RAM budget in GiB for winner selection (default: 2.0 for m90n-edge)")
+    p_colab_shrink.add_argument("--mlx", action="store_true", help="include Apple Silicon mlx_lm.convert / mlx_lm.generate commands in the report")
+    p_colab_shrink.add_argument("--perplexity", action="store_true", help="also run llama-perplexity on each quantized tier")
+    p_colab_shrink.add_argument("--output-dir", dest="output_dir", default="/content/shrink_out", help="Colab output directory for GGUF artifacts (default: /content/shrink_out)")
+    p_colab_shrink.add_argument("--output", help="write generated script to a file instead of stdout")
+    p_colab_shrink.set_defaults(func=colab_hf.cmd_colab_shrink_hf)
+
+    p_colab_ft = colab_sub.add_parser("finetune-hf", parents=[common], help="validate a sanitized JSONL dataset and/or generate a guided Colab LoRA fine-tuning script")
+    p_colab_ft.add_argument("model_id", nargs="?", help="Hugging Face repo ID (required unless --validate-only is set)")
+    p_colab_ft.add_argument("--validate-dataset", dest="validate_dataset", help="validate a local ChatML/Alpaca JSONL dataset for schema & secret hygiene")
+    p_colab_ft.add_argument("--validate-only", dest="validate_only", action="store_true", help="exit after validating --validate-dataset without emitting a script")
+    p_colab_ft.add_argument("--dataset", default="/content/dataset.jsonl", help="dataset path inside Colab runtime (default: /content/dataset.jsonl)")
+    p_colab_ft.add_argument("--lora-r", dest="lora_r", type=int, default=16, help="LoRA rank r (default: 16)")
+    p_colab_ft.add_argument("--lora-alpha", dest="lora_alpha", type=int, default=32, help="LoRA alpha scaling (default: 32)")
+    p_colab_ft.add_argument("--epochs", type=int, default=3, help="training epochs (default: 3)")
+    p_colab_ft.add_argument("--lr", type=float, default=2e-4, help="learning rate (default: 2e-4)")
+    p_colab_ft.add_argument("--max-seq-len", dest="max_seq_len", type=int, default=1024, help="maximum sequence length (default: 1024)")
+    p_colab_ft.add_argument("--eval-prompt", dest="eval_prompt", help="prompt for side-by-side Base vs. Fine-Tuned evaluation")
+    p_colab_ft.add_argument("--quant-gguf", dest="quant_gguf", default="Q4_K_M", help="GGUF quant tier for post-merge export, or 'none' (default: Q4_K_M)")
+    p_colab_ft.add_argument("--output-dir", dest="output_dir", default="/content/finetune_out", help="Colab output directory for adapter/merged weights (default: /content/finetune_out)")
+    p_colab_ft.add_argument("--output", help="write generated script to a file instead of stdout")
+    p_colab_ft.add_argument("--json", dest="json_out", action="store_true", help="emit dataset validation result as JSON (with --validate-only)")
+    p_colab_ft.set_defaults(func=colab_hf.cmd_colab_finetune_hf)
+
+    p_colab_serve = colab_sub.add_parser("serve", parents=[common], help="generate a Mode B Colab GPU OpenAI-compatible serving script (llama-server or vLLM) with ephemeral bearer auth")
+    p_colab_serve.add_argument("model_id", help="Hugging Face repo ID (e.g., Qwen/Qwen2.5-1.5B-Instruct)")
+    p_colab_serve.add_argument("--backend", default="llama-server", choices=colab_hf.VALID_SERVE_BACKENDS, help="serving backend on Colab GPU: llama-server (default) or vllm")
+    p_colab_serve.add_argument("--quant", help="quantization tier (llama-server: Q4_K_M/Q8_0/Q3_K_S/Q2_K/FP16; vllm: auto/fp16/bf16/4bit/8bit)")
+    p_colab_serve.add_argument("--context", type=int, default=colab_hf.DEFAULT_CONTEXT_LENGTH, help="context window length in tokens (default: 4096)")
+    p_colab_serve.add_argument("--port", type=int, default=18080, help="local loopback port inside Colab runtime (default: 18080; avoids Colab's built-in 8080)")
+    p_colab_serve.add_argument("--tunnel", default="cloudflared", choices=colab_hf.VALID_SERVE_TUNNELS, help="HTTPS tunnel mode: cloudflared (default) or none")
+    p_colab_serve.add_argument("--max-minutes", dest="max_minutes", type=int, default=60, help="auto-shutdown timer in minutes to protect Colab compute units (default: 60)")
+    p_colab_serve.add_argument("--token", help="explicit ephemeral bearer token (auto-generated via secrets.token_urlsafe(32) if omitted)")
+    p_colab_serve.add_argument("--gguf-file", dest="gguf_file", help="optional path to an existing .gguf file on Colab when using llama-server")
+    p_colab_serve.add_argument("--target", choices=LAUNCH_TARGETS, default="cli", help="target Antigravity client printed in the connect command: cli (default), ide, or app")
+    p_colab_serve.add_argument("--output", help="write generated Mode B serving script to a chmod-600 file instead of stdout")
+    p_colab_serve.set_defaults(func=colab_hf.cmd_colab_serve)
+
+    p_local = sub.add_parser(
+        "local-model",
+        parents=[common],
+        help="connect a local (Apple Silicon / Lenovo M90n-1) or remote HTTPS OpenAI-compatible server to Antigravity",
+    )
+    local_sub = p_local.add_subparsers(dest="local_command")
+
+    p_local_run = local_sub.add_parser(
+        "run",
+        parents=[common],
+        help="route an OpenAI-compatible endpoint (llama-server, ollama, mlx_lm.server, vLLM) into Antigravity via GatewayProxy",
+    )
+    p_local_run.add_argument("--url", required=True, help="OpenAI-compatible base URL (e.g., http://127.0.0.1:8080/v1 or https://<tunnel>/v1)")
+    p_local_run.add_argument("--model", help="model name (or comma-separated list); if omitted, auto-discovers from GET <url>/models")
+    p_local_run.add_argument("--fallback", help="comma-separated fallback model IDs for automatic GatewayProxy failover")
+    p_local_run.add_argument("--context", type=int, default=4096, help="context window tokens for settings.json budget sync (default: 4096)")
+    p_local_run.add_argument("--max-output", dest="max_output", type=int, help="max output tokens (clamped to <= context/2 to prevent ErrNoMessagesFit)")
+    p_local_run.add_argument("--api-key", dest="api_key", help="optional upstream bearer token (prefer --api-key-env to avoid shell history exposure)")
+    p_local_run.add_argument("--api-key-env", dest="api_key_env", help="environment variable name containing upstream bearer token (e.g., COLAB_SERVE_TOKEN)")
+    p_local_run.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow http:// for private RFC1918 or .local LAN hosts (e.g., Lenovo M90n-1)")
+    p_local_run.add_argument("--target", choices=LAUNCH_TARGETS, default="cli", help="Antigravity target: cli (default), ide, or app")
+    p_local_run.add_argument("--isolated", action="store_true", help="launch IDE/Desktop App with an isolated --user-data-dir")
+    p_local_run.add_argument("--debug-proxy", dest="debug_proxy", action="store_true", help="write redacted proxy request/response diagnostics JSONL")
+    p_local_run.add_argument("--proxy-log", dest="proxy_log", help="explicit file path for redacted proxy debug JSONL")
+    p_local_run.add_argument("--dlp", choices=DLP_MODES, default=None, help="local outbound secret scanner mode on non-TEE routes (default: warn)")
+    p_local_run.add_argument("--strict-dlp", dest="strict_dlp", action="store_true", help="shorthand for --dlp block")
+    p_local_run.add_argument("--privacy-filter", dest="privacy_filter", action="store_true", help="enable Layer B TEE semantic check via openai/privacy-filter")
+    p_local_run.add_argument("--dry-run", dest="dry_run", action="store_true", help="validate URL, token budget, and settings without launching Antigravity")
+    p_local_run.add_argument("--json", dest="json_out", action="store_true", help="emit dry-run plan as JSON")
+    p_local_run.add_argument("agy_args", nargs=argparse.REMAINDER, help="extra arguments forwarded to Antigravity")
+    p_local_run.set_defaults(func=cmd_local_model_run)
+
+    p_connect = sub.add_parser(
+        "connect",
+        parents=[common],
+        help="connect a universal provider preset (ollama, mlx, lmstudio, llama-server, openrouter, openai, anthropic) to Antigravity",
+    )
+    p_connect.add_argument("preset", choices=CONNECT_PRESET_NAMES, help="provider preset name")
+    p_connect.add_argument("--url", help="override preset upstream OpenAI-compatible base URL")
+    p_connect.add_argument("--model", help="model name (or comma-separated list); if omitted, auto-discovers from provider")
+    p_connect.add_argument("--fallback", help="comma-separated fallback model IDs for automatic GatewayProxy failover")
+    p_connect.add_argument("--context", type=int, default=None, help="context window tokens for settings.json budget sync")
+    p_connect.add_argument("--max-output", dest="max_output", type=int, help="max output tokens (clamped to <= context/2)")
+    p_connect.add_argument("--api-key", dest="api_key", help="optional upstream bearer token (prefer --api-key-env)")
+    p_connect.add_argument("--api-key-env", dest="api_key_env", help="override environment variable name for upstream bearer token")
+    p_connect.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow http:// for private RFC1918 or .local LAN hosts")
+    p_connect.add_argument("--target", choices=LAUNCH_TARGETS, default="cli", help="Antigravity target: cli (default), ide, or app")
+    p_connect.add_argument("--isolated", action="store_true", help="launch IDE/Desktop App with an isolated --user-data-dir")
+    p_connect.add_argument("--debug-proxy", dest="debug_proxy", action="store_true", help="write redacted proxy request/response diagnostics JSONL")
+    p_connect.add_argument("--proxy-log", dest="proxy_log", help="explicit file path for redacted proxy debug JSONL")
+    p_connect.add_argument("--dlp", choices=DLP_MODES, default=None, help="local outbound secret scanner mode on non-TEE routes (default: warn)")
+    p_connect.add_argument("--strict-dlp", dest="strict_dlp", action="store_true", help="shorthand for --dlp block")
+    p_connect.add_argument("--privacy-filter", dest="privacy_filter", action="store_true", help="enable Layer B TEE semantic check via openai/privacy-filter")
+    p_connect.add_argument("--dry-run", dest="dry_run", action="store_true", help="validate preset, token budget, and settings without launching Antigravity")
+    p_connect.add_argument("--json", dest="json_out", action="store_true", help="emit dry-run plan as JSON")
+    p_connect.add_argument("agy_args", nargs="*", help="extra arguments forwarded to Antigravity (after --)")
+    p_connect.set_defaults(func=cmd_connect)
+
+    p_grok = sub.add_parser("grok", parents=[common], help="manage Grok (xAI) Peer 3 plugin and dual auth detection")
+    grok_sub = p_grok.add_subparsers(dest="grok_command")
+
+    p_grok_status = grok_sub.add_parser("status", parents=[common], help="inspect xAI OAuth/grok-cli, XAI_API_KEY, and grok peer plugin")
+    p_grok_status.add_argument("--workspace", action="store_true", help="check workspace (.agents/plugins/grok)")
+    p_grok_status.add_argument("--path", help="custom plugin directory to inspect")
+    p_grok_status.add_argument("--json", dest="json_out", action="store_true", help="emit status as JSON")
+    p_grok_status.set_defaults(func=grok_peer.cmd_grok_status)
+
+    p_grok_setup = grok_sub.add_parser("setup", parents=[common], help="install the grok peer plugin and print dual auth guidance")
+    p_grok_setup.add_argument("--plugin", action="store_true", help="install the grok peer plugin (default)")
+    p_grok_setup.add_argument("--workspace", action="store_true", help="install plugin to workspace (.agents/plugins/grok)")
+    p_grok_setup.add_argument("--path", help="custom target plugin directory")
+    p_grok_setup.add_argument("--dry-run", action="store_true", help="preview changes without writing files")
+    p_grok_setup.add_argument("--force", action="store_true", help="overwrite existing plugin files")
+    p_grok_setup.set_defaults(func=lambda a: grok_peer.cmd_grok_setup(a, version=VERSION))
+
+    p_grok_uninst = grok_sub.add_parser("uninstall", parents=[common], help="remove the grok peer plugin directory")
+    p_grok_uninst.add_argument("--plugin", action="store_true", help="remove the grok peer plugin directory (default)")
+    p_grok_uninst.add_argument("--workspace", action="store_true", help="uninstall plugin from workspace")
+    p_grok_uninst.add_argument("--path", help="custom plugin directory to remove")
+    p_grok_uninst.add_argument("--dry-run", action="store_true", help="preview removal without deleting files")
+    p_grok_uninst.set_defaults(func=grok_peer.cmd_grok_uninstall)
+
+    p_grok_doctor = grok_sub.add_parser("doctor", parents=[common], help="run focused Grok (xAI) peer diagnostics")
+    p_grok_doctor.add_argument("--workspace", action="store_true", help="check workspace (.agents/plugins/grok)")
+    p_grok_doctor.add_argument("--path", help="custom plugin directory to inspect")
+    p_grok_doctor.set_defaults(func=grok_peer.cmd_grok_doctor)
+
+    def _register_peer_cli(cmd_name: str, sub_attr: str, help_text: str, plugin_label: str, mod, prefix: str):
+        p_peer = sub.add_parser(cmd_name, parents=[common], help=help_text)
+        peer_sub = p_peer.add_subparsers(dest=sub_attr)
+
+        p_st = peer_sub.add_parser("status", parents=[common], help=f"inspect {plugin_label} auth and plugin")
+        p_st.add_argument("--workspace", action="store_true", help=f"check workspace (.agents/plugins/{plugin_label})")
+        p_st.add_argument("--path", help="custom plugin directory to inspect")
+        p_st.add_argument("--json", dest="json_out", action="store_true", help="emit status as JSON")
+        p_st.set_defaults(func=getattr(mod, f"cmd_{prefix}_status"))
+
+        p_su = peer_sub.add_parser("setup", parents=[common], help=f"install the {plugin_label} peer plugin")
+        p_su.add_argument("--plugin", action="store_true", help=f"install the {plugin_label} peer plugin (default)")
+        p_su.add_argument("--workspace", action="store_true", help=f"install plugin to workspace (.agents/plugins/{plugin_label})")
+        p_su.add_argument("--path", help="custom target plugin directory")
+        p_su.add_argument("--dry-run", action="store_true", help="preview changes without writing files")
+        p_su.add_argument("--force", action="store_true", help="overwrite existing plugin files")
+        p_su.set_defaults(func=lambda a, _fn=getattr(mod, f"cmd_{prefix}_setup"): _fn(a, version=VERSION))
+
+        p_un = peer_sub.add_parser("uninstall", parents=[common], help=f"remove the {plugin_label} peer plugin directory")
+        p_un.add_argument("--plugin", action="store_true", help=f"remove the {plugin_label} peer plugin directory (default)")
+        p_un.add_argument("--workspace", action="store_true", help="uninstall plugin from workspace")
+        p_un.add_argument("--path", help="custom plugin directory to remove")
+        p_un.add_argument("--dry-run", action="store_true", help="preview removal without deleting files")
+        p_un.set_defaults(func=getattr(mod, f"cmd_{prefix}_uninstall"))
+
+        p_dr = peer_sub.add_parser("doctor", parents=[common], help=f"run focused {plugin_label} peer diagnostics")
+        p_dr.add_argument("--workspace", action="store_true", help=f"check workspace (.agents/plugins/{plugin_label})")
+        p_dr.add_argument("--path", help="custom plugin directory to inspect")
+        p_dr.set_defaults(func=getattr(mod, f"cmd_{prefix}_doctor"))
+        return p_peer
+
+    p_codex = _register_peer_cli(
+        "codex", "codex_command",
+        "manage OpenAI Codex Peer 4 plugin and dual auth detection",
+        "codex", codex_peer, "codex",
+    )
+    p_claude = _register_peer_cli(
+        "claude", "claude_command",
+        "manage Claude Code Peer 5 plugin and dual auth detection",
+        "claude-code", claude_peer, "claude",
+    )
+
+    args = parser.parse_args(argv)
+    if not getattr(args, "command", None):
+        parser.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "pro" and not getattr(args, "pro_command", None):
+        p_pro.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "colab" and not getattr(args, "colab_command", None):
+        p_colab.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "local-model" and not getattr(args, "local_command", None):
+        p_local.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "grok" and not getattr(args, "grok_command", None):
+        p_grok.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "codex" and not getattr(args, "codex_command", None):
+        p_codex.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "claude" and not getattr(args, "claude_command", None):
+        p_claude.print_help()
+        return 0
+
+    # `--strict` is honoured inside _build, which returns non-zero on overflow.
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print()
+        sys.exit(130)
+

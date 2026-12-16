@@ -1,9 +1,10 @@
-# Architecture Guide: `nearai_agy.py`
+# Architecture Guide: `antigravity-bridge` (`src/agy_bridge/` & `nearai_agy.py` compat)
 
 How the tool is built, why it is built that way, and how to change it safely.
 
 - **Audience:** maintainers, reviewers, and AI agents working on this repo.
-- **Read first:** [`UserGuide.md`](UserGuide.md) for what the tool does for a user.
+- **v2.0 Package Layout:** `src/agy_bridge/{core,peers,workflows,attestation,cli}/` (100% Python 3.10+ stdlib core; `nearai_agy.py`, `colab_hf.py`, `grok_peer.py`, `attestation_evidence.py`, and `verifiers/` remain as thin compatibility shims).
+- **Read first:** [`UserGuide.md`](UserGuide.md) for what the tool does for a user, and [`docs/plans/V2_ANTIGRAVITY_BRIDGE_PLAN.md`](docs/plans/V2_ANTIGRAVITY_BRIDGE_PLAN.md) for v2.0 module boundaries.
 - **Security & verification specs:** [`SECURITY.md`](SECURITY.md) and [`docs/verification-contract-answers.md`](docs/verification-contract-answers.md).
 
 > [!NOTE]

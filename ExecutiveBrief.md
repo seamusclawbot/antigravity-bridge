@@ -1,4 +1,4 @@
-# Executive Brief: Private Agentic Coding with NEAR AI & Antigravity
+# Executive Brief: Private Agentic Coding with Antigravity Bridge (`agy-bridge`) & NEAR AI
 
 > **"Your coding agent reads your entire repository and executes commands while you are not watching. Route it toward confidential-computing protections, inspect preflight evidence, and keep independent verification requirements explicit before spending a single token."**
 

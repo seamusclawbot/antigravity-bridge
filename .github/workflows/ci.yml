@@ -36,7 +36,7 @@ jobs:
 
       - name: Verify compilation (stdlib only)
         run: |
-          python -m py_compile nearai_agy.py attestation_evidence.py colab_hf.py grok_peer.py verifiers/*.py tools/*.py
+          python -m py_compile nearai_agy.py attestation_evidence.py colab_hf.py grok_peer.py verifiers/*.py tools/*.py src/agy_bridge/*.py src/agy_bridge/*/*.py src/agy_bridge/attestation/verifiers/*.py
 
       - name: Run core offline unit test suite (stdlib only)
         run: |
@@ -50,12 +50,14 @@ jobs:
         run: |
           pytest -v tests/test_cryptographic_verifiers.py
 
-      - name: Verify package installation and console entry point
+      - name: Verify package installation and console entry points
         run: |
           pip install --no-deps .
+          agy-bridge --version
           nearai-agy --version
+          agy-bridge list-profiles > /dev/null
           nearai-agy list-profiles > /dev/null
-          (cd "${RUNNER_TEMP}" && XDG_CONFIG_HOME="${RUNNER_TEMP}/pkg-cfg" nearai-agy init < /dev/null > /dev/null && XDG_CONFIG_HOME="${RUNNER_TEMP}/pkg-cfg" nearai-agy list-profiles > /dev/null)
+          (cd "${RUNNER_TEMP}" && XDG_CONFIG_HOME="${RUNNER_TEMP}/pkg-cfg" agy-bridge init < /dev/null > /dev/null && XDG_CONFIG_HOME="${RUNNER_TEMP}/pkg-cfg" agy-bridge list-profiles > /dev/null)
 
       - name: Verify bash forwarder and example script syntax
         run: |
@@ -66,17 +68,26 @@ jobs:
             bash -n "$f"
           done
 
-      - name: Run doctor and plugin dry-run checks
+      - name: Run doctor, v2 workflows, and plugin dry-run checks
         run: |
-          python nearai_agy.py doctor
-          python nearai_agy.py pro setup --dry-run
-          python nearai_agy.py colab status
-          python nearai_agy.py colab setup --dry-run
-          python nearai_agy.py colab script-hf Qwen/Qwen2.5-1.5B-Instruct --compare-tool-call > /dev/null
-          python nearai_agy.py colab serve Qwen/Qwen2.5-1.5B-Instruct --backend llama-server > /dev/null
-          python nearai_agy.py local-model run --url http://127.0.0.1:8080/v1 --model qwen2.5-0.5b-q4 --dry-run > /dev/null
-          python nearai_agy.py grok status
-          python nearai_agy.py grok setup --dry-run
+          agy-bridge doctor
+          nearai-agy doctor > /dev/null
+          agy-bridge pro setup --dry-run
+          agy-bridge colab status
+          agy-bridge colab setup --dry-run
+          agy-bridge colab script-hf Qwen/Qwen2.5-1.5B-Instruct --compare-tool-call > /dev/null
+          agy-bridge colab serve Qwen/Qwen2.5-1.5B-Instruct --backend llama-server > /dev/null
+          agy-bridge local-model run --url http://127.0.0.1:8080/v1 --model qwen2.5-0.5b-q4 --dry-run > /dev/null
+          agy-bridge connect ollama --model qwen2.5-0.5b-q4 --dry-run --json > /dev/null
+          agy-bridge grok status
+          agy-bridge grok setup --dry-run
+          agy-bridge codex status --json > /dev/null
+          agy-bridge claude status --json > /dev/null
+          agy-bridge ledger --by-peer --since 30d --json > /dev/null
+          agy-bridge council --help > /dev/null
+          agy-bridge vision --help > /dev/null
+          agy-bridge search --help > /dev/null
+          agy-bridge transcribe --help > /dev/null
 
       - name: Run offline build dry-run check with seeded catalog cache
         run: |
