@@ -59,6 +59,9 @@ from agy_bridge.core.launchers import (
 )
 from agy_bridge.core.ledger import cmd_ledger, cmd_pro_ledger
 from agy_bridge.workflows.council import COUNCIL_PRESETS, cmd_council, cmd_diff_review
+from agy_bridge.workflows.search import DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, cmd_search
+from agy_bridge.workflows.transcribe import DEFAULT_TRANSCRIBE_MODEL, cmd_transcribe
+from agy_bridge.workflows.vision import DEFAULT_VISION_MODEL, DEFAULT_VISION_PROMPT, cmd_vision
 from agy_bridge.core.privacy import (
     DEFAULT_DLP_MODE, DLP_MODES, _is_tee_model, build_model_trust_map,
     normalize_dlp_mode, provider_trust_class,
@@ -1260,6 +1263,74 @@ def main(argv=None) -> int:
     p_diff_rev.add_argument("--prompt", dest="prompt", help="optional review focus question alongside the diff")
     _add_council_flags(p_diff_rev)
     p_diff_rev.set_defaults(func=cmd_diff_review)
+
+    p_vision = sub.add_parser(
+        "vision",
+        parents=[common],
+        help="analyze an image/screenshot using a hardware-TEE vision model",
+    )
+    p_vision.add_argument("image", help="path to image file (PNG, JPEG, WebP, GIF)")
+    p_vision.add_argument("--prompt", default=DEFAULT_VISION_PROMPT, help="question or instruction for image analysis")
+    p_vision.add_argument("--model", default=DEFAULT_VISION_MODEL, help=f"TEE vision model ID (default: {DEFAULT_VISION_MODEL})")
+    p_vision.add_argument("--gateway", help="override NEAR AI gateway URL")
+    p_vision.add_argument("--max-tokens", dest="max_tokens", type=int, default=2048, help="max response tokens (default: 2048)")
+    p_vision.add_argument("--timeout", type=int, default=120, help="request timeout in seconds (default: 120)")
+    p_vision.add_argument("--json", dest="json_out", action="store_true", help="emit JSON output")
+    p_vision.set_defaults(func=cmd_vision)
+
+    p_search = sub.add_parser(
+        "search",
+        parents=[common],
+        help="private hardware-TEE semantic code search (index & query)",
+    )
+    search_sub = p_search.add_subparsers(dest="search_command")
+
+    p_search_index = search_sub.add_parser(
+        "index",
+        parents=[common],
+        help="index a directory into a local SQLite vector store using TEE embeddings",
+    )
+    p_search_index.add_argument("directory", nargs="?", default=".", help="directory to index (default: .)")
+    p_search_index.add_argument("--index", help="custom SQLite index path")
+    p_search_index.add_argument("--model", default=DEFAULT_EMBED_MODEL, help=f"TEE embedding model ID (default: {DEFAULT_EMBED_MODEL})")
+    p_search_index.add_argument("--batch-size", dest="batch_size", type=int, default=16, help="embedding batch size (default: 16)")
+    p_search_index.add_argument("--gateway", help="override NEAR AI gateway URL")
+    p_search_index.add_argument("--timeout", type=int, default=60, help="request timeout in seconds (default: 60)")
+    p_search_index.add_argument("--json", dest="json_out", action="store_true", help="emit JSON output")
+    p_search_index.set_defaults(func=cmd_search)
+
+    p_search_query = search_sub.add_parser(
+        "query",
+        parents=[common],
+        help="query a local semantic index with TEE embeddings and reranking",
+    )
+    p_search_query.add_argument("query", help="natural-language or code search query")
+    p_search_query.add_argument("--dir", dest="directory", default=".", help="indexed directory (default: .)")
+    p_search_query.add_argument("--index", help="custom SQLite index path")
+    p_search_query.add_argument("--top-k", dest="top_k", type=int, default=5, help="number of results to return (default: 5)")
+    p_search_query.add_argument("--candidates", type=int, default=20, help="cosine candidates to send to reranker (default: 20)")
+    p_search_query.add_argument("--no-rerank", dest="no_rerank", action="store_true", help="skip TEE reranker step")
+    p_search_query.add_argument("--embed-model", dest="embed_model", default=DEFAULT_EMBED_MODEL, help=f"TEE embedding model ID (default: {DEFAULT_EMBED_MODEL})")
+    p_search_query.add_argument("--rerank-model", dest="rerank_model", default=DEFAULT_RERANK_MODEL, help=f"TEE reranker model ID (default: {DEFAULT_RERANK_MODEL})")
+    p_search_query.add_argument("--gateway", help="override NEAR AI gateway URL")
+    p_search_query.add_argument("--timeout", type=int, default=60, help="request timeout in seconds (default: 60)")
+    p_search_query.add_argument("--json", dest="json_out", action="store_true", help="emit JSON output")
+    p_search_query.set_defaults(func=cmd_search)
+
+    p_transcribe = sub.add_parser(
+        "transcribe",
+        parents=[common],
+        help="transcribe audio to text using a hardware-TEE Whisper model",
+    )
+    p_transcribe.add_argument("audio", help="path to audio file (mp3, wav, m4a, webm, ogg, flac)")
+    p_transcribe.add_argument("--model", default=DEFAULT_TRANSCRIBE_MODEL, help=f"TEE transcription model ID (default: {DEFAULT_TRANSCRIBE_MODEL})")
+    p_transcribe.add_argument("--language", help="optional ISO-639-1 language hint (e.g. en)")
+    p_transcribe.add_argument("--prompt", help="optional context/vocabulary prompt")
+    p_transcribe.add_argument("--copy", action="store_true", help="copy transcript to clipboard (pbcopy/wl-copy/xclip)")
+    p_transcribe.add_argument("--gateway", help="override NEAR AI gateway URL")
+    p_transcribe.add_argument("--timeout", type=int, default=120, help="request timeout in seconds (default: 120)")
+    p_transcribe.add_argument("--json", dest="json_out", action="store_true", help="emit JSON output")
+    p_transcribe.set_defaults(func=cmd_transcribe)
 
     p_colab = sub.add_parser("colab", parents=[common], help="manage Colab GPU & Hugging Face peer plugin and bridges")
     colab_sub = p_colab.add_subparsers(dest="colab_command")

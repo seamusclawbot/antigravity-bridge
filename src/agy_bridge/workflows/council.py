@@ -72,6 +72,9 @@ KNOWN_TEE_MODELS: frozenset[str] = frozenset({
     "z-ai/glm-5.3-flash",
     "moonshotai/kimi-k3",
     "qwen/qwen3-vl-30b-a3b-instruct",
+    "qwen/qwen3-embedding-0.6b",
+    "qwen/qwen3-reranker-0.6b",
+    "openai/whisper-large-v3",
 })
 
 SEVERITY_ORDER = {
@@ -127,6 +130,18 @@ def is_model_tee(model_id: str, catalog: dict[str, Any] | None = None) -> bool:
             if isinstance(m, dict) and (m.get("id") or "").strip().lower() == low:
                 return _is_tee_model(m)
     return low in KNOWN_TEE_MODELS
+
+
+def require_tee_model(model_id: str, catalog: dict[str, Any] | None = None, *, purpose: str = "TEE utility") -> str:
+    """Validate ``model_id`` and enforce strict hardware-TEE routing."""
+    clean = (model_id or "").strip()
+    if not clean or not ID_RE.match(clean):
+        raise ValueError(f"Invalid model ID for {purpose}: {model_id!r}")
+    if not is_model_tee(clean, catalog):
+        raise ValueError(
+            f"Refusing non-TEE model {clean!r} for {purpose}; only hardware-TEE models are permitted."
+        )
+    return clean
 
 
 def resolve_council_panel(

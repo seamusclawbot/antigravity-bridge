@@ -1438,6 +1438,27 @@ def render_council_skill() -> str:
     )
 
 
+def render_vision_skill() -> str:
+    return (
+        "---\n"
+        "name: agy-vision\n"
+        "description: >-\n"
+        "  Analyze screenshots, architecture diagrams, UI captures, and error photos inside\n"
+        "  a hardware-attested TEE using `agy-bridge vision` (`Qwen/Qwen3-VL-30B-A3B-Instruct`).\n"
+        "---\n\n"
+        "# Private Hardware-TEE Vision (`agy-vision`)\n\n"
+        "Use `agy-bridge vision <image> --prompt \"...\"` to inspect sensitive screenshots, "
+        "terminal errors, or diagrams without sending images to non-TEE providers.\n\n"
+        "## Commands\n"
+        "```bash\n"
+        "# Inspect a UI screenshot or error capture inside TEE\n"
+        "agy-bridge vision screenshot.png --prompt \"Explain the layout bug or error shown here.\"\n\n"
+        "# Emit structured JSON for automated pipelines\n"
+        "agy-bridge vision diagram.webp --prompt \"List every service and arrow.\" --json\n"
+        "```\n"
+    )
+
+
 def render_convenience_wrapper_script(wrapper_name: str, preset_args: tuple) -> str:
     quoted_args = " ".join(shlex.quote(a) for a in preset_args)
     return (
@@ -1548,6 +1569,7 @@ def cmd_pro_setup(args) -> int:
         "nearai-refactor": render_refactor_skill(subagents.get("nearai-claude", {}).get("model", "anthropic/claude-sonnet-5-5")),
         "nearai-optimize": render_optimize_skill(subagents.get("nearai-deepseek", {}).get("model", "deepseek-ai/DeepSeek-V4.1-Flash-1017")),
         "agy-council": render_council_skill(),
+        "agy-vision": render_vision_skill(),
     }
 
     if dry_run:
