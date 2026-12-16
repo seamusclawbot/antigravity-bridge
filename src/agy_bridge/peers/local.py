@@ -32,10 +32,11 @@ from agy_bridge.core import config as _config
 from agy_bridge.core import launchers as _launchers
 from agy_bridge.core import settings_sync as _settings_sync
 from agy_bridge.core.config import (
-    CACHE_DIR, MAX_API_RESPONSE_BYTES, _NO_REDIRECT_OPENER, _NoRedirectHandler,
+    CACHE_DIR, DEFAULT_GATEWAY, MAX_API_RESPONSE_BYTES, _NO_REDIRECT_OPENER, _NoRedirectHandler,
     _read_http_bounded, _validate_api_key, _validate_gateway_url,
-    bold, cyan, die, dim, green, info, warn,
+    bold, cyan, die, dim, green, info, load_config, resolve_api_key, warn,
 )
+from agy_bridge.core.privacy import DEFAULT_DLP_MODE, normalize_dlp_mode
 from agy_bridge.core.launchers import (
     LAUNCH_TARGETS, TARGET_DISPLAY_NAMES, build_target_command,
     is_gui_target_running, resolve_target_executable,
@@ -243,11 +244,28 @@ def cmd_local_model_run(args) -> int:
         info("proxy debug logging enabled -> %s" % debug_log_path)
 
     try:
+        dlp_mode = normalize_dlp_mode(
+            getattr(args, "dlp", None) or DEFAULT_DLP_MODE,
+            strict=bool(getattr(args, "strict_dlp", False)),
+        )
+    except ValueError as exc:
+        sys.stderr.write("nearai: %s\n" % exc)
+        return 1
+    privacy_filter = bool(getattr(args, "privacy_filter", False))
+    pf_cfg = load_config() if privacy_filter else {}
+    pf_gateway = (pf_cfg.get("gateway_url") or DEFAULT_GATEWAY) if privacy_filter else ""
+    pf_key = resolve_api_key(pf_cfg) if privacy_filter else ""
+
+    try:
         with GatewayProxy(
             upstream_url,
             upstream_key,
             debug_log_path=debug_log_path,
             allow_lan=allow_lan,
+            dlp_mode=dlp_mode,
+            privacy_filter=privacy_filter,
+            privacy_filter_gateway=pf_gateway,
+            privacy_filter_key=pf_key,
         ) as proxy:
             env["AGY_LLM_GATEWAY_URL"] = proxy.gateway_url
             env["AGY_LLM_GATEWAY_API_KEY"] = proxy.session_token

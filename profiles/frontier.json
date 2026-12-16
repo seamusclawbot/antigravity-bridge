@@ -7,12 +7,12 @@
     "first": 32
   },
   "tiers": {
-    "pro": "openai/gpt-6.2-astra",
-    "flash": "anthropic/claude-sonnet-5-5",
+    "pro": "latest:openai/gpt-*-astra|openai/gpt-6.3-astra",
+    "flash": "latest:anthropic/claude-fable-*|anthropic/claude-sonnet-5-5",
     "flash_lite": "google/gemini-3.8-flash"
   },
   "launch": {
-    "model": "openai/gpt-6.2-astra",
+    "model": "latest:openai/gpt-*-astra|openai/gpt-6.3-astra",
     "strip_effort": true
   },
   "probe": {
@@ -20,9 +20,11 @@
   },
   "sort": "expensive",
   "include": [
-    "openai/gpt-6.2-sol",
-    "openai/gpt-6.2-astra",
+    "latest:openai/gpt-*-astra|openai/gpt-6.3-astra",
+    "latest:anthropic/claude-fable-*",
     "anthropic/claude-sonnet-5-5",
+    "openai/gpt-6.2-sol",
+    "latest:z-ai/glm-*",
     "google/gemini-3.8-flash"
   ]
 }

@@ -141,14 +141,14 @@ DEFAULT_SUBAGENTS = {
         ),
     },
     "nearai-frontier": {
-        "model": "openai/gpt-6.2-sol",
+        "model": "openai/gpt-6.3-astra",
         "description": "Heavyweight frontier reasoning and architecture second-opinion specialist on NEAR AI for high-stakes design reviews and escalation.",
         "tee": False,
         "persona": "NEAR AI Frontier Reasoning Specialist",
         "instructions": (
             "You are a heavyweight frontier reasoning specialist used for high-stakes architecture reviews, hard debugging escalations, and independent second opinions.\n\n"
             "## Target Model\n"
-            "- **Default Policy:** `--budget frontier` (resolves to flagship models such as `openai/gpt-6.2-sol`, `anthropic/claude-opus-5-5`, or `openai/gpt-6.2-astra`; add `--tee` for `moonshotai/kimi-k3`)\n\n"
+            "- **Default Policy:** `--budget frontier` (resolves to flagship models such as `openai/gpt-6.3-astra`, `anthropic/claude-fable-5-2`, `anthropic/claude-sonnet-5-5`, or `openai/gpt-6.2-sol`; add `--tee` for `z-ai/glm-5.3` or `moonshotai/kimi-k3`)\n\n"
             "## Core Directives\n"
             "1. **High-Leverage Judgment:** Reserve this tier for hard design trade-offs, subtle root-cause analysis, and second-opinion verification where accuracy outweighs token cost.\n"
             "2. **Tool Execution:** Execute tasks via `nearai-agent-runner --budget frontier --stream` (or `nearai-run-frontier`)."

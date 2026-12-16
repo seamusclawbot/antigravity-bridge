@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import getpass
 import hmac
 import http.client
@@ -662,14 +663,16 @@ def apply_filters(models: list, args) -> list:
     families = [f.lower() for f in (getattr(args, "family", None) or [])]
     excludes = set(getattr(args, "exclude", None) or [])
     tee_only = getattr(args, "tee_only", False) or getattr(args, "private_only", False)
+    tools_only = getattr(args, "tools_only", False)
     tools_verified = getattr(args, "tools_verified", False)
-    probe_cache = load_probe_cache() if tools_verified else None
+    probe_cache = load_probe_cache() if (tools_verified or tools_only) else None
 
     for m in models:
         if getattr(args, "chat_only", True) and not m["is_chat"]:
             continue
-        if getattr(args, "tools_only", False) and not m["has_tools"]:
-            continue
+        if tools_only and not m["has_tools"]:
+            if not probe_cache or (probe_cache.get(m["id"]) or {}).get("tool_call_ok") is not True:
+                continue
         if tools_verified and (not probe_cache or (probe_cache.get(m["id"]) or {}).get("tool_call_ok") is not True):
             continue
         if tee_only and not _is_tee_model(m):
@@ -972,6 +975,169 @@ def _extract_models(script_text: str) -> list:
             value = line.split("=", 1)[1].strip().strip('"')
             return [m for m in value.split(",") if m]
     return []
+
+
+# ---------------------------------------------------------------------------
+# floating selectors (latest:*) & dynamic frontier refresh
+# ---------------------------------------------------------------------------
+
+DEFAULT_FRONTIER_PATTERNS = (
+    "openai/gpt-*-astra",
+    "openai/gpt-*-sol",
+    "anthropic/claude-fable-*",
+    "anthropic/claude-sonnet-*",
+    "anthropic/claude-opus-*",
+    "z-ai/glm-*",
+    "google/gemini-*",
+)
+
+
+def _version_sort_key(model_id: str) -> tuple:
+    """Extract numeric version tuple for descending natural-version ranking."""
+    nums = tuple(int(n) for n in re.findall(r"\d+", model_id or ""))
+    return (nums, (model_id or "").lower())
+
+
+def resolve_floating_selector(
+    selector: str,
+    models: list,
+    *,
+    probe_cache: dict = None,
+    tee_only: bool = False,
+) -> str:
+    """Resolve `latest:<glob>` (and optional `|` fallbacks) to the newest matching model ID.
+
+    Examples:
+        `latest:openai/gpt-*-astra` -> `openai/gpt-6.3-astra`
+        `latest:anthropic/claude-fable-*|anthropic/claude-sonnet-5-5`
+    """
+    raw = (selector or "").strip()
+    if not raw:
+        return ""
+    by_id = {m["id"]: m for m in models if isinstance(m, dict) and m.get("id")}
+    for branch in raw.split("|"):
+        cand = branch.strip()
+        if not cand:
+            continue
+        if not cand.startswith("latest:"):
+            m = by_id.get(cand)
+            if m is not None and m.get("is_chat", True):
+                if not tee_only or _is_tee_model(m):
+                    return cand
+            elif "|" not in raw:
+                return cand
+            continue
+        pattern = cand[len("latest:"):].strip().lower()
+        if not pattern:
+            continue
+        matches = []
+        for m in models:
+            if not isinstance(m, dict) or not m.get("id"):
+                continue
+            if not m.get("is_chat", True):
+                continue
+            if tee_only and not _is_tee_model(m):
+                continue
+            if fnmatch.fnmatchcase(m["id"].lower(), pattern):
+                matches.append(m)
+        if not matches:
+            continue
+        def _rank(m: dict) -> tuple:
+            mid = m["id"]
+            p = (probe_cache or {}).get(mid) or {}
+            tool_verified = 1 if p.get("tool_call_ok") is True else 0
+            not_incompat = 0 if probe_verdict(p) == "incompatible" else 1
+            ready = 1 if m.get("is_ready") is not False else 0
+            return (not_incompat, ready, tool_verified, _version_sort_key(mid))
+        matches.sort(key=_rank, reverse=True)
+        return matches[0]["id"]
+    return ""
+
+
+def find_frontier_candidates(models: list, patterns: tuple = DEFAULT_FRONTIER_PATTERNS) -> list:
+    """Return chat models matching any frontier glob pattern, deduplicated in catalog order."""
+    out = []
+    seen = set()
+    low_patterns = [p.lower() for p in patterns]
+    for m in models:
+        if not isinstance(m, dict) or not m.get("id") or not m.get("is_chat", True):
+            continue
+        mid = m["id"]
+        if mid in seen:
+            continue
+        low = mid.lower()
+        if any(fnmatch.fnmatchcase(low, pat) for pat in low_patterns):
+            seen.add(mid)
+            out.append(m)
+    return out
+
+
+def cmd_refresh_frontiers(args) -> int:
+    """Refresh catalog, probe frontier models with tool validation, and resolve latest:* selectors."""
+    cfg = _config.load_config()
+    offline = bool(getattr(args, "offline", False))
+    catalog = load_catalog(cfg, force_refresh=not offline, offline=offline)
+    candidates = find_frontier_candidates(catalog["models"])
+
+    validate_tools = bool(getattr(args, "validate_tools", True))
+    no_probe = bool(getattr(args, "no_probe", False))
+    force = bool(getattr(args, "force", False))
+    quiet = bool(getattr(args, "json", False))
+
+    probes = load_probe_cache()
+    if not offline and not no_probe and candidates:
+        try:
+            probes = _probe_models(
+                cfg,
+                candidates,
+                force=force,
+                quiet=quiet,
+                strip_effort=True,
+                validate_tools=validate_tools,
+            )
+        except SystemExit as exc:
+            if not quiet:
+                warn("frontier probe skipped: %s" % exc)
+
+    resolved_selectors = {
+        "latest:openai/gpt-*-astra": resolve_floating_selector(
+            "latest:openai/gpt-*-astra", catalog["models"], probe_cache=probes
+        ),
+        "latest:anthropic/claude-fable-*": resolve_floating_selector(
+            "latest:anthropic/claude-fable-*", catalog["models"], probe_cache=probes
+        ),
+        "latest:z-ai/glm-*": resolve_floating_selector(
+            "latest:z-ai/glm-*", catalog["models"], probe_cache=probes, tee_only=True
+        ),
+    }
+
+    if getattr(args, "json", False):
+        print(json.dumps({
+            "source": catalog.get("source"),
+            "candidate_count": len(candidates),
+            "resolved_selectors": resolved_selectors,
+            "candidates": [
+                {
+                    "id": m["id"],
+                    "has_tools_metadata": bool(m.get("has_tools")),
+                    "tool_call_ok": (probes.get(m["id"]) or {}).get("tool_call_ok"),
+                    "agy_ok": probe_verdict(probes.get(m["id"])) == "ok",
+                    "provider_trust": m.get("provider_trust") or provider_trust_class(m),
+                    "provider_type": m.get("provider_type") or "",
+                }
+                for m in candidates
+            ],
+        }, indent=2))
+        return 0
+
+    print()
+    print(bold("Frontier Model Refresh (%d candidates, source=%s)" % (len(candidates), catalog.get("source"))))
+    for sel, target in resolved_selectors.items():
+        print("  %-34s -> %s" % (cyan(sel), green(target) if target else dim("(no match)")))
+    print()
+    if candidates:
+        print_table(candidates, index_models(catalog["models"]), show_all_note=False, probes=probes or None)
+    return 0
 
 
 

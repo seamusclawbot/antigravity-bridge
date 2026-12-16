@@ -43,9 +43,9 @@ from agy_bridge.core.config import (
     load_config, red, resolve_api_key, save_config, warn, yellow,
 )
 from agy_bridge.core.catalog import (
-    SORT_KEYS, _extract_models, _probe_models, apply_filters, group_by_reason,
-    index_models, load_catalog, load_probe_cache, plan_slots, print_table,
-    probe_verdict, reason_label, report_drops, sort_models,
+    SORT_KEYS, _extract_models, _probe_models, apply_filters, cmd_refresh_frontiers,
+    group_by_reason, index_models, load_catalog, load_probe_cache, plan_slots,
+    print_table, probe_verdict, reason_label, report_drops, sort_models,
 )
 from agy_bridge.core.launchers import (
     LAUNCH_TARGETS, SAMPLE_PROFILES, TARGET_DISPLAY_NAMES,
@@ -55,7 +55,10 @@ from agy_bridge.core.launchers import (
     resolve_target_executable, verify_launcher,
 )
 from agy_bridge.core.ledger import cmd_pro_ledger
-from agy_bridge.core.privacy import _is_tee_model, provider_trust_class
+from agy_bridge.core.privacy import (
+    DEFAULT_DLP_MODE, DLP_MODES, _is_tee_model, build_model_trust_map,
+    normalize_dlp_mode, provider_trust_class,
+)
 from agy_bridge.core.proxy import GatewayProxy
 from agy_bridge.core.settings_sync import (
     AGY_SETTINGS_PATH, AGY_STATE_PATH, sync_custom_models,
@@ -163,6 +166,9 @@ def cmd_run(args) -> int:
     e2ee = bool(getattr(args, "e2ee", False))
     e2ee_version_arg = getattr(args, "e2ee_version", None)
     e2ee_version = int(e2ee_version_arg) if e2ee_version_arg in (3, 4) else None
+    dlp_arg = getattr(args, "dlp", None)
+    strict_dlp = bool(getattr(args, "strict_dlp", False))
+    privacy_filter = bool(getattr(args, "privacy_filter", False))
     if "--direct" in agy_args:
         direct = True
         agy_args.remove("--direct")
@@ -201,6 +207,22 @@ def cmd_run(args) -> int:
     for a in list(agy_args):
         if a.startswith("--proxy-log="):
             proxy_log = a.split("=", 1)[1]
+            agy_args.remove(a)
+            break
+    if "--privacy-filter" in agy_args:
+        privacy_filter = True
+        agy_args.remove("--privacy-filter")
+    if "--strict-dlp" in agy_args:
+        strict_dlp = True
+        agy_args.remove("--strict-dlp")
+    if "--dlp" in agy_args:
+        didx = agy_args.index("--dlp")
+        if didx + 1 < len(agy_args):
+            dlp_arg = agy_args[didx + 1]
+            del agy_args[didx:didx + 2]
+    for a in list(agy_args):
+        if a.startswith("--dlp="):
+            dlp_arg = a.split("=", 1)[1]
             agy_args.remove(a)
             break
     if "--target" in agy_args:
@@ -393,6 +415,16 @@ def cmd_run(args) -> int:
         info("E2EE v%d enabled (transparent enclave encryption via GatewayProxy)" % e2ee_version)
 
     try:
+        dlp_mode = normalize_dlp_mode(
+            dlp_arg or cfg.get("dlp_mode") or DEFAULT_DLP_MODE,
+            strict=strict_dlp,
+        )
+    except ValueError as exc:
+        sys.stderr.write("nearai: %s\n" % exc)
+        return 1
+    model_trust_map = build_model_trust_map(catalog["models"])
+
+    try:
         with GatewayProxy(
             raw_gateway_url,
             key,
@@ -400,6 +432,10 @@ def cmd_run(args) -> int:
             e2ee=e2ee,
             e2ee_version=e2ee_version,
             force_strip_effort=strip_effort,
+            model_trust_map=model_trust_map,
+            default_fallbacks=list(plan["models"]),
+            dlp_mode=dlp_mode,
+            privacy_filter=privacy_filter,
         ) as proxy:
             env["AGY_LLM_GATEWAY_URL"] = proxy.gateway_url
             env["AGY_LLM_GATEWAY_API_KEY"] = proxy.session_token
@@ -881,9 +917,27 @@ def main(argv=None) -> int:
                        help="log redacted proxy request/error diagnostics to ~/.cache/nearai-agy/proxy_debug.log")
     p_run.add_argument("--proxy-log", metavar="FILE",
                        help="write redacted proxy request/error diagnostics (JSONL) to FILE")
+    p_run.add_argument("--dlp", choices=DLP_MODES, default=None,
+                       help="local outbound secret scanner mode on non-TEE routes (default: warn)")
+    p_run.add_argument("--strict-dlp", action="store_true",
+                       help="shorthand for --dlp block (rejects outbound non-TEE requests containing secrets)")
+    p_run.add_argument("--privacy-filter", action="store_true",
+                       help="enable Layer B TEE semantic check via openai/privacy-filter before non-TEE peers")
     p_run.add_argument("agy_args", nargs=argparse.REMAINDER,
                        help="arguments passed through to agy / Antigravity IDE / Desktop App")
     p_run.set_defaults(func=cmd_run)
+
+    p_refresh = sub.add_parser(
+        "refresh-frontiers",
+        parents=[common],
+        help="refresh catalog, probe frontier models with tool validation, and resolve latest:* selectors",
+    )
+    p_refresh.add_argument("--force", action="store_true", help="re-probe even if cached verdicts are fresh")
+    p_refresh.add_argument("--no-probe", action="store_true", help="refresh catalog and resolve selectors without probing")
+    p_refresh.add_argument("--no-validate-tools", dest="validate_tools", action="store_false", default=True,
+                           help="skip tool-calling validation during frontier probes")
+    p_refresh.add_argument("--json", action="store_true", help="emit JSON summary")
+    p_refresh.set_defaults(func=cmd_refresh_frontiers)
 
     p_list = sub.add_parser("list", parents=[common], help="show the live catalog")
     add_filter_args(p_list)
@@ -1267,6 +1321,9 @@ def main(argv=None) -> int:
     p_local_run.add_argument("--isolated", action="store_true", help="launch IDE/Desktop App with an isolated --user-data-dir")
     p_local_run.add_argument("--debug-proxy", dest="debug_proxy", action="store_true", help="write redacted proxy request/response diagnostics JSONL")
     p_local_run.add_argument("--proxy-log", dest="proxy_log", help="explicit file path for redacted proxy debug JSONL")
+    p_local_run.add_argument("--dlp", choices=DLP_MODES, default=None, help="local outbound secret scanner mode on non-TEE routes (default: warn)")
+    p_local_run.add_argument("--strict-dlp", dest="strict_dlp", action="store_true", help="shorthand for --dlp block")
+    p_local_run.add_argument("--privacy-filter", dest="privacy_filter", action="store_true", help="enable Layer B TEE semantic check via openai/privacy-filter")
     p_local_run.add_argument("--dry-run", dest="dry_run", action="store_true", help="validate URL, token budget, and settings without launching Antigravity")
     p_local_run.add_argument("--json", dest="json_out", action="store_true", help="emit dry-run plan as JSON")
     p_local_run.add_argument("agy_args", nargs=argparse.REMAINDER, help="extra arguments forwarded to Antigravity")

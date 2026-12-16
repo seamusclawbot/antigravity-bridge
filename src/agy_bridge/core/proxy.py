@@ -34,6 +34,15 @@ from agy_bridge.core.config import (
     _validate_api_key, _validate_gateway_url, warn,
 )
 from agy_bridge.core.catalog import agy_effort_for
+from agy_bridge.core.privacy import (
+    DEFAULT_DLP_MODE,
+    DEFAULT_PRIVACY_FILTER_MODEL,
+    check_privacy_filter_tee,
+    extract_outbound_text,
+    filter_fallback_chain,
+    normalize_dlp_mode,
+    scan_and_redact_payload,
+)
 
 # ---------------------------------------------------------------------------
 # gateway proxy (loopback parameter normalizer)
@@ -45,6 +54,65 @@ MAX_PROXY_UPSTREAM_BODY = 32 * 1024 * 1024  # 32 MiB
 MAX_PROXY_SSE_BYTES = 64 * 1024 * 1024      # 64 MiB
 MAX_PROXY_SSE_SECONDS = 600
 PROXY_UPSTREAM_TIMEOUT = 120
+FALLBACK_HTTP_CODES = frozenset({429, 502, 503, 504})
+
+
+class CircuitBreaker:
+    """Lightweight thread-safe in-memory per-model circuit breaker."""
+
+    def __init__(self, failure_threshold: int = 3, cooldown_seconds: float = 60.0):
+        self.failure_threshold = max(1, int(failure_threshold))
+        self.cooldown_seconds = max(0.0, float(cooldown_seconds))
+        self._lock = threading.Lock()
+        self._failures: dict[str, int] = {}
+        self._opened_at: dict[str, float] = {}
+
+    def is_open(self, model_id: str) -> bool:
+        key = (model_id or "").strip().lower()
+        if not key:
+            return False
+        with self._lock:
+            opened = self._opened_at.get(key)
+            if opened is None:
+                return False
+            if (time.monotonic() - opened) < self.cooldown_seconds:
+                return True
+            # Cooldown elapsed -> half-open probe allowed
+            return False
+
+    def state(self, model_id: str) -> str:
+        key = (model_id or "").strip().lower()
+        if not key:
+            return "closed"
+        with self._lock:
+            opened = self._opened_at.get(key)
+            if opened is None:
+                return "closed"
+            if (time.monotonic() - opened) < self.cooldown_seconds:
+                return "open"
+            return "half_open"
+
+    def record_success(self, model_id: str) -> None:
+        key = (model_id or "").strip().lower()
+        if not key:
+            return
+        with self._lock:
+            self._failures.pop(key, None)
+            self._opened_at.pop(key, None)
+
+    def record_failure(self, model_id: str) -> None:
+        key = (model_id or "").strip().lower()
+        if not key:
+            return
+        with self._lock:
+            if key in self._opened_at:
+                # Failed during half-open probe -> re-open immediately
+                self._opened_at[key] = time.monotonic()
+                return
+            cnt = self._failures.get(key, 0) + 1
+            self._failures[key] = cnt
+            if cnt >= self.failure_threshold:
+                self._opened_at[key] = time.monotonic()
 
 
 class _UpstreamBodyTooLarge(Exception):
@@ -373,7 +441,113 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         query = parts.query or base.query
         return urllib.parse.urlunsplit((base.scheme, base.netloc, joined, query, ""))
 
-    def _forward(self, method: str, body_bytes: bytes = None, meta: dict = None, _allow_effort_retry: bool = True):
+    def _candidate_fallbacks(self, primary_model: str) -> list[str]:
+        if not primary_model:
+            return []
+        trust_map = getattr(self.server, "model_trust_map", None) or {}
+        chains = getattr(self.server, "fallback_chains", None) or {}
+        raw = chains.get(primary_model.lower())
+        if raw is None:
+            raw = getattr(self.server, "default_fallbacks", None) or []
+        if not raw:
+            return []
+        return filter_fallback_chain(primary_model, list(raw), trust_map)
+
+    def _rewrite_body_model(self, raw_body: bytes, target_model: str):
+        try:
+            payload = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return None, {}
+        if not isinstance(payload, dict):
+            return None, {}
+        payload["model"] = target_model
+        rebuilt = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        normalized, err, meta = self._normalize_post_body(
+            rebuilt, force_strip=bool(getattr(self.server, "force_strip_effort", False))
+        )
+        if err:
+            return None, {}
+        return normalized, meta
+
+    def _apply_dlp_and_privacy_filter(self, body_bytes: bytes, meta: dict):
+        """Enforce Layer A (local DLP) and Layer B (TEE privacy-filter) on non-TEE routes."""
+        dlp_mode = getattr(self.server, "dlp_mode", DEFAULT_DLP_MODE)
+        pf_enabled = bool(getattr(self.server, "privacy_filter", False))
+        if dlp_mode == "off" and not pf_enabled:
+            return body_bytes, True
+
+        model_str = (meta or {}).get("model") or ""
+        model_lower = model_str.lower()
+        trust_map = getattr(self.server, "model_trust_map", None) or {}
+        model_trust = trust_map.get(model_lower, "unknown")
+
+        # TEE routes stay inside the hardware enclave; do not redact/block them.
+        if model_trust == "tee":
+            return body_bytes, True
+
+        try:
+            payload = json.loads(body_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return body_bytes, True
+        if not isinstance(payload, dict):
+            return body_bytes, True
+
+        out_bytes = body_bytes
+        if dlp_mode != "off":
+            scanned_payload, findings = scan_and_redact_payload(payload, dlp_mode)
+            if findings:
+                kinds = sorted({f["kind"] for f in findings})
+                self._debug_log({
+                    "method": "POST",
+                    "path": self.path,
+                    "model": model_str,
+                    "dlp_mode": dlp_mode,
+                    "dlp_findings": len(findings),
+                    "dlp_kinds": kinds,
+                })
+                if dlp_mode == "block":
+                    self._reject(
+                        403,
+                        "Blocked by local DLP guardrail (%s): detected %s in outbound non-TEE request"
+                        % (dlp_mode, ", ".join(kinds)),
+                    )
+                    return None, False
+                if dlp_mode == "redact":
+                    payload = scanned_payload
+                    out_bytes = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                    warn("DLP redacted %d secret(s) (%s) before non-TEE model %s" % (len(findings), ", ".join(kinds), model_str or "<default>"))
+                elif dlp_mode == "warn":
+                    warn("DLP warning: detected %d potential secret(s) (%s) in outbound non-TEE request to %s" % (len(findings), ", ".join(kinds), model_str or "<default>"))
+
+        if pf_enabled:
+            pf_gw = getattr(self.server, "privacy_filter_gateway", "") or self.server.upstream_url
+            pf_key = getattr(self.server, "privacy_filter_key", "") or self.server.upstream_key
+            pf_model = getattr(self.server, "privacy_filter_model", DEFAULT_PRIVACY_FILTER_MODEL)
+            text = extract_outbound_text(payload)
+            if text.strip():
+                res = check_privacy_filter_tee(pf_gw, pf_key, text, model=pf_model)
+                self._debug_log({
+                    "method": "POST",
+                    "path": self.path,
+                    "model": model_str,
+                    "privacy_filter_checked": bool(res.get("checked")),
+                    "privacy_filter_flagged": bool(res.get("flagged")),
+                    "privacy_filter_categories": res.get("categories") or [],
+                })
+                if res.get("error"):
+                    self._reject(502, "TEE privacy-filter pre-flight failed: %s" % res["error"])
+                    return None, False
+                if res.get("flagged"):
+                    cats = ", ".join(res.get("categories") or ["sensitive"])
+                    self._reject(
+                        403,
+                        "Blocked by TEE privacy-filter (%s): sensitive content detected before non-TEE peer" % cats,
+                    )
+                    return None, False
+        return out_bytes, True
+
+    def _forward(self, method: str, body_bytes: bytes = None, meta: dict = None,
+                 _allow_effort_retry: bool = True, _allow_fallback: bool = True):
         self._response_started = False
         t0 = time.monotonic()
         meta = meta or {}
@@ -384,6 +558,30 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         url = self._build_upstream_url()
         if not url:
             return self._reject(400, "Invalid request path")
+
+        breaker = getattr(self.server, "circuit_breaker", None)
+        primary_model = meta.get("model") or ""
+        if (
+            _allow_fallback
+            and breaker is not None
+            and method == "POST"
+            and body_bytes
+            and primary_model
+            and breaker.is_open(primary_model)
+        ):
+            for cand in self._candidate_fallbacks(primary_model):
+                if breaker.is_open(cand):
+                    continue
+                fb_body, fb_meta = self._rewrite_body_model(body_bytes, cand)
+                if fb_body is not None:
+                    self._debug_log({
+                        "method": method, "path": self.path, "action": "circuit_breaker_skip",
+                        "from_model": primary_model, "to_model": cand,
+                    })
+                    return self._forward(
+                        method, fb_body, meta=fb_meta,
+                        _allow_effort_retry=_allow_effort_retry, _allow_fallback=False,
+                    )
 
         headers = {
             "Accept": _sanitize_header_value(self.headers.get("Accept"), "*/*"),
@@ -402,9 +600,34 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
 
         if self.server.upstream_key:
             headers["Authorization"] = "Bearer " + self.server.upstream_key
+
+        def _try_fallback(reason: str) -> bool:
+            if not (_allow_fallback and method == "POST" and body_bytes and primary_model and not getattr(self, "_response_started", False)):
+                return False
+            if breaker is not None:
+                breaker.record_failure(primary_model)
+            for cand in self._candidate_fallbacks(primary_model):
+                if breaker is not None and breaker.is_open(cand):
+                    continue
+                fb_body, fb_meta = self._rewrite_body_model(body_bytes, cand)
+                if fb_body is None:
+                    continue
+                self._debug_log({
+                    "method": method, "path": self.path, "action": "fallback",
+                    "from_model": primary_model, "to_model": cand, "reason": reason,
+                })
+                self._forward(
+                    method, fb_body, meta=fb_meta,
+                    _allow_effort_retry=True, _allow_fallback=False,
+                )
+                return True
+            return False
+
         req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
         try:
             with _NO_REDIRECT_OPENER.open(req, timeout=PROXY_UPSTREAM_TIMEOUT) as resp:
+                if breaker is not None and primary_model:
+                    breaker.record_success(primary_model)
                 ct = _sanitize_header_value(resp.headers.get("Content-Type"), "application/json")
                 if method == "HEAD":
                     up_cl = resp.headers.get("Content-Length") or "0"
@@ -486,6 +709,10 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                         "action": action, "error": "upstream_400_effort_retry", **retry_meta,
                     })
                     return self._forward(method, retry_body, meta=retry_meta, _allow_effort_retry=False)
+            if exc_code in FALLBACK_HTTP_CODES and _try_fallback("http_%d" % exc_code):
+                return
+            if breaker is not None and primary_model and exc_code not in FALLBACK_HTTP_CODES:
+                breaker.record_success(primary_model)
             self._debug_log({
                 "method": method, "path": self.path, "status": exc_code,
                 "error": "upstream_http_%d" % exc_code, "ms": int((time.monotonic() - t0) * 1000), **meta,
@@ -517,6 +744,8 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             })
             self.close_connection = True
         except Exception as exc:
+            if _try_fallback(type(exc).__name__):
+                return
             self._debug_log({
                 "method": method, "path": self.path, "status": 502,
                 "error": "%s: %s" % (type(exc).__name__, str(exc)[:200]),
@@ -681,7 +910,10 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         if err:
             self._debug_log({"method": "POST", "path": self.path, "status": 400, "error": err})
             return self._reject(400, err)
-        self._forward("POST", normalized, meta=meta)
+        screened, allowed = self._apply_dlp_and_privacy_filter(normalized, meta)
+        if not allowed:
+            return
+        self._forward("POST", screened, meta=meta)
 
 
 class GatewayProxy:
@@ -699,6 +931,15 @@ class GatewayProxy:
         e2ee_transport=None,
         allow_lan: bool = False,
         force_strip_effort: bool = False,
+        model_trust_map: dict[str, str] = None,
+        fallback_chains: dict[str, list[str]] = None,
+        default_fallbacks: list[str] = None,
+        circuit_breaker: CircuitBreaker = None,
+        dlp_mode: str = DEFAULT_DLP_MODE,
+        privacy_filter: bool = False,
+        privacy_filter_gateway: str = "",
+        privacy_filter_key: str = "",
+        privacy_filter_model: str = DEFAULT_PRIVACY_FILTER_MODEL,
     ):
         self.upstream_url = _validate_gateway_url(upstream_url, allow_lan=allow_lan).rstrip("/")
         self.upstream_parts = urllib.parse.urlsplit(self.upstream_url)
@@ -707,6 +948,18 @@ class GatewayProxy:
         self.upstream_key = _validate_api_key(upstream_key) if upstream_key else ""
         self.allow_lan = bool(allow_lan)
         self.force_strip_effort = bool(force_strip_effort)
+        self.model_trust_map = {str(k).lower(): str(v).lower() for k, v in (model_trust_map or {}).items()}
+        self.fallback_chains = {str(k).lower(): list(v) for k, v in (fallback_chains or {}).items()}
+        self.default_fallbacks = list(default_fallbacks or [])
+        self.circuit_breaker = circuit_breaker if circuit_breaker is not None else CircuitBreaker()
+        self.dlp_mode = normalize_dlp_mode(dlp_mode)
+        self.privacy_filter = bool(privacy_filter)
+        self.privacy_filter_gateway = (
+            _validate_gateway_url(privacy_filter_gateway, allow_lan=allow_lan).rstrip("/")
+            if privacy_filter_gateway else ""
+        )
+        self.privacy_filter_key = _validate_api_key(privacy_filter_key) if privacy_filter_key else ""
+        self.privacy_filter_model = (privacy_filter_model or DEFAULT_PRIVACY_FILTER_MODEL).strip()
         self.host = host
         self.requested_port = port
         self.session_token = secrets.token_urlsafe(32)
@@ -733,6 +986,15 @@ class GatewayProxy:
         self.server.debug_log_path = self.debug_log_path
         self.server.e2ee_transport = self._e2ee_transport
         self.server.force_strip_effort = self.force_strip_effort
+        self.server.model_trust_map = self.model_trust_map
+        self.server.fallback_chains = self.fallback_chains
+        self.server.default_fallbacks = self.default_fallbacks
+        self.server.circuit_breaker = self.circuit_breaker
+        self.server.dlp_mode = self.dlp_mode
+        self.server.privacy_filter = self.privacy_filter
+        self.server.privacy_filter_gateway = self.privacy_filter_gateway
+        self.server.privacy_filter_key = self.privacy_filter_key
+        self.server.privacy_filter_model = self.privacy_filter_model
         self.server.effort_cache_lock = threading.Lock()
         self.server.strip_effort_models = set()
         self.server.inject_effort_models = {}

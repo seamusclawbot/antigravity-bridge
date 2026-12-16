@@ -39,7 +39,7 @@ from agy_bridge.core.config import (
 from agy_bridge.core.catalog import (
     _probe_models, apply_filters, fmt_ctx, fmt_tee, index_models, load_catalog,
     load_probe_cache, plan_slots, print_table, probe_verdict, report_drops,
-    report_evictions, sort_models, take_slice,
+    report_evictions, resolve_floating_selector, sort_models, take_slice,
 )
 from agy_bridge.core.privacy import _is_tee_model, provider_trust_class
 from agy_bridge.core.settings_sync import (
@@ -751,9 +751,25 @@ def resolve_profile_models(profile: dict, catalog: dict, cfg: dict,
         raise SystemExit("error: attestation_required profile has no recognized TEE models")
 
     by_id = {m["id"]: m for m in catalog["models"]}
+    probe_cache_for_selectors = load_probe_cache()
     ordered = []
     valid_include = []
-    for mid in include:
+    for raw_mid in include:
+        mid = resolve_floating_selector(
+            raw_mid,
+            catalog["models"],
+            probe_cache=probe_cache_for_selectors,
+            tee_only=bool(attestation_required or tee_only),
+        )
+        if not mid:
+            if attestation_required:
+                raise SystemExit(
+                    "error: attestation_required profile includes unresolved selector %s" % raw_mid
+                )
+            warn("include: %s did not match any model in the catalog" % raw_mid)
+            continue
+        if mid in valid_include:
+            continue
         if mid in by_id:
             if (attestation_required or tee_only) and not _is_tee_model(by_id[mid]):
                 if attestation_required:
@@ -822,6 +838,14 @@ def resolve_profile_models(profile: dict, catalog: dict, cfg: dict,
         "flash": (overrides and getattr(overrides, "tier_flash", None)) if (overrides and getattr(overrides, "tier_flash", None) is not None) else tiers.get("flash", ""),
         "flash_lite": (overrides and getattr(overrides, "tier_flash_lite", None)) if (overrides and getattr(overrides, "tier_flash_lite", None) is not None) else tiers.get("flash_lite", ""),
     }
+    for tkey, raw_tid in list(tier_vals.items()):
+        if raw_tid and ("latest:" in raw_tid or "|" in raw_tid):
+            tier_vals[tkey] = resolve_floating_selector(
+                raw_tid,
+                catalog["models"],
+                probe_cache=probe_cache_for_selectors,
+                tee_only=bool(attestation_required or tee_only),
+            )
     if attestation_required or tee_only:
         for tkey, tid in list(tier_vals.items()):
             if not tid:
@@ -840,6 +864,13 @@ def resolve_profile_models(profile: dict, catalog: dict, cfg: dict,
     plan = plan_slots(chosen, tier_vals, cap)
 
     default_model = (overrides and getattr(overrides, "model", None)) if (overrides and getattr(overrides, "model", None) is not None) else launch.get("model", "")
+    if default_model and ("latest:" in default_model or "|" in default_model):
+        default_model = resolve_floating_selector(
+            default_model,
+            catalog["models"],
+            probe_cache=probe_cache_for_selectors,
+            tee_only=bool(attestation_required or tee_only),
+        )
     if default_model and default_model not in plan["models"]:
         default_model = ""
     if not default_model and plan["models"]:
@@ -888,7 +919,7 @@ SAMPLE_PROFILES = {
         "select": {"tools_only": True},
         "sort": "expensive",
         "take": {"first": 32},
-        "launch": {"model": "openai/gpt-6.2-astra", "strip_effort": True},
+        "launch": {"model": "latest:openai/gpt-*-astra|openai/gpt-6.3-astra", "strip_effort": True},
         "probe": {"drop_failures": True},
     },
 }
