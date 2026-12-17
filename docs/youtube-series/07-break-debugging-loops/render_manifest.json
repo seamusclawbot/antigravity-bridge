@@ -1,0 +1,163 @@
+{
+  "episodeNumber": "07",
+  "title": "Break Out of an AI Debugging Loop",
+  "subtitle": "Turn a repeated failure into a question another model can answer.",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 3873,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Why Is There a Fourth Call?",
+      "type": "title",
+      "heading": "Why Is There a Fourth Call?",
+      "subheading": "Turn a repeated failure into a question another model can answer.",
+      "narration": "You asked Gemini to fix a failing retry test. It doubled the delay, then added a little randomness, then doubled the delay again. The test still expects three calls and gets four. Before you let it change another line, ask yourself what the test actually measures. It's counting calls. Let's give another model that evidence and see what it predicts.",
+      "audioFile": "audio/07-break-debugging-loops/01-hook.mp3",
+      "durationSec": 19.056,
+      "durationInFrames": 596,
+      "visual": {
+        "badge": "EPISODE 07 \u00b7 DEBUGGING",
+        "highlights": [
+          "Isolate the failure",
+          "Ask a specialist",
+          "Prove the fix"
+        ]
+      }
+    },
+    {
+      "id": "02-trace",
+      "chapter": "Give the Next Model a Clean Trace",
+      "type": "architecture",
+      "heading": "Give the Next Model a Clean Trace",
+      "subheading": "Leave the proposed fix out of failure.txt.",
+      "narration": "Write down the rule in plain English. The first call counts toward a total of three attempts. Include the smallest function that shows the problem and a short trace with all four call numbers. Remove private details. If you need help shortening a long log, check that the compressed version still shows when the counter changes and which call caused the failure.",
+      "audioFile": "audio/07-break-debugging-loops/02-trace.mp3",
+      "durationSec": 22.176,
+      "durationInFrames": 689,
+      "visual": {
+        "nodes": [
+          {
+            "tag": "EXPECTED",
+            "label": "Three calls",
+            "detail": "Include the first attempt"
+          },
+          {
+            "tag": "OBSERVED",
+            "label": "Four calls",
+            "detail": "Each call timed out"
+          },
+          {
+            "tag": "EVIDENCE",
+            "label": "failure.txt",
+            "detail": "Rule, function and trace"
+          }
+        ],
+        "caption": "Use nearai-compress for long logs and check the attempt numbers."
+      }
+    },
+    {
+      "id": "03-opinion",
+      "chapter": "Ask for Competing Explanations",
+      "type": "terminal",
+      "heading": "Ask for Competing Explanations",
+      "subheading": "",
+      "narration": "Choose a model different from the one that tried those delay changes. Check its name in the model list first. Here, pro exec sends the trace to Qwen in a separate request. Ask for three explanations and a way to tell them apart. For instance, a counter that starts over would leave a different trace from a loop that simply runs one extra time.",
+      "audioFile": "audio/07-break-debugging-loops/03-opinion.mp3",
+      "durationSec": 21.936,
+      "durationInFrames": 682,
+      "visual": {
+        "prompt": "Give me three possible causes and a check for each.",
+        "command": "agy-bridge pro exec --model Qwen/Qwen3.8-27B \\",
+        "lines": [
+          "  --system 'Give three causes and a check for each.' \\",
+          "  --file failure.txt"
+        ],
+        "callout": "Check available model IDs with agy-bridge list."
+      }
+    },
+    {
+      "id": "04-specialists",
+      "chapter": "Choose a Specialist by Question",
+      "type": "comparison",
+      "heading": "Choose a Specialist by Question",
+      "subheading": "Run agy-bridge pro setup for Gemini specialists.",
+      "narration": "If the queue also slows down as it grows, separate that question from the extra call. Use pro recommend to find a specialist. DeepSeek can trace how much work each retry adds. Claude can examine which part of the code owns the counter. For public examples, Codex can review the loop, or Grok can check whether a library recently changed its retry defaults.",
+      "audioFile": "audio/07-break-debugging-loops/04-specialists.mp3",
+      "durationSec": 21.528,
+      "durationInFrames": 670,
+      "visual": {
+        "columns": [
+          "Agent",
+          "Question"
+        ],
+        "rows": [
+          [
+            "Complexity",
+            "nearai-deepseek",
+            "Does each retry scan the queue?"
+          ],
+          [
+            "Structure",
+            "nearai-claude",
+            "Who owns the counter?"
+          ],
+          [
+            "Public review",
+            "codex-astra",
+            "Is the loop bound correct?"
+          ],
+          [
+            "Public research",
+            "grok-live",
+            "Did a default change?"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "05-test",
+      "chapter": "Make the Fourth Call Fail the Test",
+      "type": "prompt_vs_tool",
+      "heading": "Make the Fourth Call Fail the Test",
+      "subheading": "Use a fake clock to remove timing noise.",
+      "narration": "Let's say the trace shows a single counter moving from zero through three. That suggests the code allows three retries after the initial call. Ask the test specialist to draft a small test with a fake clock and a client that always times out. Run it on the original code first. If it passes, check that your fake client actually recorded the initial call.",
+      "audioFile": "audio/07-break-debugging-loops/05-test.mp3",
+      "durationSec": 21.408,
+      "durationInFrames": 666,
+      "visual": {
+        "prompt": "Write a test that fails if the client makes a fourth call.",
+        "automatedSteps": [
+          "Passes the reproduction to nearai-testgen",
+          "Drafts a client that always times out",
+          "Uses a fake clock for delays",
+          "Asserts exactly three calls in total"
+        ],
+        "footer": "Run the draft before editing the loop. Look for four calls where three were expected."
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Recap",
+      "type": "outro",
+      "heading": "Keep the Evidence With the Fix",
+      "subheading": "Run the same test before and after the change.",
+      "narration": "Once you see the fourth call, adjust the limit and run the identical test again. You want three calls, even when every attempt times out. Stage the test alongside the fix so a reviewer can see exactly which behavior changed. Next time we'll look at a different interruption, when your model hits a quota or the provider goes offline.",
+      "audioFile": "audio/07-break-debugging-loops/06-outro.mp3",
+      "durationSec": 18.216,
+      "durationInFrames": 570,
+      "visual": {
+        "takeaways": [
+          "Use pro recommend to find a specialist",
+          "Send a clean trace with pro exec",
+          "Keep confidential code off external services"
+        ],
+        "nextEpisode": "Episode 08 \u00b7 Keep Coding Through Model Quotas and Outages",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

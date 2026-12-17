@@ -1,0 +1,129 @@
+{
+  "episodeNumber": "10",
+  "title": "Reuse Codex, Claude Code & Grok Subscriptions",
+  "subtitle": "Choose a signed-in CLI, a direct API key or a NEAR AI profile.",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Which Account Answers Your Prompt?",
+      "type": "title",
+      "heading": "Which Account Answers Your Prompt?",
+      "subheading": "Choose a signed-in CLI, a direct API key or a NEAR AI profile.",
+      "narration": "You already pay for a coding assistant and want a second opinion on a public patch. Before you reach for an API key, check whether your subscription covers the vendor's command line tool. We'll use Codex for a review, ask Grok about a dependency, and compare three ways to reach Claude. Each route uses different credentials, even when the model name looks familiar.",
+      "visual": {
+        "badge": "EPISODE 10 · SUBSCRIPTIONS",
+        "highlights": [
+          "Codex CLI",
+          "Claude Code",
+          "Grok"
+        ]
+      }
+    },
+    {
+      "id": "02-codex",
+      "chapter": "Ask Codex for a Read-Only Review",
+      "type": "terminal",
+      "heading": "Ask Codex for a Read-Only Review",
+      "subheading": "",
+      "narration": "Install the Codex command line tool and sign in with the account that has subscription access. From the shell you'll use to launch Antigravity, check status, run setup, then run doctor. Setup installs the Codex plugin and its delegation guidance. Open a clean workspace containing only the public patch. Ask the agent to report what it finds and leave the files unchanged.",
+      "visual": {
+        "prompt": "Ask Codex to review this public patch without editing files.",
+        "command": "agy-bridge codex status",
+        "lines": [
+          "agy-bridge codex setup",
+          "agy-bridge codex doctor",
+          "# Plugin components",
+          "# codex-astra  ·  codex-bridge"
+        ],
+        "callout": "Confirm CLI sign-in separately from API key detection."
+      }
+    },
+    {
+      "id": "03-grok",
+      "chapter": "Check a Dependency With Grok",
+      "type": "prompt_vs_tool",
+      "heading": "Check a Dependency With Grok",
+      "subheading": "Sign in to the Grok CLI and run agy-bridge grok setup.",
+      "narration": "Say the patch works on your machine but fails with the latest public release of a library. Give Grok the package name and both versions. Ask for dated release notes so you can check whether the behavior changed between them. Open the cited notes yourself and compare the dates. For subscription access, check the command line sign-in separately from any developer key.",
+      "visual": {
+        "prompt": "Ask Grok what changed between these releases and cite dated notes.",
+        "automatedSteps": [
+          "Installs grok-live through grok setup",
+          "Adds grok-second-opinion guidance",
+          "Checks authentication with grok status",
+          "Runs integration checks with grok doctor"
+        ],
+        "footer": "CLI OAuth uses your subscription. XAI_API_KEY is a separate API credential."
+      }
+    },
+    {
+      "id": "04-claude",
+      "chapter": "Three Ways to Reach Claude",
+      "type": "comparison",
+      "heading": "Three Ways to Reach Claude",
+      "subheading": "Choose the account before sharing the design.",
+      "narration": "For a Claude Code subscription, sign in to the vendor tool, run Claude setup, and delegate to the Claude Code agent. The connect command goes directly to Anthropic using its developer key. The run command opens the Anthropic profile through Near A I using your Near account. Claude remains an external service on all three paths, including the one through that profile.",
+      "visual": {
+        "columns": [
+          "Bridge command",
+          "Access"
+        ],
+        "rows": [
+          [
+            "Claude Code",
+            "agy-bridge claude setup",
+            "CLI OAuth via claude-code"
+          ],
+          [
+            "Direct API",
+            "agy-bridge connect anthropic",
+            "ANTHROPIC_API_KEY"
+          ],
+          [
+            "NEAR AI profile",
+            "agy-bridge run anthropic",
+            "NEAR_AI_KEY"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "05-api",
+      "chapter": "Open a Direct API Session",
+      "type": "terminal",
+      "heading": "Open a Direct API Session",
+      "subheading": "",
+      "narration": "For direct access, set the chosen provider's key in the shell that launches the bridge. Pick one preset and let it discover models, or supply a specific model name. These requests can generate separate provider charges. The bridge can record token usage without finding a matching catalog price, so check your provider's billing page. It also doesn't meter subscription usage through signed-in command line tools.",
+      "visual": {
+        "prompt": "Open a direct OpenAI session for this public example.",
+        "command": "agy-bridge connect openai --strict-dlp",
+        "lines": [
+          "# OPENAI_API_KEY for OpenAI",
+          "# Other choices with their own keys",
+          "agy-bridge connect anthropic --strict-dlp   # ANTHROPIC_API_KEY",
+          "agy-bridge connect openrouter --strict-dlp  # OPENROUTER_API_KEY"
+        ],
+        "callout": "Direct API billing is separate from CLI subscription access."
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Recap",
+      "type": "outro",
+      "heading": "Keep External Reviews Public",
+      "subheading": "Codex, Claude, Grok and OpenRouter are external non-TEE destinations.",
+      "narration": "Before handing off a task, check which account will answer and what files the tool can see. None of these routes gives you a trusted execution environment. Direct command line delegation also sits outside the bridge proxy's screening, so keep secrets and confidential code out of the workspace. Next time we'll explore how two layers of data loss prevention screen prompts on proxy routes.",
+      "visual": {
+        "takeaways": [
+          "Verify subscription sign-in with status and doctor",
+          "Check the key and billing account for API sessions",
+          "Share only public material with external services"
+        ],
+        "nextEpisode": "Episode 11 · Protect Your Prompts with Two-Layer DLP",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

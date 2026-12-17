@@ -1,0 +1,160 @@
+{
+  "episodeNumber": "08",
+  "title": "Keep Coding Through Model Quotas and Outages",
+  "subtitle": "Choose when to retry, switch models or start a separate session.",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 3939,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "When Your Model Stops Answering",
+      "type": "title",
+      "heading": "When Your Model Stops Answering",
+      "subheading": "Choose when to retry, switch models or start a separate session.",
+      "narration": "You're halfway through writing a test when the model hits a rate limit. Do you wait, try another model, or move to a different provider? The answer depends on what failed and whether any of the reply reached you. Let's walk through a short interruption, a model that keeps failing, and a server that won't answer at all.",
+      "audioFile": "audio/08-quotas-and-outages/01-hook.mp3",
+      "durationSec": 18.336,
+      "durationInFrames": 574,
+      "visual": {
+        "badge": "EPISODE 08 \u00b7 QUOTAS & OUTAGES",
+        "highlights": [
+          "Bound retries",
+          "Preserve TEE trust",
+          "Switch endpoints"
+        ]
+      }
+    },
+    {
+      "id": "02-proxy",
+      "chapter": "Before the First Word Arrives",
+      "type": "architecture",
+      "heading": "Before the First Word Arrives",
+      "subheading": "Keep the proxy enabled for automatic failover.",
+      "narration": "While you're still waiting for the first part of a response, the gateway proxy can switch models after a transport failure or one of the four status codes on screen. Those include rate limits and temporary gateway errors. A circuit breaker tracks each model separately, so the proxy can skip an unhealthy primary on later requests and try an eligible backup.",
+      "audioFile": "audio/08-quotas-and-outages/02-proxy.mp3",
+      "durationSec": 21.024,
+      "durationInFrames": 655,
+      "visual": {
+        "nodes": [
+          {
+            "tag": "PRIMARY",
+            "label": "Request fails",
+            "detail": "429 \u00b7 502 \u00b7 503 \u00b7 504"
+          },
+          {
+            "tag": "GatewayProxy",
+            "label": "Circuit breaker",
+            "detail": "Tracks each model separately"
+          },
+          {
+            "tag": "FALLBACK",
+            "label": "Eligible backup",
+            "detail": "Check trust before switching"
+          }
+        ],
+        "caption": "Transport failures also qualify before streaming starts. The --direct option bypasses the proxy."
+      }
+    },
+    {
+      "id": "03-trust",
+      "chapter": "Which Backups Qualify?",
+      "type": "comparison",
+      "heading": "Which Backups Qualify?",
+      "subheading": "GatewayProxy checks the trust tier of the primary.",
+      "narration": "Suppose your primary model runs in a trusted execution environment. Even if an external model is ready right now, the proxy won't send that request to it. Only another model in the trusted tier qualifies. An external primary has more choices. If no backup qualifies, check the models in your profile before trying again. The frontier profile can include external destinations.",
+      "audioFile": "audio/08-quotas-and-outages/03-trust.mp3",
+      "durationSec": 22.176,
+      "durationInFrames": 689,
+      "visual": {
+        "columns": [
+          "Eligible backups",
+          "Excluded backups"
+        ],
+        "rows": [
+          [
+            "TEE primary",
+            "TEE only",
+            "External and unknown"
+          ],
+          [
+            "External primary",
+            "External or TEE",
+            "Unknown"
+          ],
+          [
+            "Unknown primary",
+            "Unknown, external or TEE",
+            "None by tier alone"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "04-backup",
+      "chapter": "Give Ollama a Backup",
+      "type": "terminal",
+      "heading": "Give Ollama a Backup",
+      "subheading": "",
+      "narration": "Here we have two models available through one Ollama server. The smaller model can take over if the larger one fails and the server still responds. Both connect and local model run accept a list of backup names separated by commas. Replace the examples with names your server actually advertises. If both fail, check for a shared account limit or an unreachable server.",
+      "audioFile": "audio/08-quotas-and-outages/04-backup.mp3",
+      "durationSec": 23.208,
+      "durationInFrames": 720,
+      "visual": {
+        "prompt": "Use the smaller Ollama model if the larger one fails.",
+        "command": "agy-bridge connect ollama --model qwen3:8b --fallback qwen3:4b",
+        "lines": [
+          "# Custom server alternative",
+          "agy-bridge local-model run --url http://127.0.0.1:8080/v1 \\",
+          "  --model primary --fallback backup"
+        ],
+        "callout": "All fallback IDs must be served by the same endpoint."
+      }
+    },
+    {
+      "id": "05-retry",
+      "chapter": "Set a Limit on Waiting",
+      "type": "terminal",
+      "heading": "Set a Limit on Waiting",
+      "subheading": "",
+      "narration": "For a single task with pro exec, you can give a brief interruption time to clear. Two retries means three attempts in total, with a longer wait between attempts. The same four status codes trigger this backoff. If you decide to try the cheap tier afterward, that's a separate request. Check the selected model because price tiers can overlap and retries can cost money.",
+      "audioFile": "audio/08-quotas-and-outages/05-retry.mp3",
+      "durationSec": 22.848,
+      "durationInFrames": 709,
+      "visual": {
+        "prompt": "Retry my test request twice if the service is busy.",
+        "command": "agy-bridge pro exec --max-retries 2 --budget balanced \\",
+        "lines": [
+          "  --prompt 'Suggest a test for an empty queue.'",
+          "# Separate request with retries disabled",
+          "agy-bridge pro exec --budget cheap --max-retries 0 \\",
+          "  --prompt 'Suggest a test for an empty queue.'"
+        ],
+        "callout": "The budget option selects a price tier. It sets no spending cap."
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Recap",
+      "type": "outro",
+      "heading": "When the Whole Server Is Down",
+      "subheading": "Start a separate session on a reachable, approved endpoint.",
+      "narration": "If the server is down, changing models there won't help. For public work you could start a new OpenRouter session with its own key. Keep confidential material off that external route. If a reply stopped midway, inspect the partial output and any edits before resubmitting. Next time we'll connect to servers on your laptop and your local network.",
+      "audioFile": "audio/08-quotas-and-outages/06-outro.mp3",
+      "durationSec": 18.936,
+      "durationInFrames": 592,
+      "visual": {
+        "takeaways": [
+          "Inspect interrupted streams before retrying",
+          "Keep TEE requests on TEE backups",
+          "For public work with a key, use agy-bridge connect openrouter --strict-dlp"
+        ],
+        "nextEpisode": "Episode 09 \u00b7 Connect Ollama, MLX, LM Studio & Your LAN Server",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

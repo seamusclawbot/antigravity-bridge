@@ -1,0 +1,162 @@
+{
+  "episodeNumber": "15",
+  "title": "Spend Less on AI and Understand Your Usage Ledger",
+  "subtitle": "Split a long build log into smaller tasks and check the recorded costs.",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 3968,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "How Many Times Did You Send That Log?",
+      "type": "title",
+      "heading": "How Many Times Did You Send That Log?",
+      "subheading": "Split a long build log into smaller tasks and check the recorded costs.",
+      "narration": "Your build failed overnight. The log contains thousands of lines, but most of them repeat the same warning. You need a summary, a few tests, and an answer to one tricky question about rollback. If you send the whole log with every question, you're paying to process those warnings over and over. Let's split up the work and see what the ledger records.",
+      "audioFile": "audio/15-budget-and-usage-ledger/01-hook.mp3",
+      "durationSec": 22.128,
+      "durationInFrames": 688,
+      "visual": {
+        "badge": "EPISODE 15 \u00b7 BUDGET & USAGE",
+        "highlights": [
+          "Pick a tier",
+          "Delegate routine work",
+          "Read peer totals"
+        ]
+      }
+    },
+    {
+      "id": "02-terminal-pro",
+      "chapter": "Start With a Cheap Summary",
+      "type": "terminal",
+      "heading": "Start With a Cheap Summary",
+      "subheading": "",
+      "narration": "For an economy session, launch the lite profile. For a single task, use pro exec and choose a budget tier. Here we're asking for a cheap model with room for a million tokens. That filter checks capacity. Leave space for your instructions and the answer too. If nothing qualifies, split the sanitized log into smaller pieces and adjust the context requirement.",
+      "audioFile": "audio/15-budget-and-usage-ledger/02-terminal-pro.mp3",
+      "durationSec": 20.736,
+      "durationInFrames": 646,
+      "visual": {
+        "prompt": "Summarize the distinct failures in my cleaned build log cheaply.",
+        "command": "agy-bridge pro exec --budget cheap --min-context 1m --system 'Summarize failures.' --file sanitized.log",
+        "lines": [
+          "# Economy session",
+          "agy-bridge run lite"
+        ],
+        "callout": "Budget tiers guide model selection without setting a spending cap."
+      }
+    },
+    {
+      "id": "03-compare",
+      "chapter": "Send Each Task Just What It Needs",
+      "type": "comparison",
+      "heading": "Send Each Task Just What It Needs",
+      "subheading": "Choose a tier for each pro exec request.",
+      "narration": "Read the summary and pull out one failure. Say a write was retried while the deployment was rolling back. Give the balanced tier a small example and ask for a regression test. If the order of events is still unclear, send the timeline and the relevant code to a frontier model. Now the hardest question gets the shortest, most focused input.",
+      "audioFile": "audio/15-budget-and-usage-ledger/03-compare.mp3",
+      "durationSec": 18.936,
+      "durationInFrames": 592,
+      "visual": {
+        "columns": [
+          "Selection",
+          "Input"
+        ],
+        "rows": [
+          [
+            "Summary",
+            "--budget cheap",
+            "Sanitized build log"
+          ],
+          [
+            "Test draft",
+            "--budget balanced",
+            "One retry example"
+          ],
+          [
+            "Rollback analysis",
+            "--budget frontier",
+            "Timeline and relevant code"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "04-compare",
+      "chapter": "Delegate the Repetitive Parts",
+      "type": "comparison",
+      "heading": "Delegate the Repetitive Parts",
+      "subheading": "Give each specialist a concrete deliverable.",
+      "narration": "If you're working through Antigravity, you can ask the bulk specialist to group repeated errors. Ask the compression specialist to condense the conversation before handing it off. Keep the original timestamps beside the summary so you can check the sequence. Then give the test generation specialist the expected behavior, including how many writes should survive a rollback.",
+      "audioFile": "audio/15-budget-and-usage-ledger/04-compare.mp3",
+      "durationSec": 20.016,
+      "durationInFrames": 624,
+      "visual": {
+        "columns": [
+          "Task",
+          "Check the result"
+        ],
+        "rows": [
+          [
+            "nearai-bulk",
+            "Group recurring errors",
+            "Compare failure counts"
+          ],
+          [
+            "nearai-compress",
+            "Condense context",
+            "Preserve timestamps"
+          ],
+          [
+            "nearai-testgen",
+            "Draft regression tests",
+            "Check the final write count"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "05-terminal-ledger",
+      "chapter": "Why Can a Paid Call Show Zero?",
+      "type": "terminal",
+      "heading": "Why Can a Paid Call Show Zero?",
+      "subheading": "",
+      "narration": "Group the last thirty days by peer and compare input and output tokens. The bridge prices calls only from the NEAR AI catalog. A direct external API can log tokens with zero cost if the model ID is missing there. Even a match uses the catalog price. Local peers record zero, with estimated savings based on equivalent hosted usage, excluding local operating costs.",
+      "audioFile": "audio/15-budget-and-usage-ledger/05-terminal-ledger.mp3",
+      "durationSec": 23.208,
+      "durationInFrames": 720,
+      "visual": {
+        "prompt": "Show my last thirty days of usage and estimated savings by peer.",
+        "command": "agy-bridge ledger --by-peer --since 30d",
+        "lines": [
+          "# Local peers \u2192 $0 plus estimated_savings_usd",
+          "# Savings use catalog prices or fallback rates",
+          "# Direct API outside the NEAR AI catalog \u2192 cost_usd = 0.0",
+          "agy-bridge ledger --by-peer --since 30d --json"
+        ],
+        "callout": "Only NEAR AI catalog prices contribute to cost_usd."
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Check the Bill for the Same Dates",
+      "type": "outro",
+      "heading": "Check the Bill for the Same Dates",
+      "subheading": "Use provider records for actual charges.",
+      "narration": "Compare those totals with the provider's usage report for the same dates. The local ledger doesn't meter command line subscriptions signed in through OAuth or Colab compute units. Check those accounts separately. For the next build, watch the prompt token count to see whether reusing the summary helped. Next time we'll browse Hugging Face and run a model on a Colab GPU.",
+      "audioFile": "audio/15-budget-and-usage-ledger/06-outro.mp3",
+      "durationSec": 22.464,
+      "durationInFrames": 698,
+      "visual": {
+        "takeaways": [
+          "Choose the tier for each task",
+          "Treat local savings as estimates",
+          "Check CLI OAuth subscriptions and Colab separately"
+        ],
+        "nextEpisode": "Episode 16 \u00b7 Browse Hugging Face & Run Any Model on a Colab GPU",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

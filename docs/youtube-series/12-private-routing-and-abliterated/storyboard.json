@@ -1,0 +1,132 @@
+{
+  "episodeNumber": "12",
+  "title": "Private Model Routing and Abliterated Open Weights",
+  "subtitle": "Choose eligible reviewers for a staged logging change.",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Who Gets to Read the Patch?",
+      "type": "title",
+      "heading": "Who Gets to Read the Patch?",
+      "subheading": "Choose eligible reviewers for a staged logging change.",
+      "narration": "Your team has changed what appears in a support log. Before you merge, you want a second opinion on whether the new wording reveals too much. The team only allows reviewers on routes the provider classifies for trusted execution environments, or TEEs. How do you keep that rule in place when you move from one model to a whole review panel?",
+      "visual": {
+        "badge": "EPISODE 12 · PRIVATE ROUTING",
+        "highlights": [
+          "Filter the catalog",
+          "Check launch policy",
+          "Restrict the panel"
+        ]
+      }
+    },
+    {
+      "id": "02-terminal-list",
+      "chapter": "Start With the Provider’s Classification",
+      "type": "terminal",
+      "heading": "Start With the Provider’s Classification",
+      "subheading": "",
+      "narration": "First, filter the catalog to TEE routes. If your assistant needs to call tools, narrow that list again to models with tool support. The last search on screen looks for abliterated releases within that group. Here's an example from the Qwen family. Check the live listing before choosing it, because the models available to you can change over time.",
+      "visual": {
+        "prompt": "Show me tool-capable TEE models and highlight abliterated options.",
+        "command": "agy-bridge list --tee-only",
+        "lines": [
+          "# Narrow the list",
+          "agy-bridge list --tee-only --tools-only --search abliterated",
+          "# Example ID → Qwen/Qwen3.8-27B-abliterated"
+        ],
+        "callout": "The provider supplies the TEE classification."
+      }
+    },
+    {
+      "id": "03-compare",
+      "chapter": "What Does Abliterated Mean?",
+      "type": "comparison",
+      "heading": "What Does Abliterated Mean?",
+      "subheading": "Separate the review task from the hosting decision.",
+      "narration": "Suppose a model declines to discuss a perfectly legitimate example of sensitive logging. An abliterated open weight model has been modified to reduce refusals. That describes how it tends to answer. It tells you nothing about where this particular copy runs. Choose a specialist for the question you have, then check the route separately, even when you recognize the model name.",
+      "visual": {
+        "columns": [
+          "Specialist focus",
+          "Example assignment"
+        ],
+        "rows": [
+          [
+            "nearai-private",
+            "Private review",
+            "Check logging policy"
+          ],
+          [
+            "nearai-uncensored",
+            "Reduced refusals",
+            "Revisit a declined example"
+          ],
+          [
+            "nearai-audit",
+            "Defensive audit",
+            "Review data handling"
+          ],
+          [
+            "nearai-redteam",
+            "Authorized red team",
+            "Challenge assumptions"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "04-terminal-run",
+      "chapter": "Why the Private Session Stops",
+      "type": "terminal",
+      "heading": "Why the Private Session Stops",
+      "subheading": "",
+      "narration": "Try launching the private profile. It checks attestation before starting the session and fails closed. Today attestation is evidence only, and the overall result remains unverified. That's why the launch can stop even when every model passed the catalog filter. If your team requires proof of enclave execution, leave the session closed and keep the patch on your machine.",
+      "visual": {
+        "prompt": "Start a private session only if the evidence meets the default policy.",
+        "command": "agy-bridge run private",
+        "lines": [
+          "# Current attestation result",
+          "overall: unverified",
+          "# Explicit exception if policy permits",
+          "agy-bridge run private --allow-unverified"
+        ],
+        "callout": "The exception retains TEE filtering and relaxes the launch check."
+      }
+    },
+    {
+      "id": "05-terminal-diff-review",
+      "chapter": "Apply the Rule to Every Reviewer",
+      "type": "terminal",
+      "heading": "Apply the Rule to Every Reviewer",
+      "subheading": "",
+      "narration": "For a public practice patch, your policy might allow the explicit launch exception we just saw. That choice applies to the session. A separate diff review needs its own restriction. Stage only the approved changes, choose the security panel, and require TEE classification for every member. If even one reviewer falls outside that group, the bridge rejects the panel.",
+      "visual": {
+        "prompt": "Review my staged changes using only TEE-classified reviewers.",
+        "command": "agy-bridge diff-review --staged --preset tee-security --tee-only",
+        "lines": [
+          "# Input → staged changes",
+          "# Eligibility → every panel member"
+        ],
+        "callout": "Each hosted reviewer receives the patch and can incur charges."
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Decide Before Sharing",
+      "type": "outro",
+      "heading": "Decide Before Sharing",
+      "subheading": "Read the policy before using a launch exception.",
+      "narration": "For the logging change, ask your team which requirement applies. If provider classification is enough, enforce it on the panel. If the team needs hardware proof, a different model name or a more willing reviewer won't close that gap. Next time we'll open the evidence report and see what you can learn from a signed reply and an encrypted request.",
+      "visual": {
+        "takeaways": [
+          "Filter routes independently of model behavior",
+          "Keep the default stop when proof is required",
+          "Enforce --tee-only on the review panel"
+        ],
+        "nextEpisode": "Episode 13 · What Attestation and E2EE Actually Prove",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

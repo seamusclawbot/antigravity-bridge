@@ -135,4 +135,4 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 | Episode | Topic | Status |
 |---|---|---|
 | 01 | Your First Antigravity Bridge Setup | TTS Ready (Pending Render) |
-| 22 | Diagnose Model Failures with Probes and Systems Tests | Planned |
+| 22 | Diagnose Model Failures with Probes and Systems Tests | TTS Ready (Pending Render) |

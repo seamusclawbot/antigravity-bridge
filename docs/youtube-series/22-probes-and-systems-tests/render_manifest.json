@@ -1,0 +1,149 @@
+{
+  "episodeNumber": "22",
+  "title": "Diagnose Model Failures with Probes and Systems Tests",
+  "subtitle": "Separate reachability, streaming, and structured tool calls.",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 4144,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Why Didn\u2019t the Tool Run?",
+      "type": "title",
+      "heading": "Why Didn\u2019t the Tool Run?",
+      "subheading": "A model can answer a prompt and still miss a tool call.",
+      "narration": "You ask your assistant to list the files in a project. It replies, \u201cI'll check that for you,\u201d and then nothing happens. The model clearly answered. Did it send a structured request that your client could act on? We'll start with one model, test the route through the bridge, and then compare a small group to see how far the problem spreads.",
+      "audioFile": "audio/22-probes-and-systems-tests/01-hook.mp3",
+      "durationSec": 19.896,
+      "durationInFrames": 621,
+      "visual": {
+        "badge": "EPISODE 22 \u00b7 DIAGNOSTICS",
+        "highlights": [
+          "Probe one model",
+          "Test one route",
+          "Compare a profile"
+        ]
+      }
+    },
+    {
+      "id": "02-probe",
+      "chapter": "Step 1 \u00b7 Check for a Tool Call",
+      "type": "terminal",
+      "heading": "Step 1 \u00b7 Check for a Tool Call",
+      "subheading": "",
+      "narration": "Start with a probe. The search matches part of a model ID, so check how many names match before you run it. Live checks can cost money. Here we're looking for Claude Sonnet. Turn on tool validation and read the result separately from the ping. If the ping passes, look for a structured tool call. A sentence describing what the model plans to do won't trigger the action.",
+      "audioFile": "audio/22-probes-and-systems-tests/02-probe.mp3",
+      "durationSec": 21.936,
+      "durationInFrames": 682,
+      "visual": {
+        "prompt": "Can Claude return a tool call my client can use?",
+        "command": "agy-bridge probe --search claude-sonnet-5-5 --validate-tools",
+        "lines": [
+          "# Ping \u2192 Is the model reachable?",
+          "# tool_calls \u2192 Did it return a structured call?"
+        ],
+        "callout": "Compare the same check on a model you know works."
+      }
+    },
+    {
+      "id": "03-experiment",
+      "chapter": "Change One Setting at a Time",
+      "type": "comparison",
+      "heading": "Change One Setting at a Time",
+      "subheading": "Keep the same Claude search for each probe.",
+      "narration": "Suppose Claude responds but fails the tool check. Repeat that same validation with the what if option. For Anthropic, the bridge removes the reasoning effort setting and leaves the default probe cache alone. If the call now works, you've found a setting worth investigating. If the first attempt timed out instead, use the transient retry option to revisit only unknown or temporary results.",
+      "audioFile": "audio/22-probes-and-systems-tests/03-experiment.mp3",
+      "durationSec": 23.568,
+      "durationInFrames": 731,
+      "visual": {
+        "columns": [
+          "Probe options",
+          "What to inspect"
+        ],
+        "rows": [
+          [
+            "Baseline",
+            "--validate-tools",
+            "Structured tool calls"
+          ],
+          [
+            "Experiment",
+            "--validate-tools --what-if",
+            "Effect of omitting reasoning_effort"
+          ],
+          [
+            "Retry",
+            "--retry-transient",
+            "Unknown or transient results"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "04-smoke",
+      "chapter": "Step 2 \u00b7 Test One Route Through the Proxy",
+      "type": "terminal",
+      "heading": "Step 2 \u00b7 Test One Route Through the Proxy",
+      "subheading": "",
+      "narration": "Now follow a request through the bridge's gateway proxy. This example tests the default model in the lite profile. To follow the same model you just probed, select its exact ID with the models option. Read budget, stream, and tools separately. Streaming needs valid server sent event chunks. If the stream fails, repeat the test with tools skipped and inspect the reported error before testing more models.",
+      "audioFile": "audio/22-probes-and-systems-tests/04-smoke.mp3",
+      "durationSec": 25.416,
+      "durationInFrames": 786,
+      "visual": {
+        "prompt": "Can my everyday model stream and call tools through the bridge?",
+        "command": "agy-bridge smoke-test --profile lite",
+        "lines": [
+          "# Inspect budget \u00b7 stream \u00b7 tools",
+          "# Isolate streaming",
+          "agy-bridge smoke-test --profile lite --skip-tools",
+          "# Select a specific model with --models <exact-id>"
+        ],
+        "callout": "Check which model the profile selects before comparing results."
+      }
+    },
+    {
+      "id": "05-systems",
+      "chapter": "Step 3 \u00b7 Compare Three Routes",
+      "type": "terminal",
+      "heading": "Step 3 \u00b7 Compare Three Routes",
+      "subheading": "",
+      "narration": "Once you know which check is failing, see whether other routes share the symptom. Here's a small comparison using the Qwen profile. Limit the run to three models and use two workers so at most two run at once. The bridge pings each model and tests tool calls on reachable ones. Open the saved report and look for routes that passed the ping but failed the tool check.",
+      "audioFile": "audio/22-probes-and-systems-tests/05-systems.mp3",
+      "durationSec": 23.544,
+      "durationInFrames": 730,
+      "visual": {
+        "prompt": "Compare three Qwen routes and save the results for review.",
+        "command": "agy-bridge systems-test --profile qwen --limit 3 --workers 2 --json qwen-results.json",
+        "lines": [
+          "# --limit 3 \u2192 up to three models",
+          "# --workers 2 \u2192 two concurrent workers",
+          "# --json \u2192 save the report to qwen-results.json"
+        ],
+        "callout": "Add --update-cache only when you want to record probe verdicts."
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Find the First Failed Check",
+      "type": "outro",
+      "heading": "Find the First Failed Check",
+      "subheading": "Save the evidence before widening the test.",
+      "narration": "Back to that missing file list. If the model only returned prose, you now know why the client had nothing to run. Keep the exact model ID and the failing check with your report. Leave your key out. That wraps up the series. For more examples, open the use cases folder under docs in the project's GitHub repository.",
+      "audioFile": "audio/22-probes-and-systems-tests/06-outro.mp3",
+      "durationSec": 18.984,
+      "durationInFrames": 594,
+      "visual": {
+        "takeaways": [
+          "Probe for structured calls",
+          "Isolate streaming with a smoke test",
+          "Compare the saved profile results"
+        ],
+        "nextEpisode": "Series Complete \u00b7 Explore docs/use-cases/ on GitHub",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

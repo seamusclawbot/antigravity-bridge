@@ -1,0 +1,164 @@
+{
+  "episodeNumber": "11",
+  "title": "Protect Your Prompts with Two-Layer DLP",
+  "subtitle": "Screen a bug report before it reaches an external model.",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 4041,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "What\u2019s Hiding in the Bug Report?",
+      "type": "title",
+      "heading": "What\u2019s Hiding in the Bug Report?",
+      "subheading": "Screen a bug report before it reaches an external model.",
+      "narration": "You want help explaining a login error. You copy the last few lines of a support ticket, and tucked between two timestamps is a token. A sentence further down names a customer who's about to launch a product. Those are two different ways a prompt can leak information. Let's see how the bridge handles each one with two layers of data loss prevention, or DLP.",
+      "audioFile": "audio/11-two-layer-dlp/01-hook.mp3",
+      "durationSec": 20.928,
+      "durationInFrames": 652,
+      "visual": {
+        "badge": "EPISODE 11 \u00b7 PROMPT PRIVACY",
+        "highlights": [
+          "Spot likely secrets",
+          "Check sensitive context",
+          "Choose what leaves"
+        ]
+      }
+    },
+    {
+      "id": "02-workflow",
+      "chapter": "Layer A Starts on Your Machine",
+      "type": "prompt_vs_tool",
+      "heading": "Layer A Starts on Your Machine",
+      "subheading": "Local scanning for non-TEE proxy requests",
+      "narration": "Imagine replacing that token with a made up example. How would the scanner recognize it? Regular expressions look for familiar credential formats. An entropy check can also flag strings that look unusually random. Both checks run locally on proxy requests headed to a destination outside a trusted execution environment, or TEE. What happens when there's a match depends on the mode you picked.",
+      "audioFile": "audio/11-two-layer-dlp/02-workflow.mp3",
+      "durationSec": 23.856,
+      "durationInFrames": 740,
+      "visual": {
+        "prompt": "Check this report for likely credentials before sending it.",
+        "automatedSteps": [
+          "Identify the destination",
+          "Check known patterns with regex",
+          "Look for high entropy strings",
+          "Apply the chosen DLP mode"
+        ],
+        "footer": "A random identifier can look like a credential."
+      }
+    },
+    {
+      "id": "03-compare",
+      "chapter": "What Happens on a Match?",
+      "type": "comparison",
+      "heading": "What Happens on a Match?",
+      "subheading": "Choose one local mode when starting the session.",
+      "narration": "The default is warn. You'll see a warning, but the original text still goes through. Choose redact if the example makes sense with the matching string masked. If you'd want to inspect the entire report before anything goes out, choose block. Strict DLP is a shortcut for that setting. Turning the scan off skips this layer altogether.",
+      "audioFile": "audio/11-two-layer-dlp/03-compare.mp3",
+      "durationSec": 21.048,
+      "durationInFrames": 655,
+      "visual": {
+        "columns": [
+          "Local action",
+          "What goes forward"
+        ],
+        "rows": [
+          [
+            "--dlp off",
+            "Skip Layer A",
+            "Original text"
+          ],
+          [
+            "--dlp warn",
+            "Warn by default",
+            "Original text"
+          ],
+          [
+            "--dlp redact",
+            "Mask matches",
+            "Edited text"
+          ],
+          [
+            "--dlp block",
+            "Reject on a match",
+            "Nothing on a match"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "04-terminal-connect",
+      "chapter": "Layer B Reads for Meaning",
+      "type": "terminal",
+      "heading": "Layer B Reads for Meaning",
+      "subheading": "",
+      "narration": "Now consider the sentence about the customer. Every word looks ordinary on its own. With the privacy filter enabled, a request that clears strict local screening gets a second look before OpenRouter receives it. The proxy sends up to thirty two thousand seven hundred sixty eight characters of extracted text to a TEE model through NEAR AI. A sensitive verdict or a filter error stops forwarding.",
+      "audioFile": "audio/11-two-layer-dlp/04-terminal-connect.mp3",
+      "durationSec": 22.944,
+      "durationInFrames": 712,
+      "visual": {
+        "prompt": "Block likely secrets and check the report for sensitive details.",
+        "command": "agy-bridge connect openrouter --strict-dlp --privacy-filter",
+        "lines": [
+          "# --strict-dlp = --dlp block",
+          "# Layer B via NEAR AI \u2192 openai/privacy-filter",
+          "# Semantic pre-flight limit \u2192 32,768 characters"
+        ],
+        "callout": "Layer B sends text off your machine and can incur charges."
+      }
+    },
+    {
+      "id": "05-limits",
+      "chapter": "Who Sees the Original Text?",
+      "type": "trust_boundary",
+      "heading": "Who Sees the Original Text?",
+      "subheading": "Check both the sample and the destination.",
+      "narration": "That character limit matters. A customer name buried at the end of a long report could fall outside the sample. And the destination matters too. Routes classified as TEE bypass redaction so the private specialist can examine actual secrets during an approved audit. If you expected a masked copy, check the route and remove the sensitive values yourself before sending.",
+      "audioFile": "audio/11-two-layer-dlp/05-limits.mp3",
+      "durationSec": 22.824,
+      "durationInFrames": 709,
+      "visual": {
+        "badge": "REDACTION LIMITS",
+        "items": [
+          {
+            "tone": "caution",
+            "title": "Partial coverage",
+            "detail": "Text beyond the sample can escape semantic review."
+          },
+          {
+            "tone": "benefit",
+            "title": "Approved TEE audits",
+            "detail": "nearai-private can inspect original values."
+          },
+          {
+            "tone": "caution",
+            "title": "External requests",
+            "detail": "Share only material cleared for public use."
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Keep Just the Login Error",
+      "type": "outro",
+      "heading": "Keep Just the Login Error",
+      "subheading": "Start with a public example.",
+      "narration": "Back at the ticket, write a fresh example with the error message and a fictional account. Read it once yourself. If the proxy blocks the request, check what triggered it and trim the example again. Now you've got a small report you can reuse safely. Next time we'll look at how to choose a private route for an approved review.",
+      "audioFile": "audio/11-two-layer-dlp/06-outro.mp3",
+      "durationSec": 18.288,
+      "durationInFrames": 573,
+      "visual": {
+        "takeaways": [
+          "Block matches with --strict-dlp",
+          "Add --privacy-filter for context",
+          "Check the route before relying on masking"
+        ],
+        "nextEpisode": "Episode 12 \u00b7 Private Model Routing and Abliterated Open Weights",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

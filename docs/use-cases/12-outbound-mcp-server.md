@@ -1,0 +1,104 @@
+# Outbound Stdio MCP Server for External Tools · UC12
+
+## Developer Problem & Why It Matters
+
+You’re reviewing a patch in another editor and want to check the route, screen a prompt or ask several models for feedback. Register the bridge once and call the same three tools from your MCP client.
+
+## Prompt vs. Automated Work Quick Reference
+
+| What the user actually prompts (1–2 lines) | Everything `agy-bridge` automates behind the scenes (so the user doesn't have to) |
+|---|---|
+| Show me how to connect my editor to the bridge. | Prints the server configuration and handles MCP requests over standard input and output. |
+| Check the Qwen route before I share any code. | Collects gateway and model evidence and reports validation errors. |
+| Scan this draft locally and show me a masked version before I send it. | Checks text for sensitive patterns and returns findings and optional redactions. |
+| Review only my staged changes with a TEE panel. | Reads the selected Git diff and combines independent reviews. |
+
+Ask your MCP client in plain language. You or an authorized agent can run the corresponding commands.
+
+## Sub-Flows
+
+### UC12.1 · Connect Codex CLI, Claude Code, Cursor or Zed
+
+**What the user actually prompts (1–2 lines)**
+
+> Show me how to connect my editor to the bridge.
+
+**Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
+
+Run the first command to print the `mcpServers` JSON entry. In Codex CLI, register a stdio server named `agy-bridge` with command `agy-bridge` and argument `mcp-serve`. Use the printed entry in Claude Code or Cursor. In Zed, put the same command and arguments under `context_servers` for `agy-bridge`.
+
+The client starts the second command. The third illustrates optional server arguments for a specific gateway and a trusted LAN endpoint for `local:*` council models. Replace the host and omit `--allow-lan` for loopback.
+
+```sh
+agy-bridge mcp-serve --print-config
+agy-bridge mcp-serve
+agy-bridge mcp-serve --gateway https://cloud-api.near.ai/v1 --local-url http://review.local:8080/v1 --allow-lan
+```
+
+### UC12.2 · `tee_attestation_preflight`
+
+**What the user actually prompts (1–2 lines)**
+
+> Check the Qwen route before I share any code.
+
+**Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
+
+Call `tee_attestation_preflight` with `model` set to `Qwen/Qwen3.8-27B` and `verify_crypto` set to `true` for optional cryptographic checks. Inspect `checks`, `errors` and `overall_trust`. Even when `ok` is true, hardware trust can remain unverified. Compare the evidence from a shell with this command.
+
+```sh
+agy-bridge attest-evidence Qwen/Qwen3.8-27B --verify-crypto --json
+```
+
+### UC12.3 · `privacy_filter`
+
+**What the user actually prompts (1–2 lines)**
+
+> Scan this draft locally and show me a masked version before I send it.
+
+**Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
+
+Call `privacy_filter` with the draft in `text` and `mode` set to `redact`. Review `redacted_text` before forwarding it. `warn` reports matches and `block` returns a `blocked` flag the client must honor. Leave `use_tee_classifier` off for local scanning. Enabling it sends text to `openai/privacy-filter`.
+
+The client calls this tool over the running server. Use this command to check the server configuration if the tool is missing.
+
+```sh
+agy-bridge mcp-serve --print-config
+```
+
+### UC12.4 · `council_review`
+
+**What the user actually prompts (1–2 lines)**
+
+> Review only my staged changes with a TEE panel.
+
+**Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
+
+Call `council_review` with `staged` and `tee_only` set to `true`, `preset` set to `tee-security` and `cwd` set to the repository path. For other inputs, supply `text` or `diff_range` instead of `staged`. Use `panel` for two to four explicit model IDs. Run the equivalent [staged review](03-multi-model-council.md) from the repository to compare results.
+
+```sh
+agy-bridge diff-review --staged --preset tee-security --tee-only
+```
+
+## Prerequisites
+
+Complete [initial setup](11-onboarding-and-diagnostics.md). Make `agy-bridge` available to the client process. Use Git for staged reviews and the `verifiers` extra for cryptographic checks.
+
+## Trust, Privacy & Cost
+
+Hardware attestation is currently evidence-only (`overall: unverified`) until upstream verification contracts are published. See [SECURITY.md](../../SECURITY.md#verification-contract-blockers). The `private` profile fails closed by default. Opting in with `--allow-unverified` relaxes the launch check while keeping TEE filtering. `--e2ee` (v3 or v4) encrypts inference transport without independently proving remote enclave execution.
+
+The client already has any text you give it. A filter call cannot retract earlier disclosures or intercept later messages. Review client permissions and panel destinations. Hosted classification and each hosted reviewer can incur charges.
+
+Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed community project. It has no affiliation with, endorsement from or sponsorship by Google LLC or NEAR AI.
+
+## Troubleshooting
+
+- **Server exits immediately** — Remove `--print-config` from the client’s launch arguments. It prints JSON and exits.
+- **No tools listed** — Check the executable path in the client environment and restart the server.
+- **Empty review** — Check `cwd` and confirm the intended changes are staged.
+
+## Related Video Episodes
+
+| Episode | Topic | Status |
+|---|---|---|
+| 21 | Use Antigravity Bridge from Other MCP Clients | TTS Ready (Pending Render) |

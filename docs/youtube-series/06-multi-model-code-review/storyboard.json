@@ -1,0 +1,141 @@
+{
+  "episodeNumber": "06",
+  "title": "Get a Multi-Model Code Review Before You Merge",
+  "subtitle": "Review a retry patch with independent models and test what they find.",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Can a Retry Write Twice?",
+      "type": "title",
+      "heading": "Can a Retry Write Twice?",
+      "subheading": "Review a retry patch with independent models and test what they find.",
+      "narration": "Your retry patch passes every test. Then a teammate asks what happens if the server saves the order but the reply gets lost. Will the customer get two orders? Before you merge, give several models the same patch and let them review it independently. We'll follow that question from the design proposal all the way to a test you can run.",
+      "visual": {
+        "badge": "EPISODE 06 · CODE REVIEW",
+        "highlights": [
+          "Choose a panel",
+          "Review staged changes",
+          "Test the findings"
+        ]
+      }
+    },
+    {
+      "id": "02-council",
+      "chapter": "Start With the Proposal",
+      "type": "prompt_vs_tool",
+      "heading": "Start With the Proposal",
+      "subheading": "Give every reviewer the same question and files.",
+      "narration": "Start with council while the design is still easy to change. Put your question first, then attach the proposal and the retry function. Ask where a second write could happen. If you've run pro setup, you can ask the council agent in Gemini to coordinate this review. Each reviewer sees everything you attach, so remove secrets and choose your panel before sending any files.",
+      "visual": {
+        "prompt": "Check my retry design for duplicate orders.",
+        "automatedSteps": [
+          "Reads the council question and selected files",
+          "Checks the requested panel",
+          "Sends each reviewer the same material",
+          "Groups overlapping findings",
+          "Preserves observations from a single reviewer"
+        ],
+        "footer": "In Gemini, ask agy-council after running agy-bridge pro setup."
+      }
+    },
+    {
+      "id": "03-presets",
+      "chapter": "Who Gets the Patch?",
+      "type": "comparison",
+      "heading": "Who Gets the Patch?",
+      "subheading": "Pick a panel before you share the code.",
+      "narration": "For a public example, the default frontier panel gives you a starting point. Choose fast for a quick pass. If your proposal requires reviewers classified for a trusted execution environment, pick the security panel and enforce that requirement with the extra check on screen. That check rejects an ineligible member. Remember that each hosted reviewer can add to the cost of the review.",
+      "visual": {
+        "columns": [
+          "Best fit",
+          "Panel selection"
+        ],
+        "rows": [
+          [
+            "frontier",
+            "Default review",
+            "--preset frontier"
+          ],
+          [
+            "fast",
+            "Quick pass",
+            "--preset fast"
+          ],
+          [
+            "tee-security",
+            "TEE reviewers only",
+            "--preset tee-security --tee-only"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "04-diff",
+      "chapter": "Review Exactly What You Staged",
+      "type": "terminal",
+      "heading": "Review Exactly What You Staged",
+      "subheading": "",
+      "narration": "Now stage the retry fix and its tests. Run diff review with the staged option so the panel sees what you're about to commit. Without an input option, it reads unstaged changes, which could be empty right after staging. For a whole branch, use a range instead. If a teammate sent a patch file, you can review that even outside the repository.",
+      "visual": {
+        "prompt": "Review my staged changes and save the findings.",
+        "command": "agy-bridge diff-review --staged --preset fast -o review.md",
+        "lines": [
+          "# Other inputs — choose one instead",
+          "agy-bridge diff-review --range main...HEAD",
+          "agy-bridge diff-review --diff-file change.patch"
+        ],
+        "callout": "Open review.md and check for failed reviewers or truncated input."
+      }
+    },
+    {
+      "id": "05-findings",
+      "chapter": "Read Both Sides of the Report",
+      "type": "comparison",
+      "heading": "Read Both Sides of the Report",
+      "subheading": "An example from the retry patch",
+      "narration": "Suppose two reviewers spot the missing retry limit. That goes under Consensus Issues. Just one notices that each attempt creates a fresh order identifier. That's a Unique Catch, and it could explain a duplicate order. Check that the other reviewers finished before interpreting their silence. Then simulate a lost reply after a successful save and count how many orders you end up with.",
+      "visual": {
+        "columns": [
+          "Consensus Issues",
+          "Unique Catches"
+        ],
+        "rows": [
+          [
+            "Who reported it?",
+            "At least two reviewers",
+            "One reviewer"
+          ],
+          [
+            "Example",
+            "No retry limit",
+            "Fresh ID on every attempt"
+          ],
+          [
+            "Test",
+            "Count attempts during an outage",
+            "Drop the reply and count orders"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Recap",
+      "type": "outro",
+      "heading": "Let the Test Decide",
+      "subheading": "Keep the report with the patch and protect both like source code.",
+      "narration": "If the test creates two orders, you've got a concrete reason to hold the merge. Fix the identifier, rerun the test, and start a fresh review of the staged changes. Keep the test around so the next edit can't quietly bring the bug back. Next time, we'll use a second opinion when your coding assistant keeps suggesting the same fix.",
+      "visual": {
+        "takeaways": [
+          "Use council for proposals and diff-review for patches",
+          "Match the panel to the sensitivity of the code",
+          "Reproduce high-impact findings from either group"
+        ],
+        "nextEpisode": "Episode 07 · Break Out of an AI Debugging Loop",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

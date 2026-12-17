@@ -1,0 +1,146 @@
+{
+  "episodeNumber": "09",
+  "title": "Connect Ollama, MLX, LM Studio & Your LAN Server",
+  "subtitle": "Connect Antigravity to a model running on your laptop or workstation.",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 3834,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Where Is Your Model Running?",
+      "type": "title",
+      "heading": "Where Is Your Model Running?",
+      "subheading": "Connect Antigravity to a model running on your laptop or workstation.",
+      "narration": "You've already got a model answering questions in a local chat window. How do you get Antigravity to use it for coding? First, check that the application is serving the model and that the server supports the tools your task needs. We'll start on this laptop, move to a spare workstation, then bring a smaller model home from Colab.",
+      "audioFile": "audio/09-local-and-lan-servers/01-hook.mp3",
+      "durationSec": 17.616,
+      "durationInFrames": 552,
+      "visual": {
+        "badge": "EPISODE 09 \u00b7 LOCAL & LAN",
+        "highlights": [
+          "Local presets",
+          "Trusted LAN hosts",
+          "Colab GGUF files"
+        ]
+      }
+    },
+    {
+      "id": "02-presets",
+      "chapter": "Choose the Running Server",
+      "type": "terminal",
+      "heading": "Choose the Running Server",
+      "subheading": "",
+      "narration": "If you're using Ollama, start with the first command. For M L X or L M Studio, choose the matching line below instead. Each preset supplies the usual server address so the bridge can discover models. If yours doesn't appear, check the port in the server settings. You can also supply the exact model name the server reports to skip discovery.",
+      "audioFile": "audio/09-local-and-lan-servers/02-presets.mp3",
+      "durationSec": 21.888,
+      "durationInFrames": 681,
+      "visual": {
+        "prompt": "Connect Antigravity to the model running in Ollama.",
+        "command": "agy-bridge connect ollama",
+        "lines": [
+          "# Other local presets",
+          "agy-bridge connect mlx",
+          "agy-bridge connect lmstudio",
+          "agy-bridge connect llama-server"
+        ],
+        "callout": "Default ports \u00b7 Ollama 11434 \u00b7 MLX and llama-server 8080 \u00b7 LM Studio 1234"
+      }
+    },
+    {
+      "id": "03-preview",
+      "chapter": "Preview a Custom Server",
+      "type": "architecture",
+      "heading": "Preview a Custom Server",
+      "subheading": "Use the API base address and an explicit model ID.",
+      "narration": "What if your server listens on a different port? Use local model run with its base address. A dry run lets you preview the settings before launching. Suppose the loaded model has room for eight thousand one hundred ninety two tokens. Reserving two thousand forty eight for the answer leaves space for instructions, code and tool results. Shorten the input if that space fills up.",
+      "audioFile": "audio/09-local-and-lan-servers/03-preview.mp3",
+      "durationSec": 20.736,
+      "durationInFrames": 646,
+      "visual": {
+        "nodes": [
+          {
+            "tag": "SERVER",
+            "label": "Custom port",
+            "detail": "127.0.0.1:9000/v1"
+          },
+          {
+            "tag": "PREVIEW",
+            "label": "local-model run",
+            "detail": "--model coder --dry-run"
+          },
+          {
+            "tag": "LIVE SESSION",
+            "label": "Token limits",
+            "detail": "8192 context \u00b7 2048 output"
+          }
+        ],
+        "caption": "Remove --dry-run to launch. Output is capped at half the context."
+      }
+    },
+    {
+      "id": "04-lan",
+      "chapter": "Use a Spare Workstation",
+      "type": "terminal",
+      "heading": "Use a Spare Workstation",
+      "subheading": "",
+      "narration": "Now imagine the larger model lives on a workstation you've named Lobster. That's a name you gave a computer on your network. There's no built-in Lobster command. Use the llama server preset with explicit permission to reach the local network. Substitute your own private address and model name. Check the destination carefully because plain web traffic in this example travels without encryption.",
+      "audioFile": "audio/09-local-and-lan-servers/04-lan.mp3",
+      "durationSec": 22.824,
+      "durationInFrames": 709,
+      "visual": {
+        "prompt": "Use the coding model on my trusted workstation.",
+        "command": "agy-bridge connect llama-server --allow-lan \\",
+        "lines": [
+          "  --url http://lobster.local:8080/v1 --model coder \\",
+          "  --context 8192 --max-output 2048"
+        ],
+        "callout": "lobster.local is an example hostname. Plain HTTP sends data in the clear."
+      }
+    },
+    {
+      "id": "05-gguf",
+      "chapter": "Run a Smaller Colab Model Locally",
+      "type": "terminal",
+      "heading": "Run a Smaller Colab Model Locally",
+      "subheading": "",
+      "narration": "If you shrank a model in Colab, download the finished G G U F file and check that it fits in memory. Load it in a compatible llama server on your laptop, give it the alias coder, and set the context size shown here. The bridge connects to that running process. Try a small coding question, then open the ledger to inspect local usage.",
+      "audioFile": "audio/09-local-and-lan-servers/05-gguf.mp3",
+      "durationSec": 21.744,
+      "durationInFrames": 676,
+      "visual": {
+        "prompt": "Use my downloaded model and show me local usage.",
+        "command": "agy-bridge local-model run --url http://127.0.0.1:8080/v1 \\",
+        "lines": [
+          "  --model coder --context 8192 --max-output 2048",
+          "# After the session",
+          "agy-bridge ledger"
+        ],
+        "callout": "Local inference logs $0. Estimated savings exclude hardware and electricity."
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Recap",
+      "type": "outro",
+      "heading": "Check the Destination Before You Code",
+      "subheading": "Loopback keeps inference on this machine. LAN requests reach another host.",
+      "narration": "You can now tell where a coding request goes by checking the server address. Loopback keeps inference on your laptop, even if you prepared the file in Colab. Colab itself is external, so keep confidential code out of that notebook. Next time we'll look at using a signed-in subscription when you want another opinion on public code.",
+      "audioFile": "audio/09-local-and-lan-servers/06-outro.mp3",
+      "durationSec": 18.216,
+      "durationInFrames": 570,
+      "visual": {
+        "takeaways": [
+          "Start the server and confirm tool support",
+          "Use your own trusted host for LAN access",
+          "Match token limits to the loaded model"
+        ],
+        "nextEpisode": "Episode 10 \u00b7 Reuse Codex, Claude Code & Grok Subscriptions",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

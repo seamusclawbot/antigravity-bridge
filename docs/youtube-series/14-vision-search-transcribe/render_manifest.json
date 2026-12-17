@@ -1,0 +1,133 @@
+{
+  "episodeNumber": "14",
+  "title": "Analyze Screenshots, Search Code & Transcribe Audio",
+  "subtitle": "Turn an upload error into a bug report with a code reference.",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 3945,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "The Error Vanished Too Quickly",
+      "type": "title",
+      "heading": "The Error Vanished Too Quickly",
+      "subheading": "Turn an upload error into a bug report with a code reference.",
+      "narration": "You tried to upload a file twice and a message flashed across the screen. Luckily, you caught a screenshot. You also recorded a quick voice memo describing what you clicked. Let's put both pieces into a useful bug report and find the code that handles the failure, even if the words on screen never appear anywhere in the source.",
+      "audioFile": "audio/14-vision-search-transcribe/01-hook.mp3",
+      "durationSec": 19.536,
+      "durationInFrames": 610,
+      "visual": {
+        "badge": "EPISODE 14 \u00b7 NON-CHAT UTILITIES",
+        "highlights": [
+          "Read the screenshot",
+          "Find related code",
+          "Transcribe a memo"
+        ]
+      }
+    },
+    {
+      "id": "02-terminal-vision",
+      "chapter": "Get the Exact Wording",
+      "type": "terminal",
+      "heading": "Get the Exact Wording",
+      "subheading": "",
+      "narration": "Crop the image down to the upload field and the message beside it. Check the corners for account details before sending it. You can ask the generated vision skill in Antigravity or run the command shown here. The bridge checks the image format and sends the picture with your question. Compare the answer with the screenshot, especially any digits in the error code.",
+      "audioFile": "audio/14-vision-search-transcribe/02-terminal-vision.mp3",
+      "durationSec": 21.024,
+      "durationInFrames": 655,
+      "visual": {
+        "prompt": "Quote the error and name the field beside it.",
+        "command": "agy-bridge vision error.png --prompt 'Quote the error and name the field beside it.'",
+        "lines": [
+          "# Default \u2192 Qwen/Qwen3-VL-30B-A3B-Instruct",
+          "# Generated nearai-pro skill \u2192 agy-vision"
+        ],
+        "callout": "Keep the original wording for the issue."
+      }
+    },
+    {
+      "id": "03-workflow",
+      "chapter": "Index the Relevant Directory",
+      "type": "prompt_vs_tool",
+      "heading": "Index the Relevant Directory",
+      "subheading": "Run agy-bridge search index src",
+      "narration": "Suppose the message says too many requests. The code might call that a rate limit. To search by meaning, start by indexing the source directory. The bridge skips environment files, recognized key files and binaries automatically. Read through the remaining files for embedded secrets first. The index stays on your computer, but chunks of source text travel to a hosted embedding model.",
+      "audioFile": "audio/14-vision-search-transcribe/03-workflow.mp3",
+      "durationSec": 25.128,
+      "durationInFrames": 778,
+      "visual": {
+        "prompt": "Index the source directory so I can search by behavior.",
+        "automatedSteps": [
+          "Skip .env files, known keys and binaries",
+          "Split eligible text into overlapping chunks",
+          "Request vectors from Qwen/Qwen3-Embedding-0.6B",
+          "Store chunks and vectors in SQLite"
+        ],
+        "footer": "Keep src/.agy_search_index.sqlite out of version control."
+      }
+    },
+    {
+      "id": "04-terminal-search",
+      "chapter": "Find the Retry Decision",
+      "type": "terminal",
+      "heading": "Find the Retry Decision",
+      "subheading": "",
+      "narration": "Ask where the uploader retries after a rate limit. The bridge sends the question for embedding, then compares its vector with the stored vectors locally using cosine similarity. Here we send up to ten promising chunks for a second ranking and ask for three results. To avoid sending those chunks again, skip reranking. The question still goes out for embedding.",
+      "audioFile": "audio/14-vision-search-transcribe/04-terminal-search.mp3",
+      "durationSec": 19.824,
+      "durationInFrames": 619,
+      "visual": {
+        "prompt": "Find where uploads retry after a rate limit.",
+        "command": "agy-bridge search query 'Where do uploads retry?' --dir src --candidates 10 --top-k 3",
+        "lines": [
+          "# Reranker \u2192 Qwen/Qwen3-Reranker-0.6B",
+          "# Keep candidate text local during the query",
+          "agy-bridge search query 'Where do uploads retry?' --dir src --no-rerank"
+        ],
+        "callout": "Open the matches and confirm which one handles uploads."
+      }
+    },
+    {
+      "id": "05-terminal-transcribe",
+      "chapter": "Recover the Click Sequence",
+      "type": "terminal",
+      "heading": "Recover the Click Sequence",
+      "subheading": "",
+      "narration": "Now listen to the memo and trim any unrelated conversation. Send the clip to Whisper with an English language hint. The copy option asks the bridge to put the transcript on your clipboard. If clipboard history is a concern, leave that option off and read the printed text. Check whether you said you clicked twice or the upload retried twice.",
+      "audioFile": "audio/14-vision-search-transcribe/05-terminal-transcribe.mp3",
+      "durationSec": 21.456,
+      "durationInFrames": 668,
+      "visual": {
+        "prompt": "Transcribe my English voice memo and copy the text.",
+        "command": "agy-bridge transcribe notes.m4a --language en --copy",
+        "lines": [
+          "# Hosted audio model \u2192 openai/whisper-large-v3"
+        ],
+        "callout": "search and transcribe are CLI workflows without generated skills."
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Write the Reproduction Steps",
+      "type": "outro",
+      "heading": "Write the Reproduction Steps",
+      "subheading": "Keep observations separate from possible causes.",
+      "narration": "Put the clicks in order, quote the message, and link the relevant lines of code. Label the retry logic as a possible explanation until you can reproduce the failure. These utilities use models classified for trusted execution environments, and hosted requests can incur charges. Next time we'll look at how to choose a budget and read the usage ledger.",
+      "audioFile": "audio/14-vision-search-transcribe/06-outro.mp3",
+      "durationSec": 19.704,
+      "durationInFrames": 615,
+      "visual": {
+        "takeaways": [
+          "Check the screenshot against the quote",
+          "Confirm the code path in the source",
+          "Review the transcript before sharing"
+        ],
+        "nextEpisode": "Episode 15 \u00b7 Spend Less on AI and Understand Your Usage Ledger",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

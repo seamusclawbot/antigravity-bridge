@@ -1,0 +1,148 @@
+{
+  "episodeNumber": "13",
+  "title": "What Attestation and E2EE Actually Prove",
+  "subtitle": "Follow one short reply from route evidence to encrypted transport.",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 3998,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Where Did That Reply Come From?",
+      "type": "title",
+      "heading": "Where Did That Reply Come From?",
+      "subheading": "Follow one short reply from route evidence to encrypted transport.",
+      "narration": "Ask a model to reply with just two letters, O K. You get the answer you expected. Now imagine someone asks you to prove that a particular machine produced those letters inside a protected enclave. What would you show them? Let's take a harmless prompt through three checks and see how much of that question each one can answer.",
+      "audioFile": "audio/13-attestation-and-e2ee/01-hook.mp3",
+      "durationSec": 19.824,
+      "durationInFrames": 619,
+      "visual": {
+        "badge": "EPISODE 13 \u00b7 ATTESTATION & E2EE",
+        "highlights": [
+          "Inspect evidence",
+          "Check a signature",
+          "Test encryption"
+        ]
+      }
+    },
+    {
+      "id": "02-terminal-attest-route-check",
+      "chapter": "Ask for Fresh Evidence",
+      "type": "terminal",
+      "heading": "Ask for Fresh Evidence",
+      "subheading": "",
+      "narration": "Start with a route check for the model you plan to use. Then collect evidence from the gateway and model. The bridge sends a fresh random challenge called a nonce. Think of it as asking someone to include a number you just picked in their response. Where available, the bridge also checks how the evidence ties back to the connection's TLS fingerprint.",
+      "audioFile": "audio/13-attestation-and-e2ee/02-terminal-attest-route-check.mp3",
+      "durationSec": 19.416,
+      "durationInFrames": 606,
+      "visual": {
+        "prompt": "Check this route and collect fresh evidence for the model.",
+        "command": "agy-bridge attest-route-check Qwen/Qwen3.8-27B",
+        "lines": [
+          "agy-bridge attest-evidence Qwen/Qwen3.8-27B --verify-crypto --json",
+          "# Current report summary",
+          "overall: unverified"
+        ],
+        "callout": "Install the verifiers extra for optional cryptographic checks."
+      }
+    },
+    {
+      "id": "03-compare",
+      "chapter": "Read Each Check Separately",
+      "type": "comparison",
+      "heading": "Read Each Check Separately",
+      "subheading": "--verify-crypto checks available artifacts individually.",
+      "narration": "With the optional verifiers installed, you can ask for cryptographic checks on available evidence. Look for the Intel quote, the NVIDIA graphics processor report, and the signature on the Oblivious HTTP material. Read the result beside each item. Seeing a quote in the report means the service returned something to examine. You still need to know which checks ran and what they established.",
+      "audioFile": "audio/13-attestation-and-e2ee/03-compare.mp3",
+      "durationSec": 23.136,
+      "durationInFrames": 718,
+      "visual": {
+        "columns": [
+          "Evidence",
+          "Question"
+        ],
+        "rows": [
+          [
+            "Intel TDX",
+            "CPU quote",
+            "Does the quote pass its checks?"
+          ],
+          [
+            "NVIDIA NRAS",
+            "GPU evidence",
+            "What does the GPU verifier report?"
+          ],
+          [
+            "OHTTP",
+            "Signed material",
+            "Does the signature check pass?"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "04-terminal-verify-chat",
+      "chapter": "Check the Signature on One Chat",
+      "type": "terminal",
+      "heading": "Check the Signature on One Chat",
+      "subheading": "",
+      "narration": "Now send that short prompt. Verify chat makes a live request, so it can incur a charge. The bridge uses the chat identifier to retrieve the signature for that exchange. A valid signature links the exchange to a signer. To conclude that the signer represents the enclave you intended to reach, you'd need a complete chain connecting the key to that hardware.",
+      "audioFile": "audio/13-attestation-and-e2ee/04-terminal-verify-chat.mp3",
+      "durationSec": 19.656,
+      "durationInFrames": 614,
+      "visual": {
+        "prompt": "Ask for a short reply and check its signature.",
+        "command": "agy-bridge verify-chat Qwen/Qwen3.8-27B --prompt 'Reply with OK.' --json",
+        "lines": [
+          "# Match the signature to the chat ID",
+          "# Read hardware evidence separately"
+        ],
+        "callout": "A signed exchange alone cannot establish where inference ran."
+      }
+    },
+    {
+      "id": "05-terminal-smoke-test",
+      "chapter": "Turn On Encrypted Transport",
+      "type": "terminal",
+      "heading": "Turn On Encrypted Transport",
+      "subheading": "",
+      "narration": "End to end encryption is a separate choice. Install the encryption extra and keep the proxy enabled. Try a smoke test with version four, or select version three if your route supports it. You can also request encryption for a single specialist call or a private session. The private profile still checks attestation before launch, even when you request encryption.",
+      "audioFile": "audio/13-attestation-and-e2ee/05-terminal-smoke-test.mp3",
+      "durationSec": 20.976,
+      "durationInFrames": 653,
+      "visual": {
+        "prompt": "Test encrypted inference through the proxy.",
+        "command": "agy-bridge smoke-test --e2ee --e2ee-version 4 --models Qwen/Qwen3.8-27B",
+        "lines": [
+          "# Other examples with the e2ee extra",
+          "agy-bridge pro exec --e2ee --budget balanced --prompt 'Reply with OK.'",
+          "agy-bridge run private --e2ee --e2ee-version 3"
+        ],
+        "callout": "Avoid --direct because it bypasses the proxy."
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "What Can You Claim?",
+      "type": "outro",
+      "heading": "What Can You Claim?",
+      "subheading": "Keep the evidence report separate from the transport setting.",
+      "narration": "You can describe which evidence arrived, which signatures checked out, and whether you used encrypted transport. Encryption protects the exchange in transit. It can't independently prove remote enclave execution. Until upstream verification contracts are published, attestation remains evidence only and the overall result stays unverified. Next time we'll use a screenshot, a code search, and a voice memo to document a bug.",
+      "audioFile": "audio/13-attestation-and-e2ee/06-outro.mp3",
+      "durationSec": 25.464,
+      "durationInFrames": 788,
+      "visual": {
+        "takeaways": [
+          "Attestation remains overall: unverified",
+          "A valid signature ties an exchange to a signer",
+          "E2EE v3 and v4 encrypt inference traffic"
+        ],
+        "nextEpisode": "Episode 14 \u00b7 Analyze Screenshots, Search Code & Transcribe Audio",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

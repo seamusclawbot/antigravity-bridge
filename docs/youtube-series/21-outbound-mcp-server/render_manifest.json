@@ -1,0 +1,146 @@
+{
+  "episodeNumber": "21",
+  "title": "Use Antigravity Bridge from Other MCP Clients",
+  "subtitle": "Check a route, screen a draft, and review staged changes from your editor.",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 4166,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Review a Patch From Your MCP Client",
+      "type": "title",
+      "heading": "Review a Patch From Your MCP Client",
+      "subheading": "Codex CLI \u00b7 Claude Code \u00b7 Cursor \u00b7 Zed",
+      "narration": "You've staged a fix for a login bug. Your working directory also contains some debugging notes you'd like to keep to yourself. How do you get a second opinion on just the fix? If you use Codex CLI, Claude Code, Cursor, or Zed, you can register Antigravity Bridge as a Model Context Protocol server. That gives your client three tools for the review.",
+      "audioFile": "audio/21-outbound-mcp-server/01-hook.mp3",
+      "durationSec": 20.208,
+      "durationInFrames": 630,
+      "visual": {
+        "badge": "EPISODE 21 \u00b7 STDIO MCP",
+        "highlights": [
+          "Check the route",
+          "Screen the draft",
+          "Review the staged diff"
+        ]
+      }
+    },
+    {
+      "id": "02-setup",
+      "chapter": "Register the Server Once",
+      "type": "terminal",
+      "heading": "Register the Server Once",
+      "subheading": "",
+      "narration": "Start by printing the configuration. Claude Code and Cursor can use the printed server entry. In Codex CLI, name the server agy-bridge and give it the command and argument shown here. In Zed, put those under context servers. Leave the print option out of the launch arguments. It prints the settings and exits. Your client needs the server to stay running so they can communicate over standard input and output.",
+      "audioFile": "audio/21-outbound-mcp-server/02-setup.mp3",
+      "durationSec": 27.744,
+      "durationInFrames": 856,
+      "visual": {
+        "prompt": "Show me how to connect my editor to the bridge.",
+        "command": "agy-bridge mcp-serve --print-config",
+        "lines": [
+          "# Claude Code / Cursor \u2192 mcpServers",
+          "# Zed \u2192 context_servers",
+          "# Launch command for all four clients",
+          "agy-bridge mcp-serve",
+          "# Optional server arguments",
+          "# --gateway https://cloud-api.near.ai/v1",
+          "# --local-url http://review.local:8080/v1 --allow-lan"
+        ],
+        "callout": "Set --gateway for a specific gateway. Use --allow-lan only for a trusted LAN endpoint."
+      }
+    },
+    {
+      "id": "03-route",
+      "chapter": "What Does the Route Check Prove?",
+      "type": "trust_boundary",
+      "heading": "What Does the Route Check Prove?",
+      "subheading": "tee_attestation_preflight",
+      "narration": "Before sharing code, ask for a preflight check on the Qwen model. The bridge collects evidence about the gateway and model. Read the checks and errors even if the request succeeded. A successful response tells you the check ran. Hardware attestation remains evidence only, with an overall result of unverified, until upstream verification contracts are published. If your project requires proof of enclave execution, stop here.",
+      "audioFile": "audio/21-outbound-mcp-server/03-route.mp3",
+      "durationSec": 24.144,
+      "durationInFrames": 748,
+      "visual": {
+        "badge": "HARDWARE ATTESTATION",
+        "items": [
+          {
+            "tone": "caution",
+            "title": "Qwen/Qwen3.8-27B",
+            "detail": "Inspect checks, errors and overall_trust."
+          },
+          {
+            "tone": "caution",
+            "title": "overall: unverified",
+            "detail": "Even ok: true does not establish hardware trust."
+          }
+        ]
+      }
+    },
+    {
+      "id": "04-draft",
+      "chapter": "Screen the Review Request",
+      "type": "prompt_vs_tool",
+      "heading": "Screen the Review Request",
+      "subheading": "privacy_filter \u00b7 mode = redact",
+      "narration": "For this example, let's use a public patch and a fictional login report. Ask the privacy filter to mask likely secrets in the report. Leave the optional classifier off to keep the scan local. Read the returned copy before you share it. Remember, your client already has whatever you pasted, and this tool only checks the text you give it on this call.",
+      "audioFile": "audio/21-outbound-mcp-server/04-draft.mp3",
+      "durationSec": 20.664,
+      "durationInFrames": 644,
+      "visual": {
+        "prompt": "Scan this draft locally and show me a masked copy.",
+        "automatedSteps": [
+          "Read the supplied text",
+          "Skip hosted classification by default",
+          "Scan for sensitive patterns",
+          "Return findings and redacted_text"
+        ],
+        "footer": "Enabling use_tee_classifier sends text to openai/privacy-filter."
+      }
+    },
+    {
+      "id": "05-panel",
+      "chapter": "Review Only the Staged Fix",
+      "type": "prompt_vs_tool",
+      "heading": "Review Only the Staged Fix",
+      "subheading": "council_review \u00b7 tee-security preset",
+      "narration": "Now check what's staged in Git. The council reads the diff separately, so masking your draft didn't change a single line of the patch. Point the tool at the right repository and ask for only the staged changes. The security preset selects a panel, and the TEE restriction limits which models can participate. Check the destinations before proceeding, since each hosted reviewer can incur a charge.",
+      "audioFile": "audio/21-outbound-mcp-server/05-panel.mp3",
+      "durationSec": 22.176,
+      "durationInFrames": 689,
+      "visual": {
+        "prompt": "Have a TEE panel review only my staged changes.",
+        "automatedSteps": [
+          "Open the repository at cwd",
+          "Read the Git diff with staged = true",
+          "Apply tee-security and tee_only = true",
+          "Collect independent reviews",
+          "Combine the findings"
+        ],
+        "footer": "Unstaged debugging notes stay out of the staged diff."
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Check What Each Tool Receives",
+      "type": "outro",
+      "heading": "Check What Each Tool Receives",
+      "subheading": "Keep the report and the patch separate.",
+      "narration": "Back in your editor, compare the reviewers' suggestions with the lines you actually staged. If the review comes back empty, check the repository path and the staging area first. And if a model replies in plain English when your client expects a tool call, where do you look? In episode twenty two, we'll trace that failure with probes and systems tests.",
+      "audioFile": "audio/21-outbound-mcp-server/06-outro.mp3",
+      "durationSec": 19.176,
+      "durationInFrames": 599,
+      "visual": {
+        "takeaways": [
+          "Read the preflight evidence",
+          "Inspect the masked draft",
+          "Confirm the staged diff before review"
+        ],
+        "nextEpisode": "Episode 22 \u00b7 Diagnose Model Failures with Probes and Systems Tests",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}
