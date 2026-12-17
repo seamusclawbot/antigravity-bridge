@@ -9,6 +9,7 @@ export const ComparisonScene: React.FC<{
   visual: ComparisonVisual;
 }> = ({ heading, subheading, visual }) => {
   const frame = useCurrentFrame();
+  const isDense = visual.rows.length >= 6;
 
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", padding: "64px 90px 100px" }}>
@@ -75,15 +76,15 @@ export const ComparisonScene: React.FC<{
                   opacity: op,
                   display: "grid",
                   gridTemplateColumns: `280px repeat(${visual.columns.length}, 1fr)`,
-                  padding: "20px 28px",
+                  padding: isDense ? "14px 28px" : "20px 28px",
                   gap: 24,
                   borderBottom: rIdx < visual.rows.length - 1 ? `1px solid ${THEME.border}` : "none",
                   alignItems: "center",
                 }}
               >
-                <div style={{ fontSize: 23, fontWeight: 700, color: THEME.purple }}>{row[0]}</div>
+                <div style={{ fontSize: isDense ? 21 : 23, fontWeight: 700, color: THEME.purple }}>{row[0]}</div>
                 {row.slice(1).map((cell, cIdx) => (
-                  <div key={cIdx} style={{ fontSize: 23, lineHeight: 1.38, color: THEME.text }}>
+                  <div key={cIdx} style={{ fontSize: isDense ? 21 : 23, lineHeight: 1.38, color: THEME.text }}>
                     {cell}
                   </div>
                 ))}

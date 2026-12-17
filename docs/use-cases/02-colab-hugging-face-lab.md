@@ -179,8 +179,8 @@ See the [shrinking guide](../LLM_SHRINKING_GUIDE.md) for artifact selection.
 
 | Episode | Topic | Status |
 |---|---|---|
-| 16 | Colab GPUs for AI, PyTorch and scientific computing | Planned |
-| 17 | Hardware fit and Mode A | Planned |
-| 18 | Shrinking for Mac and edge computers | Planned |
-| 19 | LoRA with sanitized data | Planned |
-| 20 | Browse Hugging Face & run any model on a Colab GPU | Pilot / Updated |
+| 16 | Browse Hugging Face & run any model on a Colab GPU | Rendered (Local) |
+| 17 | Hardware fit and Mode A | Rendered (Local) |
+| 18 | Shrinking for Mac and edge computers | Rendered (Local) |
+| 19 | LoRA with sanitized data | Rendered (Local) |
+| 20 | Colab GPUs for AI, PyTorch and scientific computing | Rendered (Local) |

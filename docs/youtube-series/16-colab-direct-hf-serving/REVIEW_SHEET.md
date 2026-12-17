@@ -1,7 +1,7 @@
-# Episode 20 Review Sheet — Browse Hugging Face & Run Any Model on a Colab GPU
+# Episode 16 Review Sheet — Browse Hugging Face & Run Any Model on a Colab GPU
 
 > **Subtitle:** Pick from Hugging Face and code in Antigravity with one prompt  
-> **Scenes:** 6 · **Spoken Words:** ~388 · **Est. Runtime:** ~2.6 min (`~150 wpm`)  
+> **Scenes:** 6 · **Spoken Words:** ~397 · **Est. Runtime:** ~2.6 min (`~150 wpm`)  
 > **Approval Gate:** Review on-screen copy and narration below before running `synthesize_tts.py` or `remotion render`.
 
 ---
@@ -12,7 +12,7 @@
 **Subheading:** Browse the catalog, pick a model, and start coding with one plain-English prompt.
 
 **On-Screen Copy & Visuals:**
-- **Badge:** `EPISODE 20 · HUGGING FACE ON COLAB`
+- **Badge:** `EPISODE 16 · HUGGING FACE ON COLAB`
 - **Highlight:** Browse live Hugging Face models
 - **Highlight:** Tap monthly Colab GPU units
 - **Highlight:** One plain-English launch prompt
@@ -25,9 +25,10 @@
 ## Scene 2 · `02-browse-hf` (`terminal` — Browse & Pick a Model)
 
 **Heading:** Browse & Pick From Hugging Face  
-**Subheading:** Prompt: "Show me popular Qwen models on Hugging Face."
+**Subheading:** 
 
 **On-Screen Copy & Visuals:**
+- **Hero Prompt:** “Show me popular Qwen models on Hugging Face.”
 - **Command:** `agy-bridge colab list-hf Qwen2.5 --open-only --limit 5`
 - **Terminal Output:**
   ```text
@@ -80,17 +81,17 @@
 
 ## Scene 5 · `05-wrap-up-and-rules` (`trust_boundary` — Two Simple Things to Remember)
 
-**Heading:** Two Simple Things to Remember  
-**Subheading:** Keep confidential code off external GPUs and close the runtime when done.
+**Heading:** Isolated GPUs & Smart Habits  
+**Subheading:** Colab isolates your model on a dedicated GPU—just keep ultra-sensitive secrets local and close when done.
 
 **On-Screen Copy & Visuals:**
-- **⚠ External cloud GPU (non-TEE):** Use public or sanitized projects—never send secrets or private keys.
-- **⚠ Finish with one prompt:** Just say: "Shut down the Colab server and close the GPU runtime."
+- **✓ Dedicated, isolated ephemeral GPU:** Your own dedicated GPU runs your own model—no shared vendor LLM API sees your prompts, and the VM is wiped and disposed of on teardown.
+- **⚠ Keep ultra-sensitive secrets local:** Because Google Cloud still hosts the VM (unlike a hardware-attested TEE), keep private keys and regulated secrets off Colab.
+- **✓ Finish with one prompt:** Just say: "Shut down the Colab server and close the GPU runtime."
 - **⚠ Preserve monthly compute units:** Confirm the Colab runtime disconnects so idle GPUs don't keep billing units.
-- **⚠ Track GPU units in Colab:** The bridge ledger counts tokens locally; Colab tracks GPU compute units.
 
 **Spoken Narration:**
-> Just keep two simple habits in mind. First, Google Colab is an external cloud GPU, not a private enclave, so use it on public or sanitized code and never send secrets there. Second, when you are done coding, simply tell Antigravity, Shut down the Colab server and close the GPU runtime. That releases the GPU so you do not waste your monthly compute units.
+> Colab gives you a strong privacy advantage over a shared vendor LLM API: your model runs on your own dedicated, isolated GPU, and the VM is wiped and disposed of before reuse. Because Google Cloud still hosts the VM, keep private keys and regulated secrets local. When you finish coding, simply tell Antigravity to shut down the Colab server and close the GPU runtime so you preserve your monthly compute units.
 
 ---
 
@@ -103,10 +104,10 @@
 - **Takeaway:** Browse Hugging Face right from Antigravity
 - **Takeaway:** Pick and launch any model with one plain-English prompt
 - **Takeaway:** Let Antigravity Bridge handle all the GPU plumbing automatically
-- **Next Episode:** Episode 21 · Outbound MCP Server (Codex, Claude Code, Cursor & Zed)
+- **Next Episode:** Episode 17 · Will This Hugging Face Model Fit? (Fit & Mode A)
 - **Disclaimer:** Independent MIT community project. Unaffiliated with Google LLC or NEAR AI.
 
 **Spoken Narration:**
-> That is all it takes. Browse Hugging Face right inside Antigravity, pick the model you want with a single sentence, and let Antigravity Bridge take care of the rest. Next time, we will look at the outbound MCP server so other tools like Codex and Claude Code can use Antigravity Bridge too.
+> That is all it takes. Browse Hugging Face right inside Antigravity, pick the model you want with a single sentence, and let Antigravity Bridge take care of the rest. Next time, we will check whether a Hugging Face model fits your GPU before spinning anything up and run a quick Mode A smoke test.
 
 ---

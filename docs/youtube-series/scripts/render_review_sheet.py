@@ -21,6 +21,8 @@ def _format_visual_lines(scene_type: str, visual: dict[str, Any]) -> list[str]:
         for step in visual.get("automatedSteps", []):
             lines.append(f"- **Automated Step:** ✓ {step}")
     elif scene_type == "terminal":
+        if visual.get("prompt"):
+            lines.append(f"- **Hero Prompt:** “{visual.get('prompt', '')}”")
         lines.append(f"- **Command:** `{visual.get('command', '')}`")
         if visual.get("lines"):
             lines.append("- **Terminal Output:**")
@@ -42,7 +44,8 @@ def _format_visual_lines(scene_type: str, visual: dict[str, Any]) -> list[str]:
             lines.append(f"  - {' · '.join(row)}")
     elif scene_type == "trust_boundary":
         for item in visual.get("items", []):
-            lines.append(f"- **⚠ {item.get('title', '')}:** {item.get('detail', '')}")
+            icon = "✓" if item.get("tone") == "benefit" else "⚠"
+            lines.append(f"- **{icon} {item.get('title', '')}:** {item.get('detail', '')}")
     elif scene_type == "outro":
         for t in visual.get("takeaways", []):
             lines.append(f"- **Takeaway:** {t}")

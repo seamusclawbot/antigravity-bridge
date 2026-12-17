@@ -1,4 +1,4 @@
-# Episode 20 · Browse Hugging Face & Run Any Model on a Colab GPU
+# Episode 16 · Browse Hugging Face & Run Any Model on a Colab GPU
 
 Antigravity Bridge v2.1.0 · UC02.2 & UC02.7
 

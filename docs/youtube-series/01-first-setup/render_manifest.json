@@ -1,0 +1,165 @@
+{
+  "episodeNumber": "01",
+  "title": "Your First Antigravity Bridge Setup",
+  "subtitle": "Set up from transparent source with one prompt, store your key safely, and sync budgets",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 4096,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Clean Setup in Two Minutes",
+      "type": "title",
+      "heading": "First Setup Without Footguns",
+      "subheading": "Deployed in transparent Python source\u2014set up with a single prompt to Antigravity.",
+      "narration": "Setting up a new model gateway often breaks in frustrating, hidden ways: opaque binaries you cannot inspect, API keys saved in loose dotfiles, or missing token limits triggering context-budget crashes. Antigravity Bridge deploys in clean, readable Python source so every developer and every AI tool can see exactly what it does\u2014and a single prompt to Antigravity sets it up for you.",
+      "audioFile": "audio/01-first-setup/01-hook.mp3",
+      "durationSec": 22.104,
+      "durationInFrames": 687,
+      "visual": {
+        "badge": "EPISODE 01 \u00b7 FIRST SETUP & DIAGNOSTICS",
+        "highlights": [
+          "One prompt sets up the bridge",
+          "Transparent Python stdlib source",
+          "0600 keys & synced budgets"
+        ]
+      }
+    },
+    {
+      "id": "02-init-and-doctor",
+      "chapter": "Initialize & Verify Health",
+      "type": "terminal",
+      "heading": "One Prompt Sets Up & Verifies",
+      "subheading": "",
+      "narration": "Simply prompt Antigravity to set up antigravity-bridge from source, store your key safely, and run doctor. By default, init avoids silently writing environment keys to disk unless you opt in with save-key, giving saved configs strict owner-only 0600 permissions. Next, doctor verifies your Antigravity binaries, model slot cap, peer plugins, and ledger health in one clear report.",
+      "audioFile": "audio/01-first-setup/02-init-and-doctor.mp3",
+      "durationSec": 25.296,
+      "durationInFrames": 783,
+      "visual": {
+        "prompt": "Set up antigravity-bridge from source, store my key safely, and verify paths with doctor.",
+        "command": "agy-bridge init --save-key && agy-bridge doctor",
+        "lines": [
+          "Config saved: ~/.config/nearai-agy/config.json (mode 0600)",
+          "Antigravity Bridge Doctor",
+          "  agy binary    : ok (~/.local/bin/agy)",
+          "  model cap     : 32 slots (synced to settings.json & jetski_state.pbtxt)",
+          "  peer plugins  : nearai-pro, colab-hf, grok, codex",
+          "  usage ledger  : ok (0 corrupt / 0 dropped entries)"
+        ],
+        "callout": "Deployed as readable Python stdlib source\u2014zero opaque binaries or hidden runtime magic."
+      }
+    },
+    {
+      "id": "03-sync-and-isolated",
+      "chapter": "Budgets & Side-by-Side Windows",
+      "type": "prompt_vs_tool",
+      "heading": "Prevent Context Crashes & Run Side-by-Side",
+      "subheading": "Sync token budgets automatically and launch isolated GUI windows without conflicts.",
+      "narration": "Two hidden snags trip up manual setups: missing model token limits cause ErrNoMessagesFit compaction crashes, and Electron blocks opening a second IDE window on a different profile. Just ask Antigravity to sync your model budgets or open an isolated side-by-side window, and Antigravity Bridge updates both settings files atomically, starts a dedicated loopback proxy, and launches a clean isolated profile.",
+      "audioFile": "audio/01-first-setup/03-sync-and-isolated.mp3",
+      "durationSec": 25.008,
+      "durationInFrames": 774,
+      "visual": {
+        "prompt": "Open a side-by-side isolated IDE window for Qwen without disturbing my main session.",
+        "automatedSteps": [
+          "Clamps maxOutputTokens safely below maxTokens to avoid zero-budget crashes",
+          "Atomically updates settings.json and jetski_state.pbtxt with rollback safety",
+          "Trims profiles cleanly to Antigravity's 32-model slot limit",
+          "Creates an isolated GUI user-data directory so your main IDE stays open",
+          "Starts and tears down a dedicated loopback GatewayProxy automatically"
+        ],
+        "footer": "Say goodbye to ErrNoMessagesFit and single-instance Electron lockouts."
+      }
+    },
+    {
+      "id": "04-under-the-hood",
+      "chapter": "Behind the Scenes",
+      "type": "architecture",
+      "heading": "Behind the Scenes (Optional Peek)",
+      "subheading": "Readable stdlib source keeps Antigravity's CLI, IDE, and Desktop App in agreement.",
+      "narration": "Because everything runs in open Python standard-library source, both you and Antigravity's agents can inspect every line before running it. Under the hood, Antigravity Bridge acquires a file lock, stages settings JSON and jetski state protobuf text, clamps malformed limits, and rolls back automatically if a write fails\u2014before launching your session.",
+      "audioFile": "audio/01-first-setup/04-under-the-hood.mp3",
+      "durationSec": 19.464,
+      "durationInFrames": 608,
+      "visual": {
+        "nodes": [
+          {
+            "tag": "SAFE CONFIG",
+            "label": "init & doctor",
+            "detail": "0600 config \u00b7 binary & cap checks"
+          },
+          {
+            "tag": "ATOMIC SYNC",
+            "label": "sync-settings",
+            "detail": "settings.json + jetski_state.pbtxt"
+          },
+          {
+            "tag": "CLEAN LAUNCH",
+            "label": "Antigravity Session",
+            "detail": "Default or --isolated CLI \u00b7 IDE \u00b7 App"
+          }
+        ],
+        "caption": "Deployed in readable Python stdlib source so every developer and every tool can inspect it."
+      }
+    },
+    {
+      "id": "05-habits",
+      "chapter": "Setup Hygiene",
+      "type": "trust_boundary",
+      "heading": "Good Setup Habits From Day One",
+      "subheading": "Transparent source, protected credentials, and clean side-by-side testing.",
+      "narration": "Four simple habits keep your installation trouble-free. Rely on the readable source layout whenever you or a tool want to audit behavior. Keep saved API keys under strict 0600 permissions and never commit config folders. Run doctor whenever you upgrade Antigravity, and use isolated sessions to test profiles beside your main IDE.",
+      "audioFile": "audio/01-first-setup/05-habits.mp3",
+      "durationSec": 21.456,
+      "durationInFrames": 668,
+      "visual": {
+        "badge": "TRANSPARENT SETUP & HYGIENE",
+        "items": [
+          {
+            "tone": "benefit",
+            "title": "Transparent source deployment",
+            "detail": "Pure Python 3.10+ stdlib source lets every developer and every AI tool inspect what the bridge does."
+          },
+          {
+            "tone": "caution",
+            "title": "Protect config permissions",
+            "detail": "Environment keys persist only with --save-key (mode 0600); doctor warns if permissions widen."
+          },
+          {
+            "tone": "benefit",
+            "title": "Side-by-side testing with --isolated",
+            "detail": "Try experimental models in a separate GUI window without disturbing your active workspace."
+          },
+          {
+            "tone": "benefit",
+            "title": "Self-healing context budgets",
+            "detail": "sync-settings keeps input compaction headroom positive across custom models."
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Recap",
+      "type": "outro",
+      "heading": "Ready to Route Models Cleanly",
+      "subheading": "Transparent source, verified paths, model cap, and synced context budgets.",
+      "narration": "With a single prompt to Antigravity, transparent source deployment, and atomic budget syncing, your workspace is ready for any model backend\u2014without leaked keys or context crashes. Next time in Episode 02, we will explore NEAR AI's full catalog, including uncensored security-review models and cost-aware planning.",
+      "audioFile": "audio/01-first-setup/06-outro.mp3",
+      "durationSec": 18.408,
+      "durationInFrames": 576,
+      "visual": {
+        "takeaways": [
+          "Prompt Antigravity to set up the bridge from readable Python stdlib source",
+          "Store keys safely with --save-key (0600) and verify health with doctor",
+          "Use sync-settings and --isolated for crash-free, side-by-side sessions"
+        ],
+        "nextEpisode": "Episode 02 \u00b7 Discover Cheap, Open-Weight & Frontier NEAR AI Models",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

@@ -5,7 +5,17 @@
   "description": "Reusable Remotion v4 studio for the Antigravity Bridge YouTube series",
   "scripts": {
     "studio": "remotion studio",
-    "render:ep20": "remotion render Episode20 ../renders/ep20-colab-direct-hf-serving.mp4 --codec=h264"
+    "render:ep00": "remotion render Episode00 ../renders/ep00-what-is-antigravity-bridge.mp4 --codec=h264",
+    "render:ep01": "remotion render Episode01 ../renders/ep01-first-setup.mp4 --codec=h264",
+    "render:ep02": "remotion render Episode02 ../renders/ep02-discover-nearai-models.mp4 --codec=h264",
+    "render:ep03": "remotion render Episode03 ../renders/ep03-run-models-cli-ide-app.mp4 --codec=h264",
+    "render:ep04": "remotion render Episode04 ../renders/ep04-delegate-to-specialists.mp4 --codec=h264",
+    "render:ep05": "remotion render Episode05 ../renders/ep05-recommend-and-benchmark.mp4 --codec=h264",
+    "render:ep16": "remotion render Episode16 ../renders/ep16-colab-direct-hf-serving.mp4 --codec=h264",
+    "render:ep17": "remotion render Episode17 ../renders/ep17-colab-hf-fit-and-mode-a.mp4 --codec=h264",
+    "render:ep18": "remotion render Episode18 ../renders/ep18-colab-shrink-for-edge.mp4 --codec=h264",
+    "render:ep19": "remotion render Episode19 ../renders/ep19-colab-lora-finetune.mp4 --codec=h264",
+    "render:ep20": "remotion render Episode20 ../renders/ep20-colab-gpu-and-scientific-compute.mp4 --codec=h264"
   },
   "dependencies": {
     "react": "^18.3.1",

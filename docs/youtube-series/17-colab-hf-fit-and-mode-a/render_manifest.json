@@ -1,0 +1,162 @@
+{
+  "episodeNumber": "17",
+  "title": "Will This Hugging Face Model Fit? (Fit & Mode A)",
+  "subtitle": "Check VRAM before spending GPU units, then run a quick Mode A smoke test",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 4457,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Size Before You Spin Up a GPU",
+      "type": "title",
+      "heading": "Check VRAM Fit Before You Boot a GPU",
+      "subheading": "Estimate memory locally for free, then run a bounded Mode A test on Colab.",
+      "narration": "Nothing wastes monthly Colab compute units faster than downloading a multi-gigabyte model only to hit an out-of-memory crash. Before you allocate a cloud GPU, Antigravity Bridge lets you browse Hugging Face right from your workspace, calculate exact weight and KV-cache memory locally without downloading a single weight file, and then run a quick, bounded Mode A smoke test on Colab to verify real speed and tool calling.",
+      "audioFile": "audio/17-colab-hf-fit-and-mode-a/01-hook.mp3",
+      "durationSec": 24.096,
+      "durationInFrames": 747,
+      "visual": {
+        "badge": "EPISODE 17 \u00b7 HARDWARE FIT & MODE A",
+        "highlights": [
+          "Browse Hugging Face from Antigravity",
+          "Estimate weights + KV cache locally",
+          "Run a fast Mode A tool-call smoke test"
+        ]
+      }
+    },
+    {
+      "id": "02-fit-advisor",
+      "chapter": "Check VRAM Fit Locally",
+      "type": "terminal",
+      "heading": "Check VRAM Fit Before Booting",
+      "subheading": "",
+      "narration": "First, browse open models with list-hf or ask Antigravity whether a specific Hugging Face repo fits your hardware. Behind the scenes, the fit advisor fetches only the model's lightweight config JSON, computes weight sizes across quantization tiers plus the KV cache at your target context length, and prints clear GO, TIGHT, or NO-GO verdicts across Colab GPUs, Apple Silicon, and an eight-gigabyte edge box\u2014all before spending a single GPU unit.",
+      "audioFile": "audio/17-colab-hf-fit-and-mode-a/02-fit-advisor.mp3",
+      "durationSec": 26.976,
+      "durationInFrames": 833,
+      "visual": {
+        "prompt": "Check if Qwen2.5-7B-Instruct fits on a Colab T4, my Mac, or an edge box.",
+        "command": "agy-bridge colab fit Qwen/Qwen2.5-7B-Instruct --context 16384",
+        "lines": [
+          "Architecture : Qwen2ForCausalLM | ~7.62B params | KV(16k): ~0.88 GiB",
+          "Target         Budget  Verdict  Best Quant  Est. Total",
+          "-----------------------------------------------------------------",
+          "colab-t4      14.5 GiB GO       Q8_0         9.14 GiB",
+          "colab-l4      22.0 GiB GO       FP16        16.48 GiB",
+          "apple-silicon 16.8 GiB TIGHT    FP16        16.48 GiB",
+          "m90n-edge      2.5 GiB NO-GO    -            exceeds (needs >3.5 GiB)"
+        ],
+        "callout": "Fetches only config.json\u2014zero weights downloaded and zero GPU compute units spent."
+      }
+    },
+    {
+      "id": "03-mode-a-prompt",
+      "chapter": "Run a Mode A Smoke Test",
+      "type": "prompt_vs_tool",
+      "heading": "Test Speed & Tool Calls in Mode A",
+      "subheading": "Ask for a quick smoke test\u2014the bridge writes a bounded runner for you.",
+      "narration": "Once you know a model fits, ask for a one-off Mode A test. Just type, Run a 4-bit Colab T4 smoke test on Qwen2.5-1.5B-Instruct and check tool calling. Antigravity Bridge generates a self-contained runner that loads 4-bit weights with a bounded output token limit, runs a structured JSON tool-call probe, prints peak VRAM and tokens per second, and frees CUDA memory as soon as the test finishes.",
+      "audioFile": "audio/17-colab-hf-fit-and-mode-a/03-mode-a-prompt.mp3",
+      "durationSec": 29.808,
+      "durationInFrames": 918,
+      "visual": {
+        "prompt": "Run a 4-bit Colab T4 smoke test on Qwen2.5-1.5B-Instruct and check tool calling.",
+        "automatedSteps": [
+          "Generates a self-contained Mode A runner script locally",
+          "Loads 4-bit weights with a bounded output token limit",
+          "Runs a structured JSON tool-call compatibility probe",
+          "Prints peak VRAM, throughput, and pass/fail JSON metrics",
+          "Releases CUDA memory cleanly when the one-off check ends"
+        ]
+      }
+    },
+    {
+      "id": "04-under-the-hood",
+      "chapter": "Behind the Scenes",
+      "type": "architecture",
+      "heading": "Behind the Scenes (Optional Peek)",
+      "subheading": "Local sizing precedes a short, bounded remote evaluation.",
+      "narration": "Under the hood, the workflow splits into local discovery and remote execution. Antigravity Bridge browses Hugging Face with list-hf, runs the math locally with fit, and generates the Mode A script with script-hf. Only that short test script runs on the Colab GPU, returning structured JSON metrics before the session closes.",
+      "audioFile": "audio/17-colab-hf-fit-and-mode-a/04-under-the-hood.mp3",
+      "durationSec": 19.704,
+      "durationInFrames": 615,
+      "visual": {
+        "nodes": [
+          {
+            "label": "Antigravity",
+            "detail": "Plain-English sizing & test prompt"
+          },
+          {
+            "label": "Antigravity Bridge",
+            "detail": "list-hf \u00b7 fit \u00b7 script-hf generator"
+          },
+          {
+            "label": "Google Colab GPU",
+            "detail": "One-off Mode A run + JSON metrics"
+          }
+        ],
+        "caption": "Browse repos with list-hf, size locally for free with fit, then verify on GPU only when needed."
+      }
+    },
+    {
+      "id": "05-trust-and-hygiene",
+      "chapter": "Smart Sizing & Compute Habits",
+      "type": "trust_boundary",
+      "heading": "Isolated GPUs & Smart Sizing Habits",
+      "subheading": "Dedicated ephemeral GPUs keep your test weights isolated, with a few practical habits.",
+      "narration": "Colab runs your Mode A test on a dedicated, isolated GPU that is wiped and disposed of before reuse, so you are never sharing an inference API with other tenants. Just keep private keys and regulated secrets local since Google Cloud hosts the VM. Remember that fit numbers are estimates rather than guarantees, give first-time weight downloads generous timeouts, and disconnect the runtime once metrics return.",
+      "audioFile": "audio/17-colab-hf-fit-and-mode-a/05-trust-and-hygiene.mp3",
+      "durationSec": 25.776,
+      "durationInFrames": 797,
+      "visual": {
+        "badge": "ISOLATED COMPUTE & SIZING HABITS",
+        "items": [
+          {
+            "tone": "benefit",
+            "title": "Dedicated, isolated ephemeral GPU",
+            "detail": "Your own dedicated GPU runs your own model\u2014no shared vendor LLM API sees your prompts, and the VM is wiped and disposed of on teardown."
+          },
+          {
+            "tone": "caution",
+            "title": "Keep ultra-sensitive secrets local",
+            "detail": "Because Google Cloud still hosts the VM (unlike a hardware-attested TEE), keep private keys and regulated secrets off Colab."
+          },
+          {
+            "tone": "caution",
+            "title": "Allow generous download timeouts",
+            "detail": "Initial weight downloads can stay quiet; use 180s+ timeouts and remember fit numbers are estimates."
+          },
+          {
+            "tone": "benefit",
+            "title": "Mode A ends cleanly after testing",
+            "detail": "Disconnect and release the Colab runtime once your JSON metrics are saved."
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Recap",
+      "type": "outro",
+      "heading": "Size First, Test Fast, Spend Less",
+      "subheading": "Check VRAM locally and run bounded Mode A probes before heavy work.",
+      "narration": "Checking fit locally turns guesswork into clear numbers before you ever touch a cloud GPU, and Mode A confirms real throughput and tool calling in minutes. Next time, we will use a Colab GPU to shrink and quantize a Hugging Face model so it runs offline on your Mac or eight-gigabyte edge computer.",
+      "audioFile": "audio/17-colab-hf-fit-and-mode-a/06-outro.mp3",
+      "durationSec": 17.424,
+      "durationInFrames": 547,
+      "visual": {
+        "takeaways": [
+          "Browse Hugging Face and check weight plus KV-cache fit locally for free",
+          "Run bounded Mode A smoke tests to measure real VRAM and tool calling",
+          "Disconnect Colab runtimes as soon as the test metrics return"
+        ],
+        "nextEpisode": "Episode 18 \u00b7 Shrink an LLM for Your Mac or Edge Computer",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

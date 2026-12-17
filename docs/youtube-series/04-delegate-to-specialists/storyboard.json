@@ -1,0 +1,144 @@
+{
+  "episodeNumber": "04",
+  "title": "Keep Gemini and Delegate to Specialist AI Agents",
+  "subtitle": "Use Method 2 hybrid orchestration to keep Gemini in charge and delegate specialist subtasks",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Method 2: Hybrid Orchestrator",
+      "type": "title",
+      "heading": "Keep Gemini, Delegate to Specialists",
+      "subheading": "Use Antigravity's native plugin subagents to route subtasks to the best engine.",
+      "narration": "You do not have to give up Google Gemini's massive context window and native Antigravity tools just to tap NEAR AI specialists. With Method 2 hybrid orchestration, Gemini stays in charge of your workspace and coordinates the big picture while delegating targeted subtasks—like Claude architecture reviews, DeepSeek math optimization, private TEE audits, or cheap bulk summaries—to built-in specialist subagents.",
+      "visual": {
+        "badge": "EPISODE 04 · METHOD 2 HYBRID AGENTS",
+        "highlights": [
+          "Keep Gemini as your main orchestrator",
+          "Six built-in NEAR AI specialist agents",
+          "Create custom project agents anytime"
+        ]
+      }
+    },
+    {
+      "id": "02-setup-plugin",
+      "chapter": "Install & Inspect Agents",
+      "type": "terminal",
+      "heading": "Install the Native Specialist Plugin Once",
+      "subheading": "",
+      "narration": "Start by asking Antigravity to install the native NEAR AI specialist plugin. Once configured, six specialist subagents and eleven companion skills appear natively right inside your Antigravity environment. Always open a fresh chat after setup so Antigravity loads the new plugin definitions cleanly, and check your installed agents anytime with a quick list.",
+      "visual": {
+        "prompt": "Set up the native NEAR AI specialist plugin so Gemini can delegate subtasks.",
+        "command": "agy-bridge pro setup && agy-bridge pro list",
+        "lines": [
+          "Installed plugin: ~/.gemini/config/plugins/nearai",
+          "  nearai-private    : Qwen/Qwen3.8-27B (TEE audits & secrets)",
+          "  nearai-uncensored : Qwen/Qwen3.8-27B-abliterated (defensive security)",
+          "  nearai-claude     : anthropic/claude-sonnet-5-5 (multi-file refactors)",
+          "  nearai-deepseek   : deepseek-ai/DeepSeek-V4.1-Flash-1017 (math & speed)",
+          "  nearai-general    : z-ai/glm-5.3-flash (cheap logs & bulk work)",
+          "  nearai-frontier   : openai/gpt-6.3-astra (hard trade-offs)"
+        ],
+        "callout": "Start a fresh Antigravity chat after setup so new subagents register cleanly."
+      }
+    },
+    {
+      "id": "03-delegate-prompt",
+      "chapter": "Delegate in Plain English",
+      "type": "prompt_vs_tool",
+      "heading": "Delegate Subtasks & Add Custom Agents",
+      "subheading": "Tell Gemini who should handle what, or add your own project-specific specialist.",
+      "narration": "Once installed, you simply direct Gemini in plain English—for example, Ask Claude to review this refactoring plan, summarize the build log with a cheap model, and add a dedicated test agent. Antigravity Bridge wires the lightweight delegation wrapper, streams reasoning responses safely without timeouts, builds custom project agents on demand, and records every call in your ledger.",
+      "visual": {
+        "prompt": "Ask Claude to review this refactoring plan, summarize the build log with a cheap model, and add a dedicated test agent.",
+        "automatedSteps": [
+          "Routes each subtask to its matching specialist subagent",
+          "Keeps Gemini wrapper lightweight using flash_lite delegation",
+          "Streams SSE chunks so reasoning models never stall mid-thought",
+          "Generates custom agent markdown with clean pro add definitions",
+          "Logs token usage and catalog cost automatically per call"
+        ],
+        "footer": "Combine Gemini's workspace context with the exact specialist each subtask needs."
+      }
+    },
+    {
+      "id": "04-under-the-hood",
+      "chapter": "Behind the Scenes",
+      "type": "architecture",
+      "heading": "Behind the Scenes (Optional Peek)",
+      "subheading": "Gemini orchestrates locally while nearai-agent-runner invokes specialists directly.",
+      "narration": "Under the hood, the nearai-pro plugin gives Gemini clear routing rules and eleven task skills. For single-shot tasks like log compression, commit drafts, or docstrings, Gemini can invoke nearai-agent-runner directly with zero double-hop subagent overhead, while multi-step tasks launch isolated specialist subagents in their own conversation context.",
+      "visual": {
+        "nodes": [
+          {
+            "tag": "PRIMARY ORCHESTRATOR",
+            "label": "Google Gemini",
+            "detail": "Workspace UI · 1M context · Tools"
+          },
+          {
+            "tag": "PLUGIN & RUNNER",
+            "label": "nearai-pro",
+            "detail": "AGENTS.md rules · nearai-agent-runner"
+          },
+          {
+            "tag": "NEAR AI SPECIALISTS",
+            "label": "6+ Specialist Models",
+            "detail": "Claude · DeepSeek · Qwen TEE · GPT"
+          }
+        ],
+        "caption": "Direct CLI runner skips subagent overhead on single-shot tasks; subagents handle multi-step work."
+      }
+    },
+    {
+      "id": "05-habits",
+      "chapter": "Delegation Hygiene",
+      "type": "trust_boundary",
+      "heading": "Smart Hybrid Delegation Habits",
+      "subheading": "Route sensitive code to TEE specialists and avoid stale plugin sessions.",
+      "narration": "Keep four simple habits in mind for smooth hybrid orchestration. Keep Gemini orchestrating your main IDE session instead of context-switching between tools. Always route sensitive keys, crypto audits, or regulated logic to nearai-private rather than external partner agents. Use streaming mode for reasoning models, and open a fresh chat after running setup or adding custom agents.",
+      "visual": {
+        "badge": "HYBRID DELEGATION HABITS",
+        "items": [
+          {
+            "tone": "benefit",
+            "title": "Keep Gemini in the driver's seat",
+            "detail": "No need to leave your main IDE session just to get a specialist perspective."
+          },
+          {
+            "tone": "caution",
+            "title": "Respect TEE vs. external boundaries",
+            "detail": "Keep secrets and regulated code on nearai-private; sanitize snippets for external specialists."
+          },
+          {
+            "tone": "benefit",
+            "title": "Custom agents via pro add",
+            "detail": "Add or remove project-tailored agents cleanly without editing global profiles."
+          },
+          {
+            "tone": "benefit",
+            "title": "Stream reasoning responses",
+            "detail": "pro exec streams SSE chunks by default so long chain-of-thought answers stay alive."
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Recap",
+      "type": "outro",
+      "heading": "Best of Both Worlds in One Chat",
+      "subheading": "Keep Gemini's workspace mastery and delegate specialized coding, math, or audits.",
+      "narration": "Method 2 turns Antigravity into a multi-specialist team controlled from a single chat—keeping Gemini's workspace mastery while routing specialized coding, math, or private audits to the right engine. Next time in Episode 05, we will see how Antigravity Bridge recommends models for your task, runs head-to-head benchmarks, and protects requests with automatic shimming and failover.",
+      "visual": {
+        "takeaways": [
+          "Install nearai-pro once to unlock 6 specialists and 11 companion skills",
+          "Keep Gemini orchestrating while delegating architecture, math, bulk, or TEE audits",
+          "Add project-specific specialist agents anytime with pro add"
+        ],
+        "nextEpisode": "Episode 05 · Choose Better Models with Recommendations & Benchmarks",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

@@ -1,0 +1,137 @@
+{
+  "episodeNumber": "19",
+  "title": "Fine-Tune an LLM with LoRA and Sanitized Data",
+  "subtitle": "Validate datasets locally for secrets, train a LoRA adapter, and export GGUF",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Teach a Small Model Your Format",
+      "type": "title",
+      "heading": "Guided LoRA Fine-Tuning With Safety First",
+      "subheading": "Scan datasets locally for secrets, train a lightweight adapter on Colab, and export GGUF.",
+      "narration": "Sometimes a compact model fits your laptop or edge RAM budget, yet still misses your strict JSON output schema or domain phrasing. LoRA fine-tuning adapts the model quickly on Colab by training small adapter layers instead of every weight. Before any training file ever leaves your machine, Antigravity Bridge runs a local schema and secret scan to help keep sensitive data off external cloud GPUs.",
+      "visual": {
+        "badge": "EPISODE 19 · GUIDED LORA FINE-TUNING",
+        "highlights": [
+          "Local secret & schema gate first",
+          "Train lightweight LoRA on Colab",
+          "Compare Base vs. Fine-Tuned vs. GGUF"
+        ]
+      }
+    },
+    {
+      "id": "02-validate-locally",
+      "chapter": "Local Secret & Schema Gate",
+      "type": "terminal",
+      "heading": "Validate Your Dataset Locally First",
+      "subheading": "",
+      "narration": "Start by validating your training JSONL file locally. Just ask Antigravity, Check my training dataset locally for format errors and accidental secrets. Antigravity Bridge verifies ChatML or Alpaca formatting and scans every record for common API keys and private-key patterns before anything is staged for Colab. Automated scans help catch accidental slips, so always review your dataset yourself as well.",
+      "visual": {
+        "prompt": "Check my training dataset locally for format errors and accidental secrets.",
+        "command": "agy-bridge colab finetune-hf --validate-dataset dataset.jsonl --validate-only",
+        "lines": [
+          "Dataset validation (dataset.jsonl): VALID (60/60 valid records; chatml=60, alpaca=0)",
+          "  Schema check : passed (ChatML / Alpaca formats supported)",
+          "  Secret scan  : 0 credential or private-key patterns matched",
+          "  Next step    : stage sanitized file at /content/dataset.jsonl on Colab"
+        ],
+        "callout": "Automated secret scans help catch slips—always review public training data yourself too."
+      }
+    },
+    {
+      "id": "03-lora-prompt",
+      "chapter": "Prepare LoRA Training in One Prompt",
+      "type": "prompt_vs_tool",
+      "heading": "Generate Your LoRA Training Run",
+      "subheading": "Ask for LoRA fine-tuning—the bridge wires safe defaults and side-by-side eval.",
+      "narration": "Once your dataset passes validation, just type, Fine-tune Qwen2.5-1.5B-Instruct on my sanitized dataset with LoRA and export a compact GGUF. Antigravity Bridge re-checks the file locally, generates a PEFT and TRL training script with T4-safe precision, sets clear LoRA defaults, runs a Base versus Fine-Tuned check, and prepares your GGUF export.",
+      "visual": {
+        "prompt": "Fine-tune Qwen2.5-1.5B-Instruct on my sanitized dataset with LoRA and export a compact GGUF.",
+        "automatedSteps": [
+          "Re-validates JSONL schema and secret hygiene locally first",
+          "Builds a PEFT and TRL trainer script with T4-safe fp16 precision",
+          "Applies clear LoRA defaults: rank 16, alpha 32, 3 epochs",
+          "Runs a side-by-side Base vs. Fine-Tuned prompt evaluation",
+          "Merges the adapter and prepares quantized Q4_K_M GGUF export"
+        ]
+      }
+    },
+    {
+      "id": "04-under-the-hood",
+      "chapter": "Behind the Scenes",
+      "type": "architecture",
+      "heading": "Behind the Scenes (Optional Peek)",
+      "subheading": "Local validation guards the boundary before Colab trains the adapter.",
+      "narration": "Here is how the safety boundary works behind the scenes. Your sanitized JSONL stays on your machine while Antigravity Bridge validates record schemas and secret patterns locally. Only after validation passes do you stage the reviewed file at /content/dataset.jsonl in Colab, where the GPU trains the LoRA adapter, compares Base against Fine-Tuned replies, and merges your export.",
+      "visual": {
+        "nodes": [
+          {
+            "label": "Antigravity",
+            "detail": "Public / synthetic JSONL dataset"
+          },
+          {
+            "label": "Antigravity Bridge",
+            "detail": "Local secret & schema gate + script"
+          },
+          {
+            "label": "Google Colab GPU",
+            "detail": "LoRA train · Base vs. Tuned eval · GGUF"
+          }
+        ],
+        "caption": "Local validation runs first; only your reviewed file is staged at /content/dataset.jsonl on Colab."
+      }
+    },
+    {
+      "id": "05-trust-and-hygiene",
+      "chapter": "Safe Fine-Tuning Habits",
+      "type": "trust_boundary",
+      "heading": "Isolated LoRA Runs & Quality Checks",
+      "subheading": "Colab trains your adapter on a dedicated ephemeral GPU—pair that isolation with local secret checks.",
+      "narration": "Training on Colab runs on your own dedicated, isolated GPU that is wiped and disposed of before reuse, giving you far stronger isolation than sending examples to a shared vendor LLM API. Even so, keep private keys and regulated secrets local since Google Cloud hosts the VM. Watch for overfitting when loss nears zero on ~50 rows, compare Base against Fine-Tuned and GGUF replies, and save your export before closing.",
+      "visual": {
+        "badge": "ISOLATED TRAINING & QUALITY CHECKS",
+        "items": [
+          {
+            "tone": "benefit",
+            "title": "Dedicated, isolated ephemeral GPU",
+            "detail": "Your own dedicated GPU runs your own model—no shared vendor LLM API sees your prompts, and the VM is wiped and disposed of on teardown."
+          },
+          {
+            "tone": "caution",
+            "title": "Keep ultra-sensitive secrets local",
+            "detail": "Because Google Cloud still hosts the VM (unlike a hardware-attested TEE), keep private keys and regulated secrets off Colab."
+          },
+          {
+            "tone": "caution",
+            "title": "Watch for small-data overfitting",
+            "detail": "Loss near zero on ~50 rows signals memorization—use 200+ varied pairs or a lower learning rate."
+          },
+          {
+            "tone": "benefit",
+            "title": "Compare Base vs. Tuned & save",
+            "detail": "Test held-out prompts across Base, Fine-Tuned, and GGUF, download your export, and close the runtime."
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Recap",
+      "type": "outro",
+      "heading": "Tailored Models Without Secret Leaks",
+      "subheading": "Validate locally, train LoRA cleanly on Colab, and evaluate every export.",
+      "narration": "That wraps up guided LoRA fine-tuning: validate your dataset locally first, train a lightweight adapter on Colab, and verify your merged GGUF on held-out examples before deploying. Next time, in Episode 20, we will check your Colab setup and run general PyTorch and Monte Carlo workloads on your monthly Colab GPUs.",
+      "visual": {
+        "takeaways": [
+          "Always run local schema and secret checks before staging training data",
+          "Use Base vs. Fine-Tuned vs. GGUF checks to catch small-dataset overfitting",
+          "Save your merged GGUF artifact and disconnect Colab when training completes"
+        ],
+        "nextEpisode": "Episode 20 · Use Colab GPUs for AI, PyTorch & Scientific Computing",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

@@ -1,0 +1,164 @@
+{
+  "episodeNumber": "05",
+  "title": "Choose Better Models with Recommendations & Benchmarks",
+  "subtitle": "Match tasks to models, run head-to-head benchmarks, and rely on safe proxy shimming",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 4084,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Stop Guessing Which Model Wins",
+      "type": "title",
+      "heading": "Pick Models With Evidence, Not Guesswork",
+      "subheading": "Get task-matched recommendations, run bounded benchmarks, and rely on automatic proxy shims.",
+      "narration": "With dozens of open-weight and frontier models available, picking the right one by hype gets expensive and unreliable fast. Antigravity Bridge lets you ask for task-tailored recommendations, run quick head-to-head benchmarks on real coding or JSON tasks, and count on the local proxy to fix parameter quirks and protect trust tiers automatically.",
+      "audioFile": "audio/05-recommend-and-benchmark/01-hook.mp3",
+      "durationSec": 20.136,
+      "durationInFrames": 628,
+      "visual": {
+        "badge": "EPISODE 05 \u00b7 RECOMMENDATIONS & BENCHMARKS",
+        "highlights": [
+          "Intent-based model recommendations",
+          "Head-to-head task benchmarks",
+          "Automatic shimming & TEE failover"
+        ]
+      }
+    },
+    {
+      "id": "02-recommend",
+      "chapter": "Task-Matched Recommendations",
+      "type": "terminal",
+      "heading": "Match Any Task to the Right Model",
+      "subheading": "",
+      "narration": "Not sure which specialist or skill fits a job? Just ask Antigravity to recommend the best model and skill for writing pytest regression tests. Behind the scenes, Antigravity Bridge scores task keywords locally across security, refactoring, math, bulk work, and testing\u2014spending zero tokens while returning the ideal model, budget tier, and companion skill.",
+      "audioFile": "audio/05-recommend-and-benchmark/02-recommend.mp3",
+      "durationSec": 22.848,
+      "durationInFrames": 709,
+      "visual": {
+        "prompt": "Recommend the best model and skill for writing pytest regression tests.",
+        "command": "agy-bridge pro recommend \"write pytest regression tests\"",
+        "lines": [
+          "Recommended Specialist Routing",
+          "  Task domain : test_generation",
+          "  Agent/Skill : nearai-testgen (--budget balanced --tee)",
+          "  Candidate   : deepseek-ai/DeepSeek-V4.1-Flash-1017",
+          "  Runner cmd  : agy-bridge pro exec --budget balanced --tee \"...\""
+        ],
+        "callout": "Scores domains locally with zero API calls before you spend a single token."
+      }
+    },
+    {
+      "id": "03-benchmark-prompt",
+      "chapter": "Benchmark & Execute",
+      "type": "prompt_vs_tool",
+      "heading": "Run Head-to-Head Task Benchmarks",
+      "subheading": "Compare speed, accuracy, and latency on real engineering tasks before committing.",
+      "narration": "When choosing between two candidate models, ask Antigravity to benchmark them head to head on JSON schema generation or algorithmic math tasks. Antigravity Bridge runs bounded prompts across security auditing, AST refactoring, math, and JSON checks, streams replies reliably, measures real response latency, and records actual catalog-priced usage into your local ledger.",
+      "audioFile": "audio/05-recommend-and-benchmark/03-benchmark-prompt.mp3",
+      "durationSec": 23.688,
+      "durationInFrames": 735,
+      "visual": {
+        "prompt": "Benchmark our candidate models on JSON schema and algorithmic math tasks and show latency.",
+        "automatedSteps": [
+          "Runs bounded tasks across json_schema, algo_math, and refactor checks",
+          "Streams responses safely with configurable timeouts and retries",
+          "Scores pass/fail structure and measures real response latency",
+          "Logs actual catalog-priced usage into your local ledger",
+          "Lets you execute one-shot follow-ups cleanly via pro exec"
+        ],
+        "footer": "Pick faster, cheaper models when benchmarks prove they match frontier quality."
+      }
+    },
+    {
+      "id": "04-under-the-hood",
+      "chapter": "Behind the Scenes",
+      "type": "architecture",
+      "heading": "Behind the Scenes: Shimming & Failover",
+      "subheading": "Why models fail less often through GatewayProxy than raw direct calls.",
+      "narration": "Two quiet safeguards keep recommended models working reliably inside Antigravity. First, when Antigravity injects reasoning_effort parameters that an upstream model rejects with HTTP 400, GatewayProxy strips or adjusts them automatically and caches that fix per model. Second, if a model hits a rate limit or 5xx error, circuit-breaker failover never silently downgrades a TEE route to an external endpoint.",
+      "audioFile": "audio/05-recommend-and-benchmark/04-under-the-hood.mp3",
+      "durationSec": 26.328,
+      "durationInFrames": 814,
+      "visual": {
+        "nodes": [
+          {
+            "tag": "PARAMETER SHIM",
+            "label": "reasoning_effort Fix",
+            "detail": "Auto-retries 400 errors & caches rule"
+          },
+          {
+            "tag": "CIRCUIT BREAKER",
+            "label": "GatewayProxy",
+            "detail": "Handles 429 / 502 / 503 / 504"
+          },
+          {
+            "tag": "TRUST-PRESERVING",
+            "label": "Safe Fallback",
+            "detail": "TEE stays TEE; external stays external/TEE"
+          }
+        ],
+        "caption": "TEE models can only fail over to other TEE models\u2014never silently downgraded."
+      }
+    },
+    {
+      "id": "05-habits",
+      "chapter": "Benchmarking Habits",
+      "type": "trust_boundary",
+      "heading": "Practical Benchmarking & Routing Habits",
+      "subheading": "Compare on your real task shape and verify ledger boundaries.",
+      "narration": "Keep four practical habits in mind as you tune your model defaults. Test models on tasks shaped like your real workload rather than relying on generic leaderboards. Rely on GatewayProxy for automatic reasoning parameter recovery and strict TEE-preserving failover, and remember that benchmark ledger summaries look up dollar spend from the NEAR AI catalog.",
+      "audioFile": "audio/05-recommend-and-benchmark/05-habits.mp3",
+      "durationSec": 20.544,
+      "durationInFrames": 640,
+      "visual": {
+        "badge": "BENCHMARK & ROUTING HABITS",
+        "items": [
+          {
+            "tone": "benefit",
+            "title": "Test your actual task shape",
+            "detail": "Compare models on JSON schemas, math, or refactors before locking a team default."
+          },
+          {
+            "tone": "benefit",
+            "title": "Automatic 400 parameter recovery",
+            "detail": "GatewayProxy dynamically handles reasoning_effort rejections and remembers per-model."
+          },
+          {
+            "tone": "benefit",
+            "title": "Strict TEE failover guard",
+            "detail": "Circuit-breaker failover never downgrades a TEE-classified model to an external route."
+          },
+          {
+            "tone": "caution",
+            "title": "Check catalog-backed spend",
+            "detail": "Benchmark ledger summaries reflect NEAR AI catalog pricing for routed models."
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Recap",
+      "type": "outro",
+      "heading": "Smarter Routing Backed by Real Runs",
+      "subheading": "Recommend, benchmark, and run with automatic shimming and trust-preserving failover.",
+      "narration": "You now have the full toolkit to discover, launch, delegate, and benchmark models inside Antigravity using real task evidence instead of guesswork. Next time in Episode 06, we will bring multiple independent models together for a concurrent adversarial code review before you merge your next pull request.",
+      "audioFile": "audio/05-recommend-and-benchmark/06-outro.mp3",
+      "durationSec": 17.784,
+      "durationInFrames": 558,
+      "visual": {
+        "takeaways": [
+          "Match tasks to models and skills instantly with pro recommend",
+          "Compare latency and structured quality with bounded pro benchmark runs",
+          "Rely on GatewayProxy for reasoning_effort shimming and TEE-safe failover"
+        ],
+        "nextEpisode": "Episode 06 \u00b7 Get a Multi-Model Code Review Before You Merge",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "../20-colab-direct-hf-serving/render_manifest.json"]
+  "include": ["src", "../*/render_manifest.json"]
 }

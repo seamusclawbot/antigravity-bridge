@@ -9,6 +9,7 @@ export const TrustBoundaryScene: React.FC<{
   visual: TrustBoundaryVisual;
 }> = ({ heading, subheading, visual }) => {
   const frame = useCurrentFrame();
+  const hasBenefit = visual.items.some((item) => item.tone === "benefit");
 
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", padding: "64px 90px 100px" }}>
@@ -16,9 +17,9 @@ export const TrustBoundaryScene: React.FC<{
         <div
           style={{
             display: "inline-block",
-            background: THEME.amberBg,
-            border: `1px solid ${THEME.amberBorder}`,
-            color: THEME.amber,
+            background: hasBenefit ? "rgba(115, 218, 202, 0.12)" : THEME.amberBg,
+            border: hasBenefit ? "1px solid rgba(115, 218, 202, 0.45)" : `1px solid ${THEME.amberBorder}`,
+            color: hasBenefit ? THEME.teal : THEME.amber,
             padding: "6px 16px",
             borderRadius: 999,
             fontSize: 18,
@@ -27,7 +28,7 @@ export const TrustBoundaryScene: React.FC<{
             marginBottom: 14,
           }}
         >
-          TRUST BOUNDARY & COMPUTE HYGIENE
+          {visual.badge ?? "PRIVACY & COMPUTE HYGIENE"}
         </div>
         <h2 style={{ fontSize: 52, fontWeight: 800, color: THEME.text, margin: "0 0 10px 0" }}>
           {heading}
@@ -52,13 +53,14 @@ export const TrustBoundaryScene: React.FC<{
             extrapolateLeft: "clamp",
             extrapolateRight: "clamp",
           });
+          const isBenefit = item.tone === "benefit";
           return (
             <div
               key={idx}
               style={{
                 opacity: op,
-                background: THEME.amberBg,
-                border: `2px solid ${THEME.amberBorder}`,
+                background: isBenefit ? "rgba(115, 218, 202, 0.10)" : THEME.amberBg,
+                border: isBenefit ? "2px solid rgba(115, 218, 202, 0.45)" : `2px solid ${THEME.amberBorder}`,
                 borderRadius: 20,
                 padding: 32,
                 display: "flex",
@@ -66,10 +68,10 @@ export const TrustBoundaryScene: React.FC<{
                 gap: 12,
               }}
             >
-              <div style={{ fontSize: 28, fontWeight: 800, color: THEME.amber }}>
-                ⚠ {item.title}
+              <div style={{ fontSize: 27, fontWeight: 800, color: isBenefit ? THEME.teal : THEME.amber }}>
+                {isBenefit ? "✓" : "⚠"} {item.title}
               </div>
-              <div style={{ fontSize: 24, lineHeight: 1.42, color: THEME.text }}>{item.detail}</div>
+              <div style={{ fontSize: 23, lineHeight: 1.42, color: THEME.text }}>{item.detail}</div>
             </div>
           );
         })}

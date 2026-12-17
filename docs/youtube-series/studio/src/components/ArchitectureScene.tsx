@@ -64,7 +64,7 @@ export const ArchitectureScene: React.FC<{
         >
           <div style={boxStyle(THEME.blue, 6)}>
             <div style={{ fontSize: 17, color: THEME.cyan, fontFamily: THEME.fontMono, marginBottom: 12 }}>
-              YOUR WORKSPACE
+              {n0.tag ?? "YOUR WORKSPACE"}
             </div>
             <div style={{ fontSize: 36, fontWeight: 800, color: THEME.text, marginBottom: 12 }}>
               {n0.label}
@@ -76,7 +76,7 @@ export const ArchitectureScene: React.FC<{
 
           <div style={boxStyle(THEME.purple, 20)}>
             <div style={{ fontSize: 17, color: THEME.purple, fontFamily: THEME.fontMono, marginBottom: 12 }}>
-              HANDLED AUTOMATICALLY
+              {n1.tag ?? "HANDLED AUTOMATICALLY"}
             </div>
             <div style={{ fontSize: 36, fontWeight: 800, color: THEME.text, marginBottom: 12 }}>
               {n1.label}
@@ -86,9 +86,9 @@ export const ArchitectureScene: React.FC<{
 
           <div style={arrowStyle(28)}>──▶</div>
 
-          <div style={boxStyle(THEME.amber, 34)}>
-            <div style={{ fontSize: 17, color: THEME.amber, fontFamily: THEME.fontMono, marginBottom: 12 }}>
-              EXTERNAL COLAB GPU (NON-TEE)
+          <div style={boxStyle(THEME.teal, 34)}>
+            <div style={{ fontSize: 17, color: THEME.teal, fontFamily: THEME.fontMono, marginBottom: 12 }}>
+              {n2.tag ?? "ISOLATED EPHEMERAL GPU"}
             </div>
             <div style={{ fontSize: 36, fontWeight: 800, color: THEME.text, marginBottom: 12 }}>
               {n2.label}

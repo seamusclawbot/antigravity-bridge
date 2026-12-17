@@ -15,11 +15,13 @@ export interface TitleVisual {
 export interface PromptVsToolVisual {
   prompt: string;
   automatedSteps: string[];
+  footer?: string;
 }
 
 export interface ArchitectureNode {
   label: string;
   detail: string;
+  tag?: string;
 }
 
 export interface ArchitectureVisual {
@@ -28,6 +30,7 @@ export interface ArchitectureVisual {
 }
 
 export interface TerminalVisual {
+  prompt?: string;
   command: string;
   lines: string[];
   callout?: string;
@@ -41,9 +44,11 @@ export interface ComparisonVisual {
 export interface TrustBoundaryItem {
   title: string;
   detail: string;
+  tone?: "benefit" | "caution";
 }
 
 export interface TrustBoundaryVisual {
+  badge?: string;
   items: TrustBoundaryItem[];
 }
 

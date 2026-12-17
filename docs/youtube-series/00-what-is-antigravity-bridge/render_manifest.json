@@ -1,0 +1,203 @@
+{
+  "episodeNumber": "00",
+  "title": "What Is Antigravity Bridge? (Overview & All 12 Use Cases)",
+  "subtitle": "Keep your Antigravity workflow\u2014unlock any model, peer CLI, local server, or Colab GPU",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 4874,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Why Antigravity Bridge?",
+      "type": "title",
+      "heading": "One Workspace, Every AI Model & GPU",
+      "subheading": "Talk to Antigravity in plain English\u2014let the bridge handle routing, privacy guards, and limits.",
+      "narration": "You already enjoy coding inside Google Antigravity, yet different engineering tasks call for very different AI engines: ultra-cheap one-million-context models for scanning huge build logs, open-weight or TEE-classified models for sensitive code, your existing Codex or Claude Code subscription, local Ollama servers, or on-demand Colab GPUs. Antigravity Bridge connects all of them cleanly across CLI, IDE, and Desktop App without manual proxy hacks or broken context windows.",
+      "audioFile": "audio/00-what-is-antigravity-bridge/01-hook.mp3",
+      "durationSec": 31.464,
+      "durationInFrames": 968,
+      "visual": {
+        "badge": "EPISODE 00 \u00b7 SERIES OVERVIEW",
+        "highlights": [
+          "12 real-world developer workflows",
+          "Plain-English prompts inside Antigravity",
+          "NEAR AI, local servers, peer CLIs & Colab"
+        ]
+      }
+    },
+    {
+      "id": "02-use-cases-part-1",
+      "chapter": "Use Cases: Routing, Review & Peers",
+      "type": "comparison",
+      "heading": "All 12 Use Cases (Part 1: Models & Peers)",
+      "subheading": "From NEAR AI catalog routing and multi-model reviews to local servers and subscriptions.",
+      "narration": "Here are the first six core workflows covered in this series. Episodes two through five unlock NEAR AI's full catalog, profiles, specialist subagents, and benchmarks. Episodes six through eight add multi-model adversarial code reviews, loop-breaking second opinions, and outage failover. Episodes nine through eleven connect local or LAN servers and reuse Codex, Claude Code, and Grok subscriptions with two-layer secret scanning.",
+      "audioFile": "audio/00-what-is-antigravity-bridge/02-use-cases-part-1.mp3",
+      "durationSec": 28.656,
+      "durationInFrames": 884,
+      "visual": {
+        "columns": [
+          "What It Solves",
+          "Episodes"
+        ],
+        "rows": [
+          [
+            "NEAR AI Routing",
+            "Discover cheap, open-weight & frontier models; launch direct or delegate",
+            "Ep 02\u201305"
+          ],
+          [
+            "Multi-Model Review",
+            "Run concurrent 2\u20134 model council & git diff reviews for consensus issues",
+            "Ep 06"
+          ],
+          [
+            "Debugging Loops",
+            "Escalate stuck bugs for independent second opinions & regression tests",
+            "Ep 07"
+          ],
+          [
+            "Quotas & Outages",
+            "Fail over automatically on rate limits or 5xx errors without downgrading TEE",
+            "Ep 08"
+          ],
+          [
+            "Local & LAN Servers",
+            "Connect Ollama, MLX, LM Studio, or LAN llama-server with synced budgets",
+            "Ep 09"
+          ],
+          [
+            "Subscriptions & DLP",
+            "Reuse Codex, Claude Code & Grok; scan or block secrets with two-layer DLP",
+            "Ep 10\u201311"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "03-use-cases-part-2",
+      "chapter": "Use Cases: Privacy, GPUs & Ecosystem",
+      "type": "comparison",
+      "heading": "All 12 Use Cases (Part 2: Privacy, GPUs & Tools)",
+      "subheading": "Private non-chat tools, spend tracking, Colab & Hugging Face, MCP, and diagnostics.",
+      "narration": "The remaining six workflows cover privacy, cloud GPUs, and ecosystem plumbing. Episodes twelve through fifteen explain TEE routing, E2EE, private vision, semantic code search, Whisper transcription, and the usage ledger. Episodes sixteen through twenty bring Hugging Face models, shrinking, and LoRA to Colab GPUs. Episode twenty-one exposes an outbound MCP server, while episodes one and twenty-two cover setup, isolation, and diagnostics.",
+      "audioFile": "audio/00-what-is-antigravity-bridge/03-use-cases-part-2.mp3",
+      "durationSec": 32.136,
+      "durationInFrames": 988,
+      "visual": {
+        "columns": [
+          "What It Solves",
+          "Episodes"
+        ],
+        "rows": [
+          [
+            "Private TEE & E2EE",
+            "Route abliterated or TEE-classified models, inspect attestation & E2EE v4",
+            "Ep 12\u201313"
+          ],
+          [
+            "Vision, Search & Audio",
+            "Private image analysis, local SQLite code search & Whisper transcription",
+            "Ep 14"
+          ],
+          [
+            "Budget & Ledger",
+            "Delegate cheap 1M-context tasks and track tokens, catalog cost & savings",
+            "Ep 15"
+          ],
+          [
+            "Colab & HF Lab",
+            "Serve Hugging Face live, check VRAM fit, shrink GGUFs, LoRA & PyTorch",
+            "Ep 16\u201320"
+          ],
+          [
+            "Outbound MCP Server",
+            "Expose attestation, privacy filter & council review to Codex, Cursor & Zed",
+            "Ep 21"
+          ],
+          [
+            "Setup & Diagnostics",
+            "Safe 0600 init, side-by-side --isolated windows, probe & systems tests",
+            "Ep 01, 22"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "04-prompt-first",
+      "chapter": "Prompt-First Workflow",
+      "type": "prompt_vs_tool",
+      "heading": "Ask in Plain English, Not Flag Soup",
+      "subheading": "You describe the outcome\u2014Antigravity Bridge handles every backend detail.",
+      "narration": "Day to day, you do not have to memorize thirty subcommands or complicated flags. Just tell Antigravity what outcome you want\u2014for example, keeping Gemini in charge while delegating architecture review to Claude and build logs to a fast, inexpensive model. Behind the scenes, Antigravity Bridge picks the right peer plugin, enforces privacy guardrails, syncs context budgets, and tracks token usage automatically.",
+      "audioFile": "audio/00-what-is-antigravity-bridge/04-prompt-first.mp3",
+      "durationSec": 24.408,
+      "durationInFrames": 756,
+      "visual": {
+        "prompt": "Keep Gemini as orchestrator, delegate architecture review to Claude, and send build logs to a cheap 1M-context model.",
+        "automatedSteps": [
+          "Picks the right NEAR AI, local, peer CLI, or Colab backend",
+          "Syncs context and output token budgets to prevent compaction crashes",
+          "Applies DLP secret checks and preserves TEE trust boundaries",
+          "Strips incompatible parameters like reasoning_effort dynamically",
+          "Logs tokens and catalog-priced spend in your local usage ledger"
+        ],
+        "footer": "Every workflow works from plain-English prompts or clean CLI commands."
+      }
+    },
+    {
+      "id": "05-architecture",
+      "chapter": "Behind the Scenes",
+      "type": "architecture",
+      "heading": "How the Pieces Connect",
+      "subheading": "A lightweight local bridge with zero third-party Python runtime dependencies.",
+      "narration": "Under the hood, Antigravity Bridge is a pure Python standard-library package sitting between your Antigravity client and every backend. Its local loopback GatewayProxy handles authentication, parameter shimming, DLP scanning, and trust-tier failover across NEAR AI Cloud, local servers, peer CLIs, and on-demand Colab GPUs.",
+      "audioFile": "audio/00-what-is-antigravity-bridge/05-architecture.mp3",
+      "durationSec": 20.784,
+      "durationInFrames": 648,
+      "visual": {
+        "nodes": [
+          {
+            "tag": "YOUR WORKSPACE",
+            "label": "Antigravity",
+            "detail": "CLI \u00b7 IDE \u00b7 Desktop App"
+          },
+          {
+            "tag": "STDLIB LOOPBACK BRIDGE",
+            "label": "Antigravity Bridge",
+            "detail": "GatewayProxy \u00b7 DLP \u00b7 Budget Sync"
+          },
+          {
+            "tag": "MULTI-PEER ECOSYSTEM",
+            "label": "Any Model or GPU",
+            "detail": "NEAR AI \u00b7 Local \u00b7 Peer CLIs \u00b7 Colab"
+          }
+        ],
+        "caption": "Built on Python 3.10+ stdlib only\u2014fast to audit, install, and extend."
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Start the Series",
+      "type": "outro",
+      "heading": "Pick Any Episode or Start at Episode 01",
+      "subheading": "Full prompt playbooks and exact CLI flags live in docs/use-cases/.",
+      "narration": "Whether you want private TEE routing, lower AI bills, multi-model code reviews, or free monthly Colab GPUs, jump straight to the episode you need or follow along from the beginning. Next up in Episode 01, we will run your first safe setup and see how Antigravity Bridge prevents context-budget errors out of the box.",
+      "audioFile": "audio/00-what-is-antigravity-bridge/06-outro.mp3",
+      "durationSec": 20.184,
+      "durationInFrames": 630,
+      "visual": {
+        "takeaways": [
+          "12 modular workflows spanning NEAR AI, local LLMs, peer CLIs, and Colab",
+          "Prompt-first design with automatic context-budget sync and DLP guardrails",
+          "Every episode links to a matching playbook in docs/use-cases/"
+        ],
+        "nextEpisode": "Episode 01 \u00b7 Your First Antigravity Bridge Setup",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

@@ -1,0 +1,163 @@
+{
+  "episodeNumber": "03",
+  "title": "Run Alternative Models in Antigravity CLI, IDE & App",
+  "subtitle": "Launch curated profiles directly across CLI, IDE, and Desktop App with Method 1",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Method 1: Direct Launch",
+      "type": "title",
+      "heading": "Swap the Engine Across CLI, IDE & App",
+      "subheading": "Run curated NEAR AI profiles natively inside any Antigravity surface.",
+      "narration": "Sometimes you want an entire Antigravity session—your terminal CLI, full IDE, or Desktop App—powered directly by NEAR AI models instead of the default backend. Method 1 makes that a clean one-step swap using five curated profiles: frontier, lite, qwen, anthropic, and private, while keeping every surface reliably within Antigravity's model slot limits.",
+      "visual": {
+        "badge": "EPISODE 03 · METHOD 1 DIRECT LAUNCH",
+        "highlights": [
+          "Five curated profiles out of the box",
+          "Supports CLI, IDE & Desktop App",
+          "Side-by-side --isolated GUI windows"
+        ]
+      }
+    },
+    {
+      "id": "02-profiles",
+      "chapter": "Curated Profiles",
+      "type": "comparison",
+      "heading": "Five Ready-to-Run Profiles",
+      "subheading": "Each profile fits Antigravity's 32-model cap and matches a clear workflow.",
+      "narration": "Antigravity Bridge ships five curated profiles in the repository so you do not have to curate lists by hand. Frontier packs flagship coding models alongside fast tier helpers. Lite prioritizes low-cost workhorses. Qwen focuses on open-weight tool-capable models. Anthropic targets Claude models with automatic parameter shimming, and private enforces fail-closed TEE routing when you want strict privacy boundaries.",
+      "visual": {
+        "columns": [
+          "Focus",
+          "Best For"
+        ],
+        "rows": [
+          [
+            "frontier",
+            "Latest flagship & fast tier models",
+            "Day-to-day complex coding"
+          ],
+          [
+            "lite",
+            "Low-cost 1M-context & compact models",
+            "High-volume summaries & scripts"
+          ],
+          [
+            "qwen",
+            "Tool-capable Qwen open weights",
+            "Open-weight coding & reasoning"
+          ],
+          [
+            "anthropic",
+            "Claude models with effort shimming",
+            "Clean architecture & long edits"
+          ],
+          [
+            "private",
+            "TEE-only with fail-closed preflight",
+            "Sensitive audits (opt-in unverified)"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "03-one-prompt",
+      "chapter": "Launch Across Any Surface",
+      "type": "prompt_vs_tool",
+      "heading": "Launch CLI, IDE, or App Seamlessly",
+      "subheading": "Ask for the profile and window mode—the bridge manages the proxy lifecycle.",
+      "narration": "To switch backends cleanly, tell Antigravity, Open an isolated IDE window with the frontier profile. Antigravity Bridge syncs model token limits to prevent compaction errors, starts an attached loopback GatewayProxy bound to that launch, passes the gateway configuration directly to Antigravity, and tears down the proxy automatically as soon as your window closes.",
+      "visual": {
+        "prompt": "Open an isolated IDE window with the frontier profile.",
+        "automatedSteps": [
+          "Selects up to 32 models and sets flash, pro, and flash_lite tiers",
+          "Syncs context limits to prevent ErrNoMessagesFit errors",
+          "Starts an attached loopback GatewayProxy with a session token",
+          "Launches Antigravity CLI, IDE, or Desktop App in an isolated profile",
+          "Shuts down the local proxy cleanly when your session exits"
+        ],
+        "footer": "Portable bin/ forwarders also let you launch any profile in one command."
+      }
+    },
+    {
+      "id": "04-under-the-hood",
+      "chapter": "Behind the Scenes",
+      "type": "architecture",
+      "heading": "Behind the Scenes (Optional Peek)",
+      "subheading": "Antigravity speaks native OpenAI protocol directly through the local proxy.",
+      "narration": "Because Antigravity natively supports OpenAI-compatible gateways, there is no fragile Gemini-to-OpenAI translation layer adding latency or mangling tool schemas. The local GatewayProxy simply authenticates your session with a temporary token, injects your NEAR AI key securely on the loopback hop, strips incompatible parameters when needed, and records usage locally.",
+      "visual": {
+        "nodes": [
+          {
+            "tag": "METHOD 1 SURFACE",
+            "label": "CLI · IDE · App",
+            "detail": "Native OpenAI gateway protocol"
+          },
+          {
+            "tag": "ATTACHED LIFECYCLE",
+            "label": "GatewayProxy",
+            "detail": "Session auth · Parameter shims"
+          },
+          {
+            "tag": "NEAR AI CLOUD",
+            "label": "Selected Profile",
+            "detail": "Up to 32 curated & synced models"
+          }
+        ],
+        "caption": "No protocol translation overhead—native OpenAI tool schemas pass straight through."
+      }
+    },
+    {
+      "id": "05-habits",
+      "chapter": "Method 1 Habits",
+      "type": "trust_boundary",
+      "heading": "Practical Method 1 Habits",
+      "subheading": "Keep proxy protections enabled and use isolated mode for side-by-side windows.",
+      "narration": "Three quick habits keep Method 1 smooth every day. Keep the default GatewayProxy enabled rather than bypassing it with direct mode, since the proxy fixes parameter incompatibilities and enforces trust-tier fallback boundaries. Use isolated mode when launching a second IDE or Desktop App window alongside an active session, and pick the private profile for strict TEE routing.",
+      "visual": {
+        "badge": "DIRECT LAUNCH BEST PRACTICES",
+        "items": [
+          {
+            "tone": "benefit",
+            "title": "Zero translation proxy overhead",
+            "detail": "Antigravity uses its built-in OpenAI-compatible gateway mode directly."
+          },
+          {
+            "tone": "benefit",
+            "title": "Side-by-side GUI windows",
+            "detail": "Pass --isolated when running a second IDE or Desktop App alongside your primary session."
+          },
+          {
+            "tone": "caution",
+            "title": "Avoid --direct for Anthropic",
+            "detail": "Bypassing GatewayProxy disables automatic reasoning_effort stripping and failover."
+          },
+          {
+            "tone": "benefit",
+            "title": "Rebuild bin/ shortcuts anytime",
+            "detail": "Run build --all-profiles --all-targets after editing or customizing profiles."
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Recap",
+      "type": "outro",
+      "heading": "Any Profile, Any Antigravity Surface",
+      "subheading": "Swap the full session engine whenever a task calls for a different model family.",
+      "narration": "Method 1 gives you full-session control across CLI, IDE, and Desktop App with zero manual proxy plumbing or broken tool schemas. Switch profiles whenever a task demands a different model family. But what if you want to keep Google Gemini as your primary orchestrator while delegating specific subtasks? Next time in Episode 04, we will set up Method 2 specialist agents.",
+      "visual": {
+        "takeaways": [
+          "Launch frontier, lite, qwen, anthropic, or private across CLI, IDE, and App",
+          "Use --isolated for clean side-by-side GUI windows",
+          "Let the attached GatewayProxy manage auth, parameter shims, and clean teardown"
+        ],
+        "nextEpisode": "Episode 04 · Keep Gemini and Delegate to Specialist AI Agents",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

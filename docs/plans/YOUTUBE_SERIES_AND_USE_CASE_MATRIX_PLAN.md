@@ -68,7 +68,8 @@ Every generated Use Case doc, dossier, script, slide, and video must adhere to t
 5. **Strict TEE & Trust-Boundary Discipline:**
    - Hardware attestation is currently **evidence-only** (`overall: unverified` until upstream verification contracts are published). The `private` profile fails closed by default (`--allow-unverified` opt-in).
    - Restrict `overall: unverified` and attestation callouts strictly to TEE/attestation contexts — never place them on unrelated workflows (e.g., debugging loops or `--isolated`), and never show green `"Verified"` / `"TEE Status: OK"` badges implying proven remote enclave execution.
-   - Explicitly identify Google Colab, Grok (xAI), OpenAI/Codex, and Anthropic/Claude as **external, non-TEE services**; never send secrets or confidential code to non-TEE backends.
+   - Explicitly identify Grok (xAI), OpenAI/Codex, Anthropic/Claude, and Google Colab as external services without hardware-attested TEEs—never send credentials, private keys, or regulated secrets there.
+   - **Balanced Colab privacy framing:** Whenever discussing Google Colab privacy, explain Colab's genuine isolation benefits (a dedicated, single-tenant ephemeral GPU VM running your own model, wiped and disposed of before reuse—far safer than sending prompts to a shared vendor-hosted LLM API) alongside the factual host-VM boundary (not a hardware-attested TEE, so keep credentials, private keys, and regulated secrets local).
 6. **Independence Disclaimer:**
    - Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed community project and is not affiliated with, endorsed by, or sponsored by Google LLC or NEAR AI.
 
@@ -94,7 +95,7 @@ Every generated Use Case doc, dossier, script, slide, and video must adhere to t
 - **Production Engine:** Reusable **Remotion v4** studio (`docs/youtube-series/studio/`, configured with system `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` in `remotion.config.ts`) + **Google Cloud TTS** (`antigravity-bridge-gcp`, voice `en-US-Chirp3-HD-Charon`; global `gcloud` default `homestead-energy-intel` remains untouched).
 - **Content & Pacing Rules (Validated on Episode 20 Pilot):**
   1. **One topic per episode:** Do not mix NEAR AI catalog comparisons into Colab/Hugging Face episodes.
-  2. **Simple, real 1-sentence prompts:** Show what the user actually types (no flag soup or CLI mechanics in the prompt card).
+  2. **Prompt-first visual hierarchy & simple 1-sentence prompts:** Show what the user actually types (no flag soup or CLI mechanics in the prompt card). The user's plain-English prompt must be the largest, highest-contrast focal element (`38–40px` bold hero card), with any automated CLI command/output clearly secondary (`18–20px`).
   3. **6 concise scenes (~2.5–4 min):** Balance *What it can do* + *Optional high-level Behind-the-Scenes peek* + *GitHub docs (`docs/use-cases/*.md`) for deep CLI/flag details*.
 - **Two-Pass Authoring & Mandatory Script Approval Gate:**
   - **Pass 1 (Technical Reference):** Direct-Write GPT-6.3 Astra writes the full technical Use Case playbook (`docs/use-cases/*.md`).

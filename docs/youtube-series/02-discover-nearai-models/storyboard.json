@@ -1,0 +1,143 @@
+{
+  "episodeNumber": "02",
+  "title": "Discover Cheap, Open-Weight & Frontier NEAR AI Models",
+  "subtitle": "Explore costs, uncensored security-review models, and cost-aware plans in Antigravity",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "More Than Just One Model",
+      "type": "title",
+      "heading": "Explore NEAR AI's Full Model Catalog",
+      "subheading": "Cheap 1M-context workhorses, uncensored security models, open weights, and frontier leaders.",
+      "narration": "NEAR AI Cloud hosts a rich catalog spanning ultra-inexpensive one-million-context workhorses, open-weight models like Qwen and DeepSeek, uncensored abliterated variants built for defensive security reviews, and flagship frontier models. Better yet, Antigravity knows the live catalog costs of supported models, so you can ask it to plan and execute phases in the most cost-effective way.",
+      "visual": {
+        "badge": "EPISODE 02 · CATALOG & COST-AWARE PLANS",
+        "highlights": [
+          "Cheap 1M-context & frontier models",
+          "Uncensored models for security reviews",
+          "Cost-aware execution & planning"
+        ]
+      }
+    },
+    {
+      "id": "02-catalog-discovery",
+      "chapter": "Filter & Sort by Cost & Trust",
+      "type": "terminal",
+      "heading": "Browse Costs, Tools & Uncensored Models",
+      "subheading": "",
+      "narration": "Instead of guessing model IDs or prices, ask Antigravity to find inexpensive tool-capable models or uncensored models for security reviews. Antigravity Bridge strips out non-chat endpoints, surfaces live catalog pricing for every supported model, and highlights tool support and TEE status—including abliterated variants that review vulnerabilities without false-positive safety refusals.",
+      "visual": {
+        "prompt": "Show me inexpensive NEAR AI models, plus uncensored options for security reviews.",
+        "command": "agy-bridge list --sort cheap --tools-only",
+        "lines": [
+          "Model ID                              Context   Tools  Trust  Notes",
+          "--------------------------------------------------------------------------",
+          "z-ai/glm-5.3-flash                    1,048,576  yes   TEE    1M-ctx workhorse",
+          "deepseek-ai/DeepSeek-V4.1-Flash-1017  1,048,576  yes   TEE    Fast TEE coding",
+          "Qwen/Qwen3.8-27B-abliterated          131,072  yes   TEE    Uncensored sec review",
+          "openai/gpt-6.3-astra                    262,144  yes   ext    Frontier leader"
+        ],
+        "callout": "Antigravity reads live catalog pricing and filters non-chat models automatically."
+      }
+    },
+    {
+      "id": "03-refresh-frontiers",
+      "chapter": "Cost-Aware Planning & Frontiers",
+      "type": "prompt_vs_tool",
+      "heading": "Put Model Costs Right Into Your Plans",
+      "subheading": "Ask Antigravity to optimize multi-phase work for cost and refresh frontier picks.",
+      "narration": "Because Antigravity knows the live model pricing across supported backends, you can ask it to complete a set of tasks or phases in the most cost-effective manner—and even ask Antigravity to add the cost factor directly into your implementation plans. Meanwhile, Antigravity Bridge resolves floating frontier selectors, probes tool calling, and packs launchers within the thirty-two model cap.",
+      "visual": {
+        "prompt": "Plan these migration phases in the most cost-effective way using NEAR AI models and include the cost factor in the plan.",
+        "automatedSteps": [
+          "Reads live catalog prices across supported NEAR AI models",
+          "Routes bulk summaries & logs to cheap 1M-context workhorses",
+          "Assigns uncensored TEE models to defensive security reviews",
+          "Refreshes floating latest:* frontier models with tool validation",
+          "Builds custom launchers within Antigravity's 32-model cap"
+        ],
+        "footer": "Save frontier budget for hard trade-offs while automating plans with real catalog costs."
+      }
+    },
+    {
+      "id": "04-under-the-hood",
+      "chapter": "Behind the Scenes",
+      "type": "architecture",
+      "heading": "Behind the Scenes (Optional Peek)",
+      "subheading": "Smart filtering, live pricing metadata, and 32-slot ranking keep your picker fast.",
+      "narration": "Under the hood, Antigravity caps custom gateway models at thirty-two slots. Antigravity Bridge caches the live catalog with model prices and capabilities, filters out embeddings and image generators, checks your probe cache so tool-verified models stay visible, and packs curated profiles or custom picks cleanly into those thirty-two slots.",
+      "visual": {
+        "nodes": [
+          {
+            "tag": "NEAR AI CATALOG",
+            "label": "Live Prices & Models",
+            "detail": "Cheap · Uncensored · TEE · Frontier"
+          },
+          {
+            "tag": "FILTER & RANK",
+            "label": "Bridge Catalog Engine",
+            "detail": "Non-chat filter · Probe cache · 32-cap"
+          },
+          {
+            "tag": "READY TO LAUNCH",
+            "label": "Cost-Aware Plans",
+            "detail": "Profiles, specialists & bin/ launchers"
+          }
+        ],
+        "caption": "Every model in your picker is chat-capable, context-synced, and within the 32-model limit."
+      }
+    },
+    {
+      "id": "05-trust-and-clarity",
+      "chapter": "Catalog Strengths & Trust",
+      "type": "trust_boundary",
+      "heading": "Match Sensitivity & Cost to Each Phase",
+      "subheading": "Use uncensored TEE models for security reviews and factor catalog costs into plans.",
+      "narration": "Make the catalog work for both security and budget. Use uncensored abliterated TEE models for defensive security reviews where standard filters misfire, and let Antigravity factor live model pricing into your multi-phase plans. Always check whether a model is provider-classified TEE or an external partner endpoint, and validate tool calling before agentic runs.",
+      "visual": {
+        "badge": "COST-AWARE & SECURITY SELECTION",
+        "items": [
+          {
+            "tone": "benefit",
+            "title": "Cost-aware planning built in",
+            "detail": "Antigravity knows supported model prices—ask it to add cost factors and cheap/frontier splits into plans."
+          },
+          {
+            "tone": "benefit",
+            "title": "Uncensored security reviews",
+            "detail": "Abliterated TEE models audit auth, parsers, and vulnerabilities without false-positive refusals."
+          },
+          {
+            "tone": "caution",
+            "title": "TEE vs. external routes",
+            "detail": "Partner frontier models are external; keep sensitive audits on TEE-classified routes."
+          },
+          {
+            "tone": "benefit",
+            "title": "Live tool-call validation",
+            "detail": "refresh-frontiers and probe verify real function calling inside the 32-model cap."
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Recap",
+      "type": "outro",
+      "heading": "Right Model & Cost for Every Phase",
+      "subheading": "Factor live model costs into plans, run uncensored security reviews, and refresh frontiers.",
+      "narration": "Now you can browse NEAR AI's catalog by cost, unlock uncensored models for defensive security reviews, and ask Antigravity to factor live model costs right into your project plans and phase execution. Next time in Episode 03, we will launch curated profiles directly across Antigravity CLI, IDE, and Desktop App.",
+      "visual": {
+        "takeaways": [
+          "Ask Antigravity to optimize tasks for cost and embed the cost factor in plans",
+          "Use uncensored abliterated TEE models for defensive security reviews",
+          "Refresh frontier selectors with tool validation inside the 32-model cap"
+        ],
+        "nextEpisode": "Episode 03 · Run Alternative Models in Antigravity CLI, IDE & App",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

@@ -1,23 +1,48 @@
 import React from "react";
 import { Composition } from "remotion";
-import ep20Manifest from "../../20-colab-direct-hf-serving/render_manifest.json";
+import ep00Manifest from "../../00-what-is-antigravity-bridge/render_manifest.json";
+import ep01Manifest from "../../01-first-setup/render_manifest.json";
+import ep02Manifest from "../../02-discover-nearai-models/render_manifest.json";
+import ep03Manifest from "../../03-run-models-cli-ide-app/render_manifest.json";
+import ep04Manifest from "../../04-delegate-to-specialists/render_manifest.json";
+import ep05Manifest from "../../05-recommend-and-benchmark/render_manifest.json";
+import ep16Manifest from "../../16-colab-direct-hf-serving/render_manifest.json";
+import ep17Manifest from "../../17-colab-hf-fit-and-mode-a/render_manifest.json";
+import ep18Manifest from "../../18-colab-shrink-for-edge/render_manifest.json";
+import ep19Manifest from "../../19-colab-lora-finetune/render_manifest.json";
+import ep20Manifest from "../../20-colab-gpu-and-scientific-compute/render_manifest.json";
 import { EpisodeComposition } from "./EpisodeComposition";
 import { RenderManifest } from "./types";
 
-const manifest = ep20Manifest as RenderManifest;
+const EPISODES: Array<{ id: string; manifest: RenderManifest }> = [
+  { id: "Episode00", manifest: ep00Manifest as RenderManifest },
+  { id: "Episode01", manifest: ep01Manifest as RenderManifest },
+  { id: "Episode02", manifest: ep02Manifest as RenderManifest },
+  { id: "Episode03", manifest: ep03Manifest as RenderManifest },
+  { id: "Episode04", manifest: ep04Manifest as RenderManifest },
+  { id: "Episode05", manifest: ep05Manifest as RenderManifest },
+  { id: "Episode16", manifest: ep16Manifest as RenderManifest },
+  { id: "Episode17", manifest: ep17Manifest as RenderManifest },
+  { id: "Episode18", manifest: ep18Manifest as RenderManifest },
+  { id: "Episode19", manifest: ep19Manifest as RenderManifest },
+  { id: "Episode20", manifest: ep20Manifest as RenderManifest },
+];
 
 export const RemotionRoot: React.FC = () => {
   return (
     <>
-      <Composition
-        id="Episode20"
-        component={EpisodeComposition}
-        durationInFrames={manifest.totalDurationInFrames}
-        fps={manifest.fps}
-        width={manifest.width}
-        height={manifest.height}
-        defaultProps={{ manifest }}
-      />
+      {EPISODES.map(({ id, manifest }) => (
+        <Composition
+          key={id}
+          id={id}
+          component={EpisodeComposition}
+          durationInFrames={manifest.totalDurationInFrames}
+          fps={manifest.fps}
+          width={manifest.width}
+          height={manifest.height}
+          defaultProps={{ manifest }}
+        />
+      ))}
     </>
   );
 };
