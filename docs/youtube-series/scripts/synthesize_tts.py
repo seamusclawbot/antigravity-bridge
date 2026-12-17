@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Synthesize scene narration MP3s via Google Cloud TTS and emit render_manifest.json."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+PRONUNCIATION_MAP: list[tuple[str, str]] = [
+    (r"\bagy-bridge\b", "A G Y bridge"),
+    (r"\bnearai_agy\.py\b", "near A I A G Y dot py"),
+    (r"\bnearai-agy\b", "near A I A G Y"),
+    (r"\bnearai\b", "near A I"),
+    (r"\bagy\b", "A G Y"),
+    (r"\bvLLM\b", "V L L M"),
+    (r"\bllama-server\b", "llama server"),
+    (r"\bllama\.cpp\b", "llama C P P"),
+    (r"\bGGUF\b", "G G U F"),
+    (r"\bimatrix\b", "eye matrix"),
+    (r"\bcloudflared\b", "cloud flare D"),
+    (r"\bTEE\b", "T E E"),
+    (r"\bTEEs\b", "T E Es"),
+    (r"\bnon-TEE\b", "non T E E"),
+    (r"\bCUDA\b", "kooda"),
+    (r"\bJSONL\b", "JSON L"),
+    (r"\bVRAM\b", "V RAM"),
+    (r"\bCLI\b", "C L I"),
+    (r"\bIDE\b", "I D E"),
+    (r"\bAPI\b", "A P I"),
+    (r"\bHTTPS\b", "H T T P S"),
+    (r"\bMCP\b", "M C P"),
+    (r"\bDLP\b", "D L P"),
+    (r"\bE2EE\b", "E 2 E E"),
+    (r"\bOAuth\b", "O Auth"),
+    (r"\bErrNoMessagesFit\b", "Error No Messages Fit"),
+    (r"\bGatewayProxy\b", "Gateway Proxy"),
+    (r"\b--max-minutes\b", "dash dash max minutes"),
+    (r"\b--allow-lan\b", "dash dash allow LAN"),
+    (r"\b--context\b", "dash dash context"),
+    (r"\blocal-model run\b", "local model run"),
+    (r"\bcolab serve\b", "colab serve"),
+]
+
+
+def normalize_for_tts(text: str) -> str:
+    out = text.strip()
+    for pattern, repl in PRONUNCIATION_MAP:
+        out = re.sub(pattern, repl, out)
+    return out
+
+
+def get_access_token() -> str:
+    env = dict(os.environ)
+    existing = env.get("CLOUDSDK_METRICS_ENVIRONMENT", "")
+    if "datacloud.antigravity" not in existing:
+        env["CLOUDSDK_METRICS_ENVIRONMENT"] = f"{existing} datacloud.antigravity".strip()
+    return subprocess.check_output(
+        ["gcloud", "auth", "print-access-token"], env=env, text=True
+    ).strip()
+
+
+def synthesize_mp3(
+    text: str,
+    *,
+    token: str,
+    project_id: str,
+    voice_name: str,
+    speaking_rate: float | None = None,
+) -> bytes:
+    audio_cfg: dict[str, object] = {"audioEncoding": "MP3"}
+    if speaking_rate is not None and "Chirp3-HD" not in voice_name:
+        audio_cfg["speakingRate"] = speaking_rate
+
+    payload = {
+        "input": {"text": text},
+        "voice": {"languageCode": "en-US", "name": voice_name},
+        "audioConfig": audio_cfg,
+    }
+    req = urllib.request.Request(
+        "https://texttospeech.googleapis.com/v1/text:synthesize",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "x-goog-user-project": project_id,
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Cloud TTS HTTP {exc.code}: {body}") from exc
+    return base64.b64decode(data["audioContent"])
+
+
+def measure_duration_sec(mp3_path: Path) -> float:
+    out = subprocess.check_output(["/usr/bin/afinfo", str(mp3_path)], text=True)
+    m = re.search(r"estimated duration:\s*([0-9.]+)\s*sec", out)
+    if not m:
+        raise RuntimeError(f"Could not parse duration from afinfo for {mp3_path}:\n{out}")
+    return float(m.group(1))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("episode_dir", help="Path to episode dir containing storyboard.json")
+    ap.add_argument("--project", default="antigravity-bridge-gcp")
+    ap.add_argument("--voice", default="en-US-Chirp3-HD-Charon")
+    ap.add_argument("--fps", type=int, default=30)
+    ap.add_argument("--pad-frames", type=int, default=24)
+    ap.add_argument("--rate", type=float, default=None)
+    args = ap.parse_args()
+
+    ep_dir = Path(args.episode_dir).resolve()
+    sb_path = ep_dir / "storyboard.json"
+    if not sb_path.is_file():
+        print(f"Missing {sb_path}", file=sys.stderr)
+        return 1
+
+    storyboard = json.loads(sb_path.read_text(encoding="utf-8"))
+    series_root = ep_dir.parent
+    ep_slug = ep_dir.name
+    audio_dir = series_root / "audio" / ep_slug
+    public_audio_dir = series_root / "studio" / "public" / "audio" / ep_slug
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    public_audio_dir.mkdir(parents=True, exist_ok=True)
+
+    token = get_access_token()
+    manifest_scenes = []
+    total_frames = 0
+
+    for idx, scene in enumerate(storyboard["scenes"], start=1):
+        sid = scene["id"]
+        spoken = normalize_for_tts(scene["narration"])
+        mp3_bytes = synthesize_mp3(
+            spoken,
+            token=token,
+            project_id=args.project,
+            voice_name=args.voice,
+            speaking_rate=args.rate,
+        )
+        mp3_path = audio_dir / f"{sid}.mp3"
+        mp3_path.write_bytes(mp3_bytes)
+        public_mp3 = public_audio_dir / f"{sid}.mp3"
+        shutil.copy2(mp3_path, public_mp3)
+
+        dur_sec = measure_duration_sec(mp3_path)
+        frames = max(args.fps * 3, int(round(dur_sec * args.fps)) + args.pad_frames)
+        total_frames += frames
+
+        manifest_scenes.append(
+            {
+                "id": sid,
+                "chapter": scene["chapter"],
+                "type": scene["type"],
+                "heading": scene["heading"],
+                "subheading": scene.get("subheading", ""),
+                "narration": scene["narration"],
+                "audioFile": f"audio/{ep_slug}/{sid}.mp3",
+                "durationSec": round(dur_sec, 3),
+                "durationInFrames": frames,
+                "visual": scene["visual"],
+            }
+        )
+        print(f"[{idx}/{len(storyboard['scenes'])}] {sid}: {dur_sec:.2f}s ({frames} frames)")
+
+    manifest = {
+        "episodeNumber": storyboard["episodeNumber"],
+        "title": storyboard["title"],
+        "subtitle": storyboard["subtitle"],
+        "seriesName": storyboard["seriesName"],
+        "repoUrl": storyboard["repoUrl"],
+        "fps": args.fps,
+        "width": 1920,
+        "height": 1080,
+        "totalDurationInFrames": total_frames,
+        "scenes": manifest_scenes,
+    }
+    manifest_path = ep_dir / "render_manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"Wrote {manifest_path} — total {total_frames / args.fps:.2f}s ({total_frames} frames @ {args.fps}fps)"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1385,6 +1385,18 @@ def main(argv=None) -> int:
     p_colab_uninst.add_argument("--dry-run", action="store_true", help="preview removal without deleting files")
     p_colab_uninst.set_defaults(func=colab_hf.cmd_colab_uninstall)
 
+    p_colab_list_hf = colab_sub.add_parser("list-hf", parents=[common], help="browse and filter public Hugging Face Hub models with suggested Colab GPU tiers")
+    p_colab_list_hf.add_argument("query", nargs="?", help="optional search string (e.g., Qwen2.5, Llama, mistral)")
+    p_colab_list_hf.add_argument("--search", help="explicit search string (overrides positional query)")
+    p_colab_list_hf.add_argument("--author", help="filter by Hugging Face org or user (e.g., Qwen, meta-llama, unsloth)")
+    p_colab_list_hf.add_argument("--task", default="text-generation", help="pipeline tag filter (default: text-generation)")
+    p_colab_list_hf.add_argument("--all-tasks", dest="all_tasks", action="store_true", help="include all Hugging Face pipeline tasks")
+    p_colab_list_hf.add_argument("--sort", default="downloads", choices=colab_hf.VALID_HF_SORTS, help="sort order (default: downloads)")
+    p_colab_list_hf.add_argument("--limit", type=int, default=15, help="number of models to display, 1..50 (default: 15)")
+    p_colab_list_hf.add_argument("--open-only", dest="open_only", action="store_true", help="exclude gated models requiring access approval")
+    p_colab_list_hf.add_argument("--json", dest="json_out", action="store_true", help="emit catalog results as JSON")
+    p_colab_list_hf.set_defaults(func=colab_hf.cmd_colab_list_hf)
+
     p_colab_fit = colab_sub.add_parser("fit", parents=[common], help="estimate Hugging Face model VRAM/RAM fit across Colab GPUs, Apple Silicon, and Lenovo M90n-1")
     p_colab_fit.add_argument("model_id", help="Hugging Face repo ID (e.g., Qwen/Qwen2.5-1.5B-Instruct)")
     p_colab_fit.add_argument("--target", default="all", help="hardware target or comma-separated list (all, colab-t4, colab-l4, colab-a100-40, colab-a100-80, colab-h100, apple-silicon, m90n-edge)")

@@ -45,6 +45,19 @@ COLAB_CLI_REPO_URL = "https://github.com/googlecolab/google-colab-cli"
 COLAB_CLI_PIP_PKG = "google-colab-cli"
 HF_HUB_BASE_URL = "https://huggingface.co"
 HF_CONFIG_MAX_BYTES = 2 * 1024 * 1024  # 2 MiB cap for config.json
+VALID_HF_SORTS = ("downloads", "likes", "trending", "lastModified")
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse HTTP redirects so HF_TOKEN bearer headers never leak cross-origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(
+            req.full_url, code, f"Refusing HTTP {code} redirect to {newurl}", headers, fp
+        )
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
 
 # Canonical Antigravity 2.x plugin tool names (never mix with read_file /
 # write_file / edit_file aliases, which causes subagent startup collisions).
@@ -292,6 +305,151 @@ def _parse_param_hint_from_id(model_id: str) -> Optional[int]:
     if unit == "M":
         return int(num * 1_000_000)
     return None
+
+
+def estimate_quick_gpu_hint(param_count: Optional[int]) -> str:
+    """Map an inferred parameter count to a concise Colab GPU suggestion."""
+    if param_count is None or param_count <= 0:
+        return "Check fit"
+    b = param_count / 1_000_000_000
+    if b <= 7.5:
+        return "T4 (16 GB)"
+    if b <= 14.5:
+        return "L4 (24 GB)"
+    if b <= 32.5:
+        return "A100-40"
+    if b <= 72.0:
+        return "A100-80"
+    return "A100-80 (quant)"
+
+
+def _format_compact_count(value: Any) -> str:
+    if not isinstance(value, (int, float)) or value < 0:
+        return "-"
+    num = int(value)
+    if num >= 1_000_000:
+        return f"{num / 1_000_000:.1f}M"
+    if num >= 1_000:
+        return f"{num / 1_000:.1f}k"
+    return str(num)
+
+
+def search_hf_models(
+    search: Optional[str] = None,
+    author: Optional[str] = None,
+    task: Optional[str] = "text-generation",
+    sort: str = "downloads",
+    limit: int = 15,
+    open_only: bool = False,
+    timeout: int = 20,
+    hf_token: Optional[str] = None,
+    base_url: str = HF_HUB_BASE_URL,
+) -> list[dict[str, Any]]:
+    """Query the public Hugging Face Hub /api/models catalog over HTTPS."""
+    if sort not in VALID_HF_SORTS:
+        raise ValueError(f"Unsupported --sort '{sort}'. Choose from: {', '.join(VALID_HF_SORTS)}")
+    clamped_limit = max(1, min(int(limit), 50))
+    fetch_limit = min(100, clamped_limit * 3) if open_only else clamped_limit
+
+    api_sort = "trendingScore" if sort == "trending" else sort
+    params: dict[str, Any] = {
+        "sort": api_sort,
+        "direction": -1,
+        "limit": fetch_limit,
+    }
+    if search and search.strip():
+        params["search"] = search.strip()
+    if author and author.strip():
+        params["author"] = author.strip()
+    if task and task.strip():
+        params["pipeline_tag"] = task.strip()
+
+    base = base_url.rstrip("/")
+    url = f"{base}/api/models?{urllib.parse.urlencode(params)}"
+    headers = {
+        "User-Agent": "antigravity-bridge/2.1.0",
+        "Accept": "application/json",
+    }
+    token = hf_token or os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
+    if token and base.startswith("https://"):
+        headers["Authorization"] = f"Bearer {token.strip()}"
+
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
+            raw = resp.read(HF_CONFIG_MAX_BYTES + 1)
+            if len(raw) > HF_CONFIG_MAX_BYTES:
+                raise ValueError(f"Hugging Face catalog response exceeded {HF_CONFIG_MAX_BYTES} byte limit")
+            data = json.loads(raw.decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"HTTP {exc.code} querying Hugging Face Hub catalog") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Network error querying Hugging Face Hub catalog: {exc.reason}") from exc
+
+    if not isinstance(data, list):
+        raise ValueError("Expected JSON array from Hugging Face /api/models")
+
+    results: list[dict[str, Any]] = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        model_id = str(item.get("id") or "").strip()
+        if not model_id:
+            continue
+        gated = bool(item.get("gated"))
+        if open_only and gated:
+            continue
+        param_count = _parse_param_hint_from_id(model_id)
+        param_hint_b = round(param_count / 1_000_000_000, 2) if param_count else None
+        results.append(
+            {
+                "id": model_id,
+                "downloads": int(item.get("downloads") or 0),
+                "likes": int(item.get("likes") or 0),
+                "gated": gated,
+                "pipeline_tag": item.get("pipeline_tag"),
+                "library_name": item.get("library_name"),
+                "param_hint_b": param_hint_b,
+                "gpu_hint": estimate_quick_gpu_hint(param_count),
+            }
+        )
+        if len(results) >= clamped_limit:
+            break
+    return results
+
+
+def format_hf_catalog_table(models: list[dict[str, Any]], query: Optional[str] = None) -> str:
+    """Format Hugging Face Hub catalog entries into a readable numbered table."""
+    lines = ["\nHugging Face Hub Catalog (Colab GPU Candidates)"]
+    if query:
+        lines.append(f"  Query : {query}")
+    lines.append("")
+    if not models:
+        lines.append("  No matching models found.")
+        return "\n".join(lines)
+
+    id_width = max(24, min(44, max(len(m["id"]) for m in models)))
+    lines.append(
+        f"  {'#':>2}  {'Model ID':<{id_width}}  {'Size':>6}  {'Suggested GPU':<16}  {'DLs':>7}  {'Likes':>5}  Access"
+    )
+    lines.append("  " + "-" * (id_width + 54))
+    for idx, m in enumerate(models, start=1):
+        pb = m.get("param_hint_b")
+        size_str = f"~{pb:g}B" if pb is not None else "-"
+        access = "gated" if m.get("gated") else "open"
+        mid = m["id"]
+        if len(mid) > id_width:
+            mid = mid[: id_width - 3] + "..."
+        lines.append(
+            f"  {idx:>2}  {mid:<{id_width}}  {size_str:>6}  {m['gpu_hint']:<16}  "
+            f"{_format_compact_count(m.get('downloads')):>7}  {_format_compact_count(m.get('likes')):>5}  {access}"
+        )
+    lines.append("")
+    lines.append(
+        "  Next: check exact VRAM with `agy-bridge colab fit <model-id> --explain` "
+        "or launch Mode B serving with `agy-bridge colab serve <model-id>`."
+    )
+    return "\n".join(lines)
 
 
 def inspect_hf_architecture(model_id: str, config: dict[str, Any]) -> dict[str, Any]:
@@ -2273,24 +2431,29 @@ def render_colab_hf_agent() -> str:
         "## Standard Workflow\n\n"
         "1. **Check Privacy First:** Google Colab is **not** a hardware-attested TEE. Never send "
         "secrets, API keys, or confidential/regulated code to Colab. Route confidential workloads to `nearai-private`.\n"
-        "2. **Size Before Loading:** Always run the educational Hardware Fit Advisor first:\n"
+        "2. **Browse & Pick From Hugging Face Hub:** When the user asks what models are available on Hugging Face, run:\n"
         "   ```bash\n"
-        "   ./nearai_agy.py colab fit <hf-model-id> --explain\n"
+        "   agy-bridge colab list-hf <query> --open-only --limit 10\n"
+        "   ```\n"
+        "   Present the numbered models with inferred sizes and suggested Colab GPUs so the user can pick one.\n"
+        "3. **Size Before Loading:** Run the Hardware Fit Advisor before allocating a GPU:\n"
+        "   ```bash\n"
+        "   agy-bridge colab fit <hf-model-id> --explain\n"
         "   ```\n"
         "   Report parameter count, weight footprint (`FP16`/`FP8`/`Q8_0`/`Q4_K_M`/`Q3_K_S`/`Q2_K`), "
         "KV-cache impact, and Go/Tight/No-Go verdicts across Colab GPUs, Apple Silicon, and `m90n-edge`.\n"
-        "3. **Generate & Run Mode A Script:** Emit a reproducible script via:\n"
-        "   ```bash\n"
-        "   ./nearai_agy.py colab script-hf <hf-model-id> --quant auto --compare-tool-call --output /tmp/run_hf.py\n"
-        "   ```\n"
-        "   Execute it via `colab-mcp` (active signed-in browser tab) or `google-colab-cli` "
+        "4. **Run Mode A (One-Off) or Mode B (Live Serving into Antigravity):**\n"
+        "   - **Mode A:** `agy-bridge colab script-hf <hf-model-id> --quant auto --compare-tool-call --output /tmp/run_hf.py`\n"
+        "   - **Mode B (Direct Live Endpoint):** `agy-bridge colab serve <hf-model-id> --output /tmp/serve.py` "
+        "(starts `llama-server` or `--backend vllm` on Colab with ephemeral bearer auth + HTTPS tunnel, then connects via `agy-bridge local-model run`).\n"
+        "   Execute scripts via `colab-mcp` (active signed-in browser tab) or `google-colab-cli` "
         "(`colab run --gpu T4 /tmp/run_hf.py`), right-sizing the GPU based on the fit report.\n"
-        "4. **Shrink & Tailor for Edge / Apple Silicon:**\n"
-        "   - Use `./nearai_agy.py colab shrink-hf <hf-model-id> --quants Q8_0,Q4_K_M,Q3_K_S,Q2_K --output /tmp/shrink.py` "
+        "5. **Shrink & Tailor for Edge / Apple Silicon:**\n"
+        "   - Use `agy-bridge colab shrink-hf <hf-model-id> --quants Q8_0,Q4_K_M,Q3_K_S,Q2_K --output /tmp/shrink.py` "
         "for `llama.cpp` GGUF + `imatrix` quantization targeting `<2.0 GiB` on `m90n-edge` or Apple Silicon.\n"
-        "   - Use `./nearai_agy.py colab finetune-hf <hf-model-id> --validate-dataset <data.jsonl> --output /tmp/finetune.py` "
+        "   - Use `agy-bridge colab finetune-hf <hf-model-id> --validate-dataset <data.jsonl> --output /tmp/finetune.py` "
         "for sanitized LoRA fine-tuning & Base vs. Fine-Tuned evaluation.\n"
-        "5. **Compare & Tear Down:** Parse `--- COLAB_HF_METRICS_JSON ---` / `--- COLAB_SHRINK_REPORT_JSON ---` / "
+        "6. **Compare & Tear Down:** Parse `--- COLAB_HF_METRICS_JSON ---` / `--- COLAB_SHRINK_REPORT_JSON ---` / "
         "`--- COLAB_FINETUNE_REPORT_JSON ---`, compare side-by-side against Gemini / NEAR AI if requested, "
         "and ensure the Colab runtime is cleanly stopped/deleted when done.\n"
     )
@@ -2308,6 +2471,10 @@ def render_hf_model_lab_skill() -> str:
         "## Pre-Flight Privacy Check\n\n"
         "- Confirm prompts and datasets are **public, synthetic, or sanitized**.\n"
         "- Google Colab is **not** a TEE; confidential code/secrets belong on `nearai-private`.\n\n"
+        "## Step 0: Browse & Pick From Hugging Face Hub\n\n"
+        "```bash\n"
+        "agy-bridge colab list-hf Qwen2.5 --open-only --limit 10\n"
+        "```\n\n"
         "## Step 1: Hardware & VRAM Fit Advisor\n\n"
         "Inspect the model's `config.json` and check fit across `colab-t4`, `colab-l4`, `colab-a100-40`, "
         "`colab-a100-80`, `colab-h100`, `apple-silicon`, and `m90n-edge`:\n"
@@ -2779,6 +2946,40 @@ def cmd_colab_uninstall(args) -> int:
         print(f"  colab-hf plugin  : {pres['action']} ({pres['target_dir']})")
 
     print()
+    return 0
+
+
+def cmd_colab_list_hf(args) -> int:
+    if getattr(args, "offline", False):
+        print(_red("error: `colab list-hf` requires network access to query Hugging Face Hub (remove --offline)."), file=sys.stderr)
+        return 1
+
+    query = getattr(args, "search", None) or getattr(args, "query", None)
+    author = getattr(args, "author", None)
+    all_tasks = bool(getattr(args, "all_tasks", False))
+    task = None if all_tasks else getattr(args, "task", "text-generation")
+    sort = getattr(args, "sort", "downloads") or "downloads"
+    limit = int(getattr(args, "limit", 15))
+    open_only = bool(getattr(args, "open_only", False))
+    json_out = bool(getattr(args, "json_out", False))
+
+    try:
+        models = search_hf_models(
+            search=query,
+            author=author,
+            task=task,
+            sort=sort,
+            limit=limit,
+            open_only=open_only,
+        )
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(_red(f"error: {exc}"), file=sys.stderr)
+        return 1
+
+    if json_out:
+        print(json.dumps({"query": query, "sort": sort, "models": models}, indent=2))
+    else:
+        print(format_hf_catalog_table(models, query=query))
     return 0
 
 

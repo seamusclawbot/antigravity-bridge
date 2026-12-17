@@ -789,5 +789,97 @@ class TestShrinkingAndFinetuneWorkshop(unittest.TestCase):
                 safe_extract_tar(tf, dest_bad)
 
 
+class TestColabListHf(unittest.TestCase):
+    def test_search_hf_models_filters_gated_and_maps_gpu_hints(self):
+        sample_payload = [
+            {
+                "id": "meta-llama/Llama-3.1-8B-Instruct",
+                "downloads": 500000,
+                "likes": 1200,
+                "gated": "auto",
+                "pipeline_tag": "text-generation",
+                "library_name": "transformers",
+            },
+            {
+                "id": "Qwen/Qwen2.5-7B-Instruct",
+                "downloads": 420000,
+                "likes": 900,
+                "gated": False,
+                "pipeline_tag": "text-generation",
+                "library_name": "transformers",
+            },
+            {
+                "id": "Qwen/Qwen2.5-14B-Instruct",
+                "downloads": 180000,
+                "likes": 450,
+                "gated": None,
+                "pipeline_tag": "text-generation",
+                "library_name": "transformers",
+            },
+        ]
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, _limit):
+                return json.dumps(sample_payload).encode("utf-8")
+
+        seen_urls = []
+
+        def fake_open(req, timeout=20):
+            seen_urls.append(req.full_url)
+            return _FakeResp()
+
+        with mock.patch.object(colab_hf._NO_REDIRECT_OPENER, "open", side_effect=fake_open):
+            models = colab_hf.search_hf_models(
+                search="Qwen",
+                sort="trending",
+                limit=5,
+                open_only=True,
+            )
+
+        self.assertIn("sort=trendingScore", seen_urls[0])
+        self.assertEqual([m["id"] for m in models], ["Qwen/Qwen2.5-7B-Instruct", "Qwen/Qwen2.5-14B-Instruct"])
+        self.assertEqual(models[0]["param_hint_b"], 7.0)
+        self.assertEqual(models[0]["gpu_hint"], "T4 (16 GB)")
+        self.assertEqual(models[1]["gpu_hint"], "L4 (24 GB)")
+
+    def test_cli_colab_list_hf_table_and_json_and_offline(self):
+        fake_models = [
+            {
+                "id": "Qwen/Qwen2.5-7B-Instruct",
+                "downloads": 4200000,
+                "likes": 900,
+                "gated": False,
+                "pipeline_tag": "text-generation",
+                "library_name": "transformers",
+                "param_hint_b": 7.0,
+                "gpu_hint": "T4 (16 GB)",
+            }
+        ]
+        with mock.patch.object(colab_hf, "search_hf_models", return_value=fake_models):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = nearai_agy.main(["colab", "list-hf", "Qwen2.5", "--limit", "5", "--open-only"])
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertIn("Qwen/Qwen2.5-7B-Instruct", out)
+            self.assertIn("T4 (16 GB)", out)
+
+            buf_json = io.StringIO()
+            with redirect_stdout(buf_json):
+                rc_json = nearai_agy.main(["colab", "list-hf", "Qwen2.5", "--json"])
+            self.assertEqual(rc_json, 0)
+            parsed = json.loads(buf_json.getvalue())
+            self.assertEqual(parsed["models"][0]["id"], "Qwen/Qwen2.5-7B-Instruct")
+
+        rc_off = nearai_agy.main(["colab", "list-hf", "--offline"])
+        self.assertEqual(rc_off, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

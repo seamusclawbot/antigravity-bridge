@@ -21,3 +21,12 @@ config.json
 *.key
 ResumeWork.md
 bin/nearai-custom
+
+# YouTube video studio build & rendered media artifacts
+docs/youtube-series/studio/node_modules/
+docs/youtube-series/studio/public/audio/
+docs/youtube-series/renders/
+docs/youtube-series/audio/
+*.mp4
+*.wav
+*.mp3

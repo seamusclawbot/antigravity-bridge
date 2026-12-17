@@ -1,0 +1,134 @@
+{
+  "episodeNumber": "20",
+  "title": "Browse Hugging Face & Run Any Model on a Colab GPU",
+  "subtitle": "Pick from Hugging Face and code in Antigravity with one prompt",
+  "seriesName": "Antigravity Bridge v2.1.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Why Hugging Face on Colab?",
+      "type": "title",
+      "heading": "Run Any Hugging Face Model on Colab",
+      "subheading": "Browse the catalog, pick a model, and start coding with one plain-English prompt.",
+      "narration": "A brand-new open-weight model drops on Hugging Face, and you want to try it inside Antigravity right away without buying a GPU or setting up servers by hand. If you subscribe to Google AI Pro or Ultra, you already get a monthly allowance of free Colab GPU compute units. With Antigravity Bridge, you can browse Hugging Face, pick the exact model you want, and run it in Antigravity with just a short sentence.",
+      "visual": {
+        "badge": "EPISODE 20 · HUGGING FACE ON COLAB",
+        "highlights": [
+          "Browse live Hugging Face models",
+          "Tap monthly Colab GPU units",
+          "One plain-English launch prompt"
+        ]
+      }
+    },
+    {
+      "id": "02-browse-hf",
+      "chapter": "Browse & Pick a Model",
+      "type": "terminal",
+      "heading": "Browse & Pick From Hugging Face",
+      "subheading": "Prompt: \"Show me popular Qwen models on Hugging Face.\"",
+      "narration": "Start by asking Antigravity what is available. Just type, Show me popular Qwen models on Hugging Face. Behind the scenes, Antigravity Bridge queries the live Hugging Face catalog and shows you a clean numbered list with model sizes and suggested Colab GPUs. You do not have to guess repo names or memory requirements. You just pick a model from the list.",
+      "visual": {
+        "command": "agy-bridge colab list-hf Qwen2.5 --open-only --limit 5",
+        "lines": [
+          " #  Model ID                      Size  Suggested GPU      DLs",
+          " -------------------------------------------------------------",
+          " 1  Qwen/Qwen2.5-7B-Instruct       ~7B  T4 (16 GB)        4.7M",
+          " 2  Qwen/Qwen2.5-0.5B-Instruct   ~0.5B  T4 (16 GB)        3.6M",
+          " 3  Qwen/Qwen2.5-1.5B-Instruct   ~1.5B  T4 (16 GB)        3.4M",
+          " 4  Qwen/Qwen2.5-3B-Instruct       ~3B  T4 (16 GB)        2.2M",
+          " 5  Qwen/Qwen2.5-0.5B            ~0.5B  T4 (16 GB)        1.3M"
+        ],
+        "callout": "You just ask in plain English—Antigravity pulls the live Hugging Face list for you."
+      }
+    },
+    {
+      "id": "03-one-prompt",
+      "chapter": "One Sentence Launches It",
+      "type": "prompt_vs_tool",
+      "heading": "One Sentence Launches the GPU",
+      "subheading": "Say which model you want—Antigravity Bridge handles the plumbing.",
+      "narration": "Once you pick a model, say Qwen 2.5 7B Instruct, all you have to type is, Run Qwen 2.5 7B Instruct on the Colab GPU that fits it best. That is it. Behind the scenes, Antigravity Bridge checks how much GPU memory the model needs, prepares the Colab server, creates a one-time access token and temporary HTTPS link, updates Antigravity's settings so your context window works cleanly, and sets a safety timer.",
+      "visual": {
+        "prompt": "Run Qwen2.5-7B-Instruct on the Colab GPU that fits it best.",
+        "automatedSteps": [
+          "Checks VRAM fit and picks the right Colab GPU",
+          "Sets up the inference server inside Colab",
+          "Secures the link with a temporary token and HTTPS tunnel",
+          "Connects Antigravity and syncs context budgets",
+          "Starts an automatic serving safety timer"
+        ]
+      }
+    },
+    {
+      "id": "04-under-the-hood",
+      "chapter": "Behind the Scenes",
+      "type": "architecture",
+      "heading": "Behind the Scenes (Optional Peek)",
+      "subheading": "You don't need to configure any of this—it happens automatically.",
+      "narration": "If you are curious how it works under the hood, here is the path, though you never need to wire or remember any of these pieces just to use it. Your prompts stay in Antigravity on your machine. Antigravity Bridge acts as a lightweight local translator, syncing model limits and forwarding your requests securely over HTTPS to the Hugging Face model running on your Colab GPU.",
+      "visual": {
+        "nodes": [
+          {
+            "label": "Antigravity",
+            "detail": "CLI · IDE · Desktop App"
+          },
+          {
+            "label": "Antigravity Bridge",
+            "detail": "Automatic sizing, proxy & budget sync"
+          },
+          {
+            "label": "Google Colab GPU",
+            "detail": "Your chosen Hugging Face model"
+          }
+        ],
+        "caption": "You type one sentence—the bridge automates the entire setup and connection."
+      }
+    },
+    {
+      "id": "05-wrap-up-and-rules",
+      "chapter": "Two Simple Things to Remember",
+      "type": "trust_boundary",
+      "heading": "Two Simple Things to Remember",
+      "subheading": "Keep confidential code off external GPUs and close the runtime when done.",
+      "narration": "Just keep two simple habits in mind. First, Google Colab is an external cloud GPU, not a private enclave, so use it on public or sanitized code and never send secrets there. Second, when you are done coding, simply tell Antigravity, Shut down the Colab server and close the GPU runtime. That releases the GPU so you do not waste your monthly compute units.",
+      "visual": {
+        "items": [
+          {
+            "title": "External cloud GPU (non-TEE)",
+            "detail": "Use public or sanitized projects—never send secrets or private keys."
+          },
+          {
+            "title": "Finish with one prompt",
+            "detail": "Just say: \"Shut down the Colab server and close the GPU runtime.\""
+          },
+          {
+            "title": "Preserve monthly compute units",
+            "detail": "Confirm the Colab runtime disconnects so idle GPUs don't keep billing units."
+          },
+          {
+            "title": "Track GPU units in Colab",
+            "detail": "The bridge ledger counts tokens locally; Colab tracks GPU compute units."
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Recap",
+      "type": "outro",
+      "heading": "Your IDE, Any Open Model",
+      "subheading": "Browse Hugging Face, pick a model, and code on a Colab GPU in minutes.",
+      "narration": "That is all it takes. Browse Hugging Face right inside Antigravity, pick the model you want with a single sentence, and let Antigravity Bridge take care of the rest. Next time, we will look at the outbound MCP server so other tools like Codex and Claude Code can use Antigravity Bridge too.",
+      "visual": {
+        "takeaways": [
+          "Browse Hugging Face right from Antigravity",
+          "Pick and launch any model with one plain-English prompt",
+          "Let Antigravity Bridge handle all the GPU plumbing automatically"
+        ],
+        "nextEpisode": "Episode 21 · Outbound MCP Server (Codex, Claude Code, Cursor & Zed)",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}
