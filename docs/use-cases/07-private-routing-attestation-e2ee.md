@@ -118,5 +118,5 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 
 | Episode | Topic | Status |
 |---|---|---|
-| 12 | Private Model Routing and Abliterated Open Weights | TTS Ready (Pending Render) |
-| 13 | What Attestation and E2EE Actually Prove | TTS Ready (Pending Render) |
+| 12 | Private Model Routing and Abliterated Open Weights | Rendered (Local) |
+| 13 | What Attestation and E2EE Actually Prove | Rendered (Local) |

@@ -81,4 +81,4 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 
 | Episode | Topic | Status |
 |---|---|---|
-| 08 | Keep Coding Through Model Quotas and Outages | TTS Ready (Pending Render) |
+| 08 | Keep Coding Through Model Quotas and Outages | Rendered (Local) |

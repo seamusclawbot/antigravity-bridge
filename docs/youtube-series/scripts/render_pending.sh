@@ -114,7 +114,11 @@ fi
 
 if [[ "$DRY_RUN" -eq 0 && "$NO_CAFFEINATE" -eq 0 && "${AGY_UNDER_CAFFEINATE:-0}" != "1" ]]; then
   if command -v caffeinate >/dev/null 2>&1; then
-    exec env AGY_UNDER_CAFFEINATE=1 caffeinate -i "$0" "${ORIG_ARGS[@]}"
+    if [[ ${#ORIG_ARGS[@]} -gt 0 ]]; then
+      exec env AGY_UNDER_CAFFEINATE=1 caffeinate -i "$0" "${ORIG_ARGS[@]}"
+    else
+      exec env AGY_UNDER_CAFFEINATE=1 caffeinate -i "$0"
+    fi
   fi
 fi
 

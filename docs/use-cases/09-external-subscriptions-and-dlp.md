@@ -143,5 +143,5 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 
 | Episode | Topic | Status |
 |---|---|---|
-| 10 | Reuse Codex, Claude Code & Grok Subscriptions | TTS Ready (Pending Render) |
-| 11 | Protect Your Prompts with Two-Layer DLP | TTS Ready (Pending Render) |
+| 10 | Reuse Codex, Claude Code & Grok Subscriptions | Rendered (Local) |
+| 11 | Protect Your Prompts with Two-Layer DLP | Rendered (Local) |

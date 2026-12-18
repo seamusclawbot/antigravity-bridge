@@ -1,18 +1,19 @@
-# Contributing to `nearai-antigravity`
+# Contributing to `antigravity-bridge`
 
-Thank you for your interest in contributing! Before opening a pull request, please review [`ArchitectureGuide.md`](ArchitectureGuide.md) (especially the engineering invariants) and [`SECURITY.md`](SECURITY.md).
+Thank you for your interest in contributing! Before opening a pull request, please review [`ArchitectureGuide.md`](ArchitectureGuide.md) (especially the engineering invariants), [`SECURITY.md`](SECURITY.md), and [`docs/USE_CASE_MATRIX.md`](docs/USE_CASE_MATRIX.md).
 
 ## Core Principles
 
-1. **Zero third-party runtime dependencies for the core CLI:** `nearai_agy.py`, `attestation_evidence.py`, `colab_hf.py`, and `grok_peer.py` must run on Python 3.10+ standard library only. Cryptographic verifier dependencies belong strictly under `[project.optional-dependencies].verifiers` and `requirements-verifier.txt`.
+1. **Zero third-party runtime dependencies for the core CLI:** `src/agy_bridge/` and the compatibility shims (`nearai_agy.py`, `attestation_evidence.py`, `colab_hf.py`, `grok_peer.py`) must run on Python 3.10+ standard library only. Cryptographic verifier dependencies belong strictly under `[project.optional-dependencies].verifiers` and `requirements-verifier.txt`.
 2. **Fail-closed security posture:** Never weaken attestation checks, URL/redirect validation, header/payload bounds, or secret redaction. Never claim independent TEE verification without authoritative verifier semantics.
 3. **Offline-first unit tests:** All unit tests in `tests/` must run completely offline without making live network calls or requiring a `NEAR_AI_KEY`.
+4. **Living Use-Case Matrix governance:** Every PR that adds or changes a top-level CLI command, nested subcommand, `connect` preset, profile, generated plugin/skill, or MCP tool must update [`docs/USE_CASE_MATRIX.md`](docs/USE_CASE_MATRIX.md) (and the relevant [`docs/use-cases/*.md`](docs/use-cases/) playbook) to either **add a new Use Case**, **expand an existing Use Case / sub-flow**, or **classify the surface as Core Setup/Health or Legacy/Compat**. This invariant is enforced in CI by `tests/test_use_case_matrix_coverage.py`.
 
 ## Local Development Setup
 
 ```bash
-git clone https://github.com/seamusclawbot/nearai-antigravity.git
-cd nearai-antigravity
+git clone https://github.com/seamusclawbot/antigravity-bridge.git
+cd antigravity-bridge
 
 # Core stdlib-only tests (no optional verifier deps required)
 python3 -m venv .venv

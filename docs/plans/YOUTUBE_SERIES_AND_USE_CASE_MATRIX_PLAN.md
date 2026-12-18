@@ -1,6 +1,6 @@
 # Antigravity Bridge (`agy-bridge`) — YouTube Series & Living Use-Case Matrix Plan
 
-> **Status:** Phase 3 Pilot Approved · Ready for Phase 4 Batch Production  
+> **Status:** Phases 1–5 Complete (All 12 Playbooks & All 23 Episodes Rendered Locally)  
 > **Repository:** `seamusclawbot/antigravity-bridge` (`v2.1.0` baseline)  
 > **Primary Authoring Model:** GPT-6.3 Astra (`codex exec -m gpt-6.3-astra`) with full repo access (non-TEE; public/open-source codebase only)  
 > **Orchestrator:** Google Gemini (Antigravity)
@@ -112,7 +112,7 @@ Every generated Use Case doc, dossier, script, slide, and video must adhere to t
    - Locked the **23-episode blueprint** (`00` Intro + `01`–`22` instructional episodes), elevated **Direct HF Deployment in Colab (`UC02.7` / Ep 20)**, adopted **Google Cloud TTS (`antigravity-bridge-gcp`) + Remotion v4**, and switched to **Direct-Write Astra**.
 3. **Phase 3 — Episode 20 Pilot & `colab list-hf` *(COMPLETED — Pilot Approved)*:**
    - Provisioned `antigravity-bridge-gcp` + `texttospeech.googleapis.com` (`en-US-Chirp3-HD-Charon`), added stdlib `agy-bridge colab list-hf` Hugging Face Hub catalog browsing, authored `docs/use-cases/02-colab-hugging-face-lab.md`, ran the Remotion + Cloud TTS vs. Isolated-Source NotebookLM bake-off, and refined Episode 20 into the approved 6-scene educator format (`2m 23s`, `8.8M`).
-4. **Phase 4 — Batch Use-Case Docs & Playlist Production *(NEXT)*:**
-   - Author remaining `docs/use-cases/*.md` playbooks (Direct-Write Astra) and batch-draft `storyboard.json` + `REVIEW_SHEET.md` for user approval (starting with Episodes `16`–`19`), then synthesize Cloud TTS and render Episodes `01`–`22` + `00` Intro.
-5. **Phase 5 — Repo Integration & Living Governance:**
-   - Link `docs/use-cases/` and published YouTube URLs from `README.md` and `UserGuide.md`, add Matrix maintenance rules to `CONTRIBUTING.md` and `ResumeWork.md`, and optionally add a pytest CLI-coverage drift check.
+4. **Phase 4 — Batch Use-Case Docs & Playlist Production *(COMPLETED)*:**
+   - Authored all 12 `docs/use-cases/*.md` playbooks (Direct-Write Astra, parser-validated against `agy_bridge.cli.main`), drafted all 23 `storyboard.json` + `REVIEW_SHEET.md` files, synthesized Cloud TTS (`en-US-Chirp3-HD-Charon` on `antigravity-bridge-gcp`), and rendered all 23 H.264 MP4s (`Episode00`–`Episode22`) locally via `docs/youtube-series/scripts/render_pending.sh`.
+5. **Phase 5 — Repo Integration & Living Governance *(COMPLETED)*:**
+   - Linked `docs/USE_CASE_MATRIX.md` and all 12 `docs/use-cases/*.md` playbooks from `README.md` and `UserGuide.md`, added Living Matrix maintenance rules to `CONTRIBUTING.md`, added a pytest CLI-coverage drift test (`tests/test_use_case_matrix_coverage.py`), and generated YouTube upload metadata & scene chapters (`docs/youtube-series/scripts/export_youtube_metadata.py` → `docs/youtube-series/YOUTUBE_METADATA.md`).

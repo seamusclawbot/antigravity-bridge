@@ -94,4 +94,4 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 
 | Episode | Topic | Status |
 |---|---|---|
-| 14 | Analyze Screenshots, Search Code & Transcribe Audio | TTS Ready (Pending Render) |
+| 14 | Analyze Screenshots, Search Code & Transcribe Audio | Rendered (Local) |

@@ -101,4 +101,4 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 
 | Episode | Topic | Status |
 |---|---|---|
-| 21 | Use Antigravity Bridge from Other MCP Clients | TTS Ready (Pending Render) |
+| 21 | Use Antigravity Bridge from Other MCP Clients | Rendered (Local) |

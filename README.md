@@ -91,6 +91,8 @@ NEAR AI currently lists ~65 models and updates its catalog frequently, while Ant
 | Document | Read it when you want… |
 |---|---|
 | [`UserGuide.md`](UserGuide.md) | step-by-step onboarding, CLI/IDE/App workflows, Method 2 subagents, and troubleshooting |
+| [`docs/USE_CASE_MATRIX.md`](docs/USE_CASE_MATRIX.md) | living Use-Case & Command Coverage Matrix (`UC01`–`UC12`, full CLI/profile/plugin/MCP reconciliation, 23-episode series tracker) |
+| [`docs/use-cases/`](docs/use-cases/) | 12 prompt-first Use Case playbooks (`01`–`12`) with concrete developer prompts, commands, and trust/cost boundaries |
 | [`ExecutiveBrief.md`](ExecutiveBrief.md) | a one-page overview of private TEE coding, guarantees, and deployment modes |
 | [`SECURITY.md`](SECURITY.md) | security boundary, vulnerability reporting, incident response, and attestation policy |
 | [`ArchitectureGuide.md`](ArchitectureGuide.md) | internals, engineering invariants, proxy hardening, and testing strategy |
@@ -102,6 +104,25 @@ NEAR AI currently lists ~65 models and updates its catalog frequently, while Ant
 | [`docs/plans/V2_ANTIGRAVITY_BRIDGE_PLAN.md`](docs/plans/V2_ANTIGRAVITY_BRIDGE_PLAN.md) | v2.0 (`antigravity-bridge` / `agy-bridge`) clean-sheet architecture, fallback, DLP, council & peer roadmap |
 | [`examples/`](examples/) | runnable walkthrough scripts (`sample_nearai_agy.sh` for Method 1, `sample_nearai_agyPro_agents.sh` for Method 2) |
 | [`docs/VIDEO_SCRIPT.md`](docs/VIDEO_SCRIPT.md) | voiceover script and screen-recording guide for a 4.5-minute walkthrough |
+
+### Use-Case Playbooks (`docs/use-cases/`)
+
+Each playbook pairs plain-English Antigravity prompts with what `agy-bridge` automates behind the scenes, exact CLI commands, and trust/cost boundaries (tracked in [`docs/USE_CASE_MATRIX.md`](docs/USE_CASE_MATRIX.md)):
+
+| Playbook | Focus |
+| :--- | :--- |
+| [`01-nearai-models-and-routing.md`](docs/use-cases/01-nearai-models-and-routing.md) | NEAR AI catalog discovery, profiles, Method 1 & Method 2 delegation, recommendations & benchmarks |
+| [`02-colab-hugging-face-lab.md`](docs/use-cases/02-colab-hugging-face-lab.md) | Google Colab GPUs & Hugging Face Lab (`list-hf`, `fit`, `script-hf`, `shrink-hf`, `finetune-hf`, `serve`) |
+| [`03-multi-model-council.md`](docs/use-cases/03-multi-model-council.md) | Multi-model adversarial code & diff review (`council`, `diff-review`) |
+| [`04-breaking-debugging-loops.md`](docs/use-cases/04-breaking-debugging-loops.md) | Pulling in independent specialist models to break debugging loops |
+| [`05-quotas-and-outages.md`](docs/use-cases/05-quotas-and-outages.md) | Automatic trust-preserving proxy failover, retries, and alternate routes |
+| [`06-local-and-lan-models.md`](docs/use-cases/06-local-and-lan-models.md) | Local & LAN OpenAI-compatible servers (`ollama`, `mlx`, `lmstudio`, `llama-server`, `local-model run`) |
+| [`07-private-routing-attestation-e2ee.md`](docs/use-cases/07-private-routing-attestation-e2ee.md) | Private TEE routing, abliterated open weights, attestation preflight, and opt-in E2EE |
+| [`08-private-non-chat-utilities.md`](docs/use-cases/08-private-non-chat-utilities.md) | Private TEE `vision`, local-SQLite semantic `search`, and Whisper `transcribe` |
+| [`09-external-subscriptions-and-dlp.md`](docs/use-cases/09-external-subscriptions-and-dlp.md) | Reusing Codex, Claude Code, Grok, and external APIs with Two-Layer DLP |
+| [`10-budget-and-ledger.md`](docs/use-cases/10-budget-and-ledger.md) | Cost-tiered delegation (`--budget`) and the unified cross-peer usage ledger |
+| [`11-onboarding-and-diagnostics.md`](docs/use-cases/11-onboarding-and-diagnostics.md) | First setup (`init`, `doctor`, `sync-settings`), `--isolated` sessions, `probe`, `smoke-test`, `systems-test` |
+| [`12-outbound-mcp-server.md`](docs/use-cases/12-outbound-mcp-server.md) | Exposing `tee_attestation_preflight`, `privacy_filter`, and `council_review` via `mcp-serve` |
 
 ---
 

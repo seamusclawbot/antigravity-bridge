@@ -98,4 +98,4 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 
 | Episode | Topic | Status |
 |---|---|---|
-| 09 | Connect Ollama, MLX, LM Studio & Your LAN Server | TTS Ready (Pending Render) |
+| 09 | Connect Ollama, MLX, LM Studio & Your LAN Server | Rendered (Local) |
