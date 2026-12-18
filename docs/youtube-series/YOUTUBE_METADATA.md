@@ -1,17 +1,22 @@
-# Antigravity Bridge — YouTube Upload Metadata & Chapters
+# Antigravity Bridge — YouTube Upload Metadata, Tags & Chapters
 
 > Auto-generated from `docs/youtube-series/*/render_manifest.json` by `docs/youtube-series/scripts/export_youtube_metadata.py`.
 
 - **Episodes:** 23 (`00`–`22`)
 - **Repository:** https://github.com/seamusclawbot/antigravity-bridge
 - **Living Use-Case Matrix:** https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+- **Channel Branding Guide:** [`CHANNEL_BRANDING.md`](CHANNEL_BRANDING.md)
 
 ---
 
 ## Episode 00 — What Is Antigravity Bridge? (Overview & All 12 Use Cases)
 
-- **File:** `renders/ep00-what-is-antigravity-bridge.mp4` (`2:42`)
+- **Video File:** `renders/ep00-what-is-antigravity-bridge.mp4` (`2:42`)
+- **Thumbnail File:** `renders/thumbnails/ep00-what-is-antigravity-bridge.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + All Playlists (Series Opener)
 - **YouTube Title:** `Antigravity Bridge Ep 00: What Is Antigravity Bridge? (Overview & All 12 Use Cases)`
+- **Tags:** `antigravity bridge, google antigravity, near ai, ai coding, llm routing, overview`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 00: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md`
 
 ```text
 Keep your Antigravity workflow—unlock any model, peer CLI, local server, or Colab GPU
@@ -33,8 +38,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 01 — Your First Antigravity Bridge Setup
 
-- **File:** `renders/ep01-first-setup.mp4` (`2:17`)
+- **Video File:** `renders/ep01-first-setup.mp4` (`2:17`)
+- **Thumbnail File:** `renders/thumbnails/ep01-first-setup.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide
 - **YouTube Title:** `Antigravity Bridge Ep 01: Your First Antigravity Bridge Setup`
+- **Tags:** `antigravity setup, agy-bridge init, doctor, context budget, python stdlib`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 01: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/11-onboarding-and-diagnostics.md`
 
 ```text
 Set up from transparent source with one prompt, store your key safely, and sync budgets
@@ -56,8 +65,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 02 — Discover Cheap, Open-Weight & Frontier NEAR AI Models
 
-- **File:** `renders/ep02-discover-nearai-models.mp4` (`2:20`)
+- **Video File:** `renders/ep02-discover-nearai-models.mp4` (`2:20`)
+- **Thumbnail File:** `renders/thumbnails/ep02-discover-nearai-models.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide
 - **YouTube Title:** `Antigravity Bridge Ep 02: Discover Cheap, Open-Weight & Frontier NEAR AI Models`
+- **Tags:** `near ai, llm catalog, open weight models, qwen, deepseek, glm, frontier models`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 02: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/01-nearai-models-and-routing.md`
 
 ```text
 Explore costs, uncensored security-review models, and cost-aware plans in Antigravity
@@ -79,8 +92,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 03 — Run Alternative Models in Antigravity CLI, IDE & App
 
-- **File:** `renders/ep03-run-models-cli-ide-app.mp4` (`2:29`)
+- **Video File:** `renders/ep03-run-models-cli-ide-app.mp4` (`2:29`)
+- **Thumbnail File:** `renders/thumbnails/ep03-run-models-cli-ide-app.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide
 - **YouTube Title:** `Antigravity Bridge Ep 03: Run Alternative Models in Antigravity CLI, IDE & App`
+- **Tags:** `antigravity ide, antigravity cli, desktop app, isolated session, profiles`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 03: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/01-nearai-models-and-routing.md`
 
 ```text
 Launch curated profiles directly across CLI, IDE, and Desktop App with Method 1
@@ -102,8 +119,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 04 — Keep Gemini and Delegate to Specialist AI Agents
 
-- **File:** `renders/ep04-delegate-to-specialists.mp4` (`2:23`)
+- **Video File:** `renders/ep04-delegate-to-specialists.mp4` (`2:23`)
+- **Thumbnail File:** `renders/thumbnails/ep04-delegate-to-specialists.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide
 - **YouTube Title:** `Antigravity Bridge Ep 04: Keep Gemini and Delegate to Specialist AI Agents`
+- **Tags:** `multi-agent, gemini orchestrator, subagents, claude, deepseek, delegation`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 04: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/01-nearai-models-and-routing.md`
 
 ```text
 Use Method 2 hybrid orchestration to keep Gemini in charge and delegate specialist subtasks
@@ -125,8 +146,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 05 — Choose Better Models with Recommendations & Benchmarks
 
-- **File:** `renders/ep05-recommend-and-benchmark.mp4` (`2:16`)
+- **Video File:** `renders/ep05-recommend-and-benchmark.mp4` (`2:16`)
+- **Thumbnail File:** `renders/thumbnails/ep05-recommend-and-benchmark.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide
 - **YouTube Title:** `Antigravity Bridge Ep 05: Choose Better Models with Recommendations & Benchmarks`
+- **Tags:** `llm benchmark, model recommendation, reasoning_effort, gateway proxy`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 05: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/01-nearai-models-and-routing.md`
 
 ```text
 Match tasks to models, run head-to-head benchmarks, and rely on safe proxy shimming
@@ -148,8 +173,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 06 — Get a Multi-Model Code Review Before You Merge
 
-- **File:** `renders/ep06-multi-model-code-review.mp4` (`2:09`)
+- **Video File:** `renders/ep06-multi-model-code-review.mp4` (`2:09`)
+- **Thumbnail File:** `renders/thumbnails/ep06-multi-model-code-review.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
 - **YouTube Title:** `Antigravity Bridge Ep 06: Get a Multi-Model Code Review Before You Merge`
+- **Tags:** `code review, multi-model council, git diff review, adversarial review`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 06: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/03-multi-model-council.md`
 
 ```text
 Review a retry patch with independent models and test what they find.
@@ -171,8 +200,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 07 — Break Out of an AI Debugging Loop
 
-- **File:** `renders/ep07-break-debugging-loops.mp4` (`2:09`)
+- **Video File:** `renders/ep07-break-debugging-loops.mp4` (`2:09`)
+- **Thumbnail File:** `renders/thumbnails/ep07-break-debugging-loops.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
 - **YouTube Title:** `Antigravity Bridge Ep 07: Break Out of an AI Debugging Loop`
+- **Tags:** `ai debugging, second opinion, regression tests, multi-model workflow`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 07: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/04-breaking-debugging-loops.md`
 
 ```text
 Turn a repeated failure into a question another model can answer.
@@ -194,8 +227,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 08 — Keep Coding Through Model Quotas and Outages
 
-- **File:** `renders/ep08-quotas-and-outages.mp4` (`2:11`)
+- **Video File:** `renders/ep08-quotas-and-outages.mp4` (`2:11`)
+- **Thumbnail File:** `renders/thumbnails/ep08-quotas-and-outages.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
 - **YouTube Title:** `Antigravity Bridge Ep 08: Keep Coding Through Model Quotas and Outages`
+- **Tags:** `llm failover, circuit breaker, rate limits, api outage, fallback`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 08: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/05-quotas-and-outages.md`
 
 ```text
 Choose when to retry, switch models or start a separate session.
@@ -217,8 +254,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 09 — Connect Ollama, MLX, LM Studio & Your LAN Server
 
-- **File:** `renders/ep09-local-and-lan-servers.mp4` (`2:08`)
+- **Video File:** `renders/ep09-local-and-lan-servers.mp4` (`2:08`)
+- **Thumbnail File:** `renders/thumbnails/ep09-local-and-lan-servers.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
 - **YouTube Title:** `Antigravity Bridge Ep 09: Connect Ollama, MLX, LM Studio & Your LAN Server`
+- **Tags:** `ollama, mlx, lm studio, llama-server, local llm, lan inference`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 09: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/06-local-and-lan-models.md`
 
 ```text
 Connect Antigravity to a model running on your laptop or workstation.
@@ -240,8 +281,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 10 — Reuse Codex, Claude Code & Grok Subscriptions
 
-- **File:** `renders/ep10-reuse-paid-subscriptions.mp4` (`2:16`)
+- **Video File:** `renders/ep10-reuse-paid-subscriptions.mp4` (`2:16`)
+- **Thumbnail File:** `renders/thumbnails/ep10-reuse-paid-subscriptions.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
 - **YouTube Title:** `Antigravity Bridge Ep 10: Reuse Codex, Claude Code & Grok Subscriptions`
+- **Tags:** `openai codex, claude code, grok xai, openrouter, cli bridge`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 10: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/09-external-subscriptions-and-dlp.md`
 
 ```text
 Choose a signed-in CLI, a direct API key or a NEAR AI profile.
@@ -263,8 +308,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 11 — Protect Your Prompts with Two-Layer DLP
 
-- **File:** `renders/ep11-two-layer-dlp.mp4` (`2:15`)
+- **Video File:** `renders/ep11-two-layer-dlp.mp4` (`2:15`)
+- **Thumbnail File:** `renders/thumbnails/ep11-two-layer-dlp.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Private AI, Two-Layer DLP, TEE Attestation & E2EE
 - **YouTube Title:** `Antigravity Bridge Ep 11: Protect Your Prompts with Two-Layer DLP`
+- **Tags:** `dlp, secret scanning, privacy filter, prompt security, llm security`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 11: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/09-external-subscriptions-and-dlp.md`
 
 ```text
 Screen a bug report before it reaches an external model.
@@ -286,8 +335,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 12 — Private Model Routing and Abliterated Open Weights
 
-- **File:** `renders/ep12-private-routing-and-abliterated.mp4` (`2:05`)
+- **Video File:** `renders/ep12-private-routing-and-abliterated.mp4` (`2:05`)
+- **Thumbnail File:** `renders/thumbnails/ep12-private-routing-and-abliterated.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Private AI, Two-Layer DLP, TEE Attestation & E2EE
 - **YouTube Title:** `Antigravity Bridge Ep 12: Private Model Routing and Abliterated Open Weights`
+- **Tags:** `private ai, tee routing, abliterated llm, defensive security, qwen`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 12: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/07-private-routing-attestation-e2ee.md`
 
 ```text
 Choose eligible reviewers for a staged logging change.
@@ -309,8 +362,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 13 — What Attestation and E2EE Actually Prove
 
-- **File:** `renders/ep13-attestation-and-e2ee.mp4` (`2:13`)
+- **Video File:** `renders/ep13-attestation-and-e2ee.mp4` (`2:13`)
+- **Thumbnail File:** `renders/thumbnails/ep13-attestation-and-e2ee.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Private AI, Two-Layer DLP, TEE Attestation & E2EE
 - **YouTube Title:** `Antigravity Bridge Ep 13: What Attestation and E2EE Actually Prove`
+- **Tags:** `tee attestation, intel tdx, nvidia confidential computing, e2ee, security`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 13: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/07-private-routing-attestation-e2ee.md`
 
 ```text
 Follow one short reply from route evidence to encrypted transport.
@@ -332,8 +389,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 14 — Analyze Screenshots, Search Code & Transcribe Audio
 
-- **File:** `renders/ep14-vision-search-transcribe.mp4` (`2:12`)
+- **Video File:** `renders/ep14-vision-search-transcribe.mp4` (`2:12`)
+- **Thumbnail File:** `renders/thumbnails/ep14-vision-search-transcribe.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Private AI, Two-Layer DLP, TEE Attestation & E2EE
 - **YouTube Title:** `Antigravity Bridge Ep 14: Analyze Screenshots, Search Code & Transcribe Audio`
+- **Tags:** `private vision, semantic code search, sqlite vectors, whisper transcription`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 14: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/08-private-non-chat-utilities.md`
 
 ```text
 Turn an upload error into a bug report with a code reference.
@@ -355,8 +416,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 15 — Spend Less on AI and Understand Your Usage Ledger
 
-- **File:** `renders/ep15-budget-and-usage-ledger.mp4` (`2:12`)
+- **Video File:** `renders/ep15-budget-and-usage-ledger.mp4` (`2:12`)
+- **Thumbnail File:** `renders/thumbnails/ep15-budget-and-usage-ledger.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide
 - **YouTube Title:** `Antigravity Bridge Ep 15: Spend Less on AI and Understand Your Usage Ledger`
+- **Tags:** `ai cost optimization, token usage ledger, local llm savings, budget routing`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 15: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/10-budget-and-ledger.md`
 
 ```text
 Split a long build log into smaller tasks and check the recorded costs.
@@ -378,8 +443,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 16 — Browse Hugging Face & Run Any Model on a Colab GPU
 
-- **File:** `renders/ep16-colab-direct-hf-serving.mp4` (`2:28`)
+- **Video File:** `renders/ep16-colab-direct-hf-serving.mp4` (`2:28`)
+- **Thumbnail File:** `renders/thumbnails/ep16-colab-direct-hf-serving.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Google Colab GPUs & Hugging Face Lab
 - **YouTube Title:** `Antigravity Bridge Ep 16: Browse Hugging Face & Run Any Model on a Colab GPU`
+- **Tags:** `google colab gpu, hugging face, vllm, llama-server, serve llm`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 16: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md`
 
 ```text
 Pick from Hugging Face and code in Antigravity with one prompt
@@ -401,8 +470,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 17 — Will This Hugging Face Model Fit? (Fit & Mode A)
 
-- **File:** `renders/ep17-colab-hf-fit-and-mode-a.mp4` (`2:29`)
+- **Video File:** `renders/ep17-colab-hf-fit-and-mode-a.mp4` (`2:29`)
+- **Thumbnail File:** `renders/thumbnails/ep17-colab-hf-fit-and-mode-a.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Google Colab GPUs & Hugging Face Lab
 - **YouTube Title:** `Antigravity Bridge Ep 17: Will This Hugging Face Model Fit? (Fit & Mode A)`
+- **Tags:** `vram calculator, hugging face fit, colab t4, colab l4, a100`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 17: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md`
 
 ```text
 Check VRAM before spending GPU units, then run a quick Mode A smoke test
@@ -424,8 +497,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 18 — Shrink an LLM for Your Mac or Edge Computer
 
-- **File:** `renders/ep18-colab-shrink-for-edge.mp4` (`2:37`)
+- **Video File:** `renders/ep18-colab-shrink-for-edge.mp4` (`2:37`)
+- **Thumbnail File:** `renders/thumbnails/ep18-colab-shrink-for-edge.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Google Colab GPUs & Hugging Face Lab
 - **YouTube Title:** `Antigravity Bridge Ep 18: Shrink an LLM for Your Mac or Edge Computer`
+- **Tags:** `llm quantization, gguf, imatrix, llama.cpp, mlx, apple silicon, edge ai`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 18: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md`
 
 ```text
 Quantize Hugging Face models on Colab with imatrix GGUF and MLX
@@ -447,8 +524,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 19 — Fine-Tune an LLM with LoRA and Sanitized Data
 
-- **File:** `renders/ep19-colab-lora-finetune.mp4` (`2:33`)
+- **Video File:** `renders/ep19-colab-lora-finetune.mp4` (`2:33`)
+- **Thumbnail File:** `renders/thumbnails/ep19-colab-lora-finetune.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Google Colab GPUs & Hugging Face Lab
 - **YouTube Title:** `Antigravity Bridge Ep 19: Fine-Tune an LLM with LoRA and Sanitized Data`
+- **Tags:** `lora fine-tuning, peft, trl, colab gpu, dataset hygiene, sft`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 19: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md`
 
 ```text
 Validate datasets locally for secrets, train a LoRA adapter, and export GGUF
@@ -470,8 +551,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 20 — Use Colab GPUs for AI, PyTorch & Scientific Computing
 
-- **File:** `renders/ep20-colab-gpu-and-scientific-compute.mp4` (`2:31`)
+- **Video File:** `renders/ep20-colab-gpu-and-scientific-compute.mp4` (`2:31`)
+- **Thumbnail File:** `renders/thumbnails/ep20-colab-gpu-and-scientific-compute.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Google Colab GPUs & Hugging Face Lab
 - **YouTube Title:** `Antigravity Bridge Ep 20: Use Colab GPUs for AI, PyTorch & Scientific Computing`
+- **Tags:** `google colab gpu, pytorch, cuda, monte carlo simulation, scientific computing`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 20: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md`
 
 ```text
 Set up Colab once and offload CUDA or Monte Carlo jobs in one prompt
@@ -493,8 +578,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 21 — Use Antigravity Bridge from Other MCP Clients
 
-- **File:** `renders/ep21-outbound-mcp-server.mp4` (`2:19`)
+- **Video File:** `renders/ep21-outbound-mcp-server.mp4` (`2:19`)
+- **Thumbnail File:** `renders/thumbnails/ep21-outbound-mcp-server.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
 - **YouTube Title:** `Antigravity Bridge Ep 21: Use Antigravity Bridge from Other MCP Clients`
+- **Tags:** `mcp server, model context protocol, cursor, zed, claude code, codex`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 21: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/12-outbound-mcp-server.md`
 
 ```text
 Check a route, screen a draft, and review staged changes from your editor.
@@ -516,8 +605,12 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 ## Episode 22 — Diagnose Model Failures with Probes and Systems Tests
 
-- **File:** `renders/ep22-probes-and-systems-tests.mp4` (`2:18`)
+- **Video File:** `renders/ep22-probes-and-systems-tests.mp4` (`2:18`)
+- **Thumbnail File:** `renders/thumbnails/ep22-probes-and-systems-tests.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide
 - **YouTube Title:** `Antigravity Bridge Ep 22: Diagnose Model Failures with Probes and Systems Tests`
+- **Tags:** `llm diagnostics, tool calling probe, smoke test, systems test`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 22: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/11-onboarding-and-diagnostics.md`
 
 ```text
 Separate reachability, streaming, and structured tool calls.

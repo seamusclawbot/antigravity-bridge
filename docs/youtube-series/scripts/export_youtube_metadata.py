@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate YouTube upload titles, descriptions, and scene chapters from render manifests."""
+"""Generate YouTube upload titles, descriptions, tags, playlists, and chapters."""
 
 from __future__ import annotations
 
@@ -11,31 +11,31 @@ OUTPUT_PATH = SERIES_DIR / "YOUTUBE_METADATA.md"
 
 REPO_BASE_URL = "https://github.com/seamusclawbot/antigravity-bridge"
 
-# Map episode number -> primary playbook path (relative to repo root)
-EPISODE_PLAYBOOK: dict[str, str] = {
-    "00": "docs/USE_CASE_MATRIX.md",
-    "01": "docs/use-cases/11-onboarding-and-diagnostics.md",
-    "02": "docs/use-cases/01-nearai-models-and-routing.md",
-    "03": "docs/use-cases/01-nearai-models-and-routing.md",
-    "04": "docs/use-cases/01-nearai-models-and-routing.md",
-    "05": "docs/use-cases/01-nearai-models-and-routing.md",
-    "06": "docs/use-cases/03-multi-model-council.md",
-    "07": "docs/use-cases/04-breaking-debugging-loops.md",
-    "08": "docs/use-cases/05-quotas-and-outages.md",
-    "09": "docs/use-cases/06-local-and-lan-models.md",
-    "10": "docs/use-cases/09-external-subscriptions-and-dlp.md",
-    "11": "docs/use-cases/09-external-subscriptions-and-dlp.md",
-    "12": "docs/use-cases/07-private-routing-attestation-e2ee.md",
-    "13": "docs/use-cases/07-private-routing-attestation-e2ee.md",
-    "14": "docs/use-cases/08-private-non-chat-utilities.md",
-    "15": "docs/use-cases/10-budget-and-ledger.md",
-    "16": "docs/use-cases/02-colab-hugging-face-lab.md",
-    "17": "docs/use-cases/02-colab-hugging-face-lab.md",
-    "18": "docs/use-cases/02-colab-hugging-face-lab.md",
-    "19": "docs/use-cases/02-colab-hugging-face-lab.md",
-    "20": "docs/use-cases/02-colab-hugging-face-lab.md",
-    "21": "docs/use-cases/12-outbound-mcp-server.md",
-    "22": "docs/use-cases/11-onboarding-and-diagnostics.md",
+# Map episode number -> (playbook_path, topic_playlist_or_None, extra_tags)
+EPISODE_META: dict[str, tuple[str, str | None, str]] = {
+    "00": ("docs/USE_CASE_MATRIX.md", "All Playlists (Series Opener)", "antigravity bridge, google antigravity, near ai, ai coding, llm routing, overview"),
+    "01": ("docs/use-cases/11-onboarding-and-diagnostics.md", None, "antigravity setup, agy-bridge init, doctor, context budget, python stdlib"),
+    "02": ("docs/use-cases/01-nearai-models-and-routing.md", None, "near ai, llm catalog, open weight models, qwen, deepseek, glm, frontier models"),
+    "03": ("docs/use-cases/01-nearai-models-and-routing.md", None, "antigravity ide, antigravity cli, desktop app, isolated session, profiles"),
+    "04": ("docs/use-cases/01-nearai-models-and-routing.md", None, "multi-agent, gemini orchestrator, subagents, claude, deepseek, delegation"),
+    "05": ("docs/use-cases/01-nearai-models-and-routing.md", None, "llm benchmark, model recommendation, reasoning_effort, gateway proxy"),
+    "06": ("docs/use-cases/03-multi-model-council.md", "Local LLMs, Multi-Model Review & Peer Subscriptions", "code review, multi-model council, git diff review, adversarial review"),
+    "07": ("docs/use-cases/04-breaking-debugging-loops.md", "Local LLMs, Multi-Model Review & Peer Subscriptions", "ai debugging, second opinion, regression tests, multi-model workflow"),
+    "08": ("docs/use-cases/05-quotas-and-outages.md", "Local LLMs, Multi-Model Review & Peer Subscriptions", "llm failover, circuit breaker, rate limits, api outage, fallback"),
+    "09": ("docs/use-cases/06-local-and-lan-models.md", "Local LLMs, Multi-Model Review & Peer Subscriptions", "ollama, mlx, lm studio, llama-server, local llm, lan inference"),
+    "10": ("docs/use-cases/09-external-subscriptions-and-dlp.md", "Local LLMs, Multi-Model Review & Peer Subscriptions", "openai codex, claude code, grok xai, openrouter, cli bridge"),
+    "11": ("docs/use-cases/09-external-subscriptions-and-dlp.md", "Private AI, Two-Layer DLP, TEE Attestation & E2EE", "dlp, secret scanning, privacy filter, prompt security, llm security"),
+    "12": ("docs/use-cases/07-private-routing-attestation-e2ee.md", "Private AI, Two-Layer DLP, TEE Attestation & E2EE", "private ai, tee routing, abliterated llm, defensive security, qwen"),
+    "13": ("docs/use-cases/07-private-routing-attestation-e2ee.md", "Private AI, Two-Layer DLP, TEE Attestation & E2EE", "tee attestation, intel tdx, nvidia confidential computing, e2ee, security"),
+    "14": ("docs/use-cases/08-private-non-chat-utilities.md", "Private AI, Two-Layer DLP, TEE Attestation & E2EE", "private vision, semantic code search, sqlite vectors, whisper transcription"),
+    "15": ("docs/use-cases/10-budget-and-ledger.md", None, "ai cost optimization, token usage ledger, local llm savings, budget routing"),
+    "16": ("docs/use-cases/02-colab-hugging-face-lab.md", "Google Colab GPUs & Hugging Face Lab", "google colab gpu, hugging face, vllm, llama-server, serve llm"),
+    "17": ("docs/use-cases/02-colab-hugging-face-lab.md", "Google Colab GPUs & Hugging Face Lab", "vram calculator, hugging face fit, colab t4, colab l4, a100"),
+    "18": ("docs/use-cases/02-colab-hugging-face-lab.md", "Google Colab GPUs & Hugging Face Lab", "llm quantization, gguf, imatrix, llama.cpp, mlx, apple silicon, edge ai"),
+    "19": ("docs/use-cases/02-colab-hugging-face-lab.md", "Google Colab GPUs & Hugging Face Lab", "lora fine-tuning, peft, trl, colab gpu, dataset hygiene, sft"),
+    "20": ("docs/use-cases/02-colab-hugging-face-lab.md", "Google Colab GPUs & Hugging Face Lab", "google colab gpu, pytorch, cuda, monte carlo simulation, scientific computing"),
+    "21": ("docs/use-cases/12-outbound-mcp-server.md", "Local LLMs, Multi-Model Review & Peer Subscriptions", "mcp server, model context protocol, cursor, zed, claude code, codex"),
+    "22": ("docs/use-cases/11-onboarding-and-diagnostics.md", None, "llm diagnostics, tool calling probe, smoke test, systems test"),
 }
 
 
@@ -47,7 +47,7 @@ def _fmt_mmss(total_seconds: float) -> str:
 def build_metadata_markdown() -> str:
     manifests = sorted(SERIES_DIR.glob("[0-9][0-9]-*/render_manifest.json"))
     lines: list[str] = [
-        "# Antigravity Bridge — YouTube Upload Metadata & Chapters",
+        "# Antigravity Bridge — YouTube Upload Metadata, Tags & Chapters",
         "",
         "> Auto-generated from `docs/youtube-series/*/render_manifest.json` by "
         "`docs/youtube-series/scripts/export_youtube_metadata.py`.",
@@ -55,6 +55,7 @@ def build_metadata_markdown() -> str:
         f"- **Episodes:** {len(manifests)} (`00`–`22`)",
         f"- **Repository:** {REPO_BASE_URL}",
         f"- **Living Use-Case Matrix:** {REPO_BASE_URL}/blob/main/docs/USE_CASE_MATRIX.md",
+        "- **Channel Branding Guide:** [`CHANNEL_BRANDING.md`](CHANNEL_BRANDING.md)",
         "",
         "---",
         "",
@@ -70,13 +71,25 @@ def build_metadata_markdown() -> str:
         duration_str = _fmt_mmss(total_frames / fps)
         slug = manifest_path.parent.name
         mp4_name = f"ep{slug}.mp4"
-        playbook_rel = EPISODE_PLAYBOOK.get(ep_num, "docs/USE_CASE_MATRIX.md")
+        thumb_name = f"ep{slug}.png"
+        playbook_rel, topic_playlist, tags = EPISODE_META.get(
+            ep_num, ("docs/USE_CASE_MATRIX.md", None, "antigravity bridge, google antigravity")
+        )
         playbook_url = f"{REPO_BASE_URL}/blob/main/{playbook_rel}"
+        playlists = "Antigravity Bridge — Complete 23-Episode Guide"
+        if topic_playlist:
+            playlists += f" + {topic_playlist}"
 
         lines.append(f"## Episode {ep_num} — {title}")
         lines.append("")
-        lines.append(f"- **File:** `renders/{mp4_name}` (`{duration_str}`)")
+        lines.append(f"- **Video File:** `renders/{mp4_name}` (`{duration_str}`)")
+        lines.append(f"- **Thumbnail File:** `renders/thumbnails/{thumb_name}` (`1280×720`)")
+        lines.append(f"- **Playlists:** {playlists}")
         lines.append(f"- **YouTube Title:** `Antigravity Bridge Ep {ep_num}: {title}`")
+        lines.append(f"- **Tags:** `{tags}`")
+        lines.append(
+            f"- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode {ep_num}: {playbook_url}`"
+        )
         lines.append("")
         lines.append("```text")
         lines.append(subtitle)
