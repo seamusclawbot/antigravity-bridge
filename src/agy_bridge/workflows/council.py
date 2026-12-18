@@ -1,14 +1,15 @@
 """Multi-model adversarial review (`council` / `diff-review`) workflow."""
 from __future__ import annotations
 
-import concurrent.futures
 import http.client
 import json
 import os
+import queue
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -820,11 +821,11 @@ def run_council(
     results_by_idx: dict[int, dict[str, Any]] = {}
     budget_s = max(0.1, float(timeout))
     deadline = time.monotonic() + budget_s
-    pool = concurrent.futures.ThreadPoolExecutor(max_workers=len(panel))
-    try:
-        future_map = {
-            pool.submit(
-                invoker,
+    result_queue: queue.Queue[tuple[int, dict[str, Any]]] = queue.Queue()
+
+    def _worker(idx: int, model: str) -> None:
+        try:
+            res = invoker(
                 model,
                 gated_text,
                 gateway_url=gateway_url,
@@ -832,44 +833,40 @@ def run_council(
                 local_url=local_url,
                 allow_lan=allow_lan,
                 timeout=timeout,
-            ): idx
-            for idx, model in enumerate(panel)
-        }
-        pending = set(future_map.keys())
-        while pending:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            done, pending = concurrent.futures.wait(
-                pending,
-                timeout=remaining,
-                return_when=concurrent.futures.FIRST_COMPLETED,
             )
-            if not done:
-                break
-            for fut in done:
-                idx = future_map[fut]
-                model = panel[idx]
-                try:
-                    results_by_idx[idx] = fut.result()
-                except Exception as exc:
-                    results_by_idx[idx] = {
-                        "model": model,
-                        "peer": "unknown",
-                        "ok": False,
-                        "summary": "",
-                        "findings": [],
-                        "raw_text": "",
-                        "prompt_tokens": 0,
-                        "completion_tokens": 0,
-                        "latency_ms": 0,
-                        "error": redact_secrets(str(exc))[:300],
-                    }
+        except Exception as exc:
+            res = {
+                "model": model,
+                "peer": "unknown",
+                "ok": False,
+                "summary": "",
+                "findings": [],
+                "raw_text": "",
+                "prompt_tokens": 0,
+                "completion_tokens": 0,
+                "latency_ms": 0,
+                "error": redact_secrets(str(exc))[:300],
+            }
+        result_queue.put((idx, res))
 
-        for fut in pending:
-            fut.cancel()
-            idx = future_map[fut]
-            model = panel[idx]
+    # Use daemon threads so a hung upstream socket past the workflow deadline
+    # never blocks Python interpreter shutdown (unlike ThreadPoolExecutor atexit).
+    for idx, model in enumerate(panel):
+        t = threading.Thread(target=_worker, args=(idx, model), daemon=True)
+        t.start()
+
+    while len(results_by_idx) < len(panel):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            idx, res = result_queue.get(timeout=remaining)
+            results_by_idx[idx] = res
+        except queue.Empty:
+            break
+
+    for idx, model in enumerate(panel):
+        if idx not in results_by_idx:
             results_by_idx[idx] = {
                 "model": model,
                 "peer": "unknown",
@@ -882,8 +879,6 @@ def run_council(
                 "latency_ms": int(budget_s * 1000),
                 "error": f"council workflow deadline exceeded ({budget_s:.1f}s)",
             }
-    finally:
-        pool.shutdown(wait=False, cancel_futures=True)
 
     ordered_results = [results_by_idx[i] for i in range(len(panel))]
     synthesis = synthesize_council_results(ordered_results)

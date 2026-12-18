@@ -22,6 +22,8 @@ PATTERNS = (
     r"\bgithub_pat_[A-Za-z0-9_]{20,}\b",
     r"\bAKIA[0-9A-Z]{16}\b",
     r"\bAIza[0-9A-Za-z_-]{35}\b",
+    r"\bhf_[A-Za-z0-9]{20,}\b",
+    r"\bxai-[A-Za-z0-9_-]{20,}\b",
 )
 
 # Explicit synthetic placeholder values permitted only in tests/

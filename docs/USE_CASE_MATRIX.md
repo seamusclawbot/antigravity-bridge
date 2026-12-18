@@ -23,7 +23,7 @@
 
 ## Section 1 — Master Use-Case & Sub-Flow Matrix
 
-*(Baseline `v2.1.0` extracted by GPT-6.3 Astra and cross-verified against `src/agy_bridge/`.)*
+*(Baseline `v2.1.0` cross-verified against `src/agy_bridge/`.)*
 
 | ID | Use Case & Sub-Flows | Representative User Prompts | Commands, Profiles, Plugins & Skills | Doc File | Video Status & URL | Synced Version |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -184,7 +184,7 @@ Reconciled against `agy_bridge.cli.main` (`30` canonical top-level commands + `4
 
 ### C. Locked 23-Episode Series Blueprint (Phase 2 Decision)
 
-Locked at **23 total videos** (`00` Introduction + `22` instructional episodes), adopting GPT-6.3 Astra's multi-part split for flagship workflows and pairing **Episode 20** as the **Phase 3 Pilot** (Remotion v4 + Google Cloud TTS vs. Isolated-Source NotebookLM):
+Locked at **23 total videos** (`00` Introduction + `22` instructional episodes), structured around multi-part arcs for flagship workflows:
 
 | Ep | Episode Title | Coverage | Status |
 | :---: | :--- | :--- | :--- |

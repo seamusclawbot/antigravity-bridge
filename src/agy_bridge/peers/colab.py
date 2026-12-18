@@ -236,6 +236,24 @@ def validate_hf_model_id(model_id: str) -> str:
     return cleaned
 
 
+def _is_trusted_hf_host(url: str) -> bool:
+    parsed = urllib.parse.urlsplit(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    return parsed.scheme == "https" and (
+        host == "huggingface.co" or host.endswith(".huggingface.co") or host.endswith(".hf.co")
+    )
+
+
+def _safe_nonneg_int(val: Any) -> int:
+    if isinstance(val, bool) or val is None:
+        return 0
+    try:
+        n = int(val)
+        return n if n >= 0 else 0
+    except (TypeError, ValueError):
+        return 0
+
+
 def fetch_hf_config(
     model_id: str,
     revision: str = "main",
@@ -257,26 +275,51 @@ def fetch_hf_config(
     if token:
         headers["Authorization"] = f"Bearer {token.strip()}"
 
-    req = urllib.request.Request(url, headers=headers, method="GET")
+    current_url = url
+    current_headers = dict(headers)
+    raw = b""
+    for _hop in range(4):
+        req = urllib.request.Request(current_url, headers=current_headers, method="GET")
+        try:
+            with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
+                raw = resp.read(HF_CONFIG_MAX_BYTES + 1)
+                if len(raw) > HF_CONFIG_MAX_BYTES:
+                    raise ValueError(f"config.json for {repo_id} exceeded {HF_CONFIG_MAX_BYTES} byte limit")
+                break
+        except urllib.error.HTTPError as exc:
+            if exc.code in (301, 302, 303, 307, 308):
+                loc = exc.headers.get("Location") if exc.headers else None
+                if not loc:
+                    raise RuntimeError(f"HTTP {exc.code} redirect without Location for '{repo_id}'") from exc
+                next_url = urllib.parse.urljoin(current_url, loc)
+                if not _is_trusted_hf_host(next_url):
+                    raise RuntimeError(
+                        f"Refused cross-origin redirect for '{repo_id}' to untrusted host"
+                    ) from exc
+                # Strip Authorization header whenever redirecting across hosts so HF_TOKEN never leaks.
+                if urllib.parse.urlsplit(next_url).netloc.lower() != urllib.parse.urlsplit(current_url).netloc.lower():
+                    current_headers.pop("Authorization", None)
+                current_url = next_url
+                continue
+            if exc.code in (401, 403):
+                raise RuntimeError(
+                    f"HTTP {exc.code} fetching config.json for '{repo_id}'. "
+                    "If this is a gated model, set HF_TOKEN or pass --config-file."
+                ) from exc
+            if exc.code == 404:
+                raise RuntimeError(
+                    f"Model '{repo_id}' config.json not found on Hugging Face Hub (HTTP 404)."
+                ) from exc
+            raise RuntimeError(f"HTTP {exc.code} fetching config.json for '{repo_id}'") from exc
+        except urllib.error.URLError as exc:
+            raise RuntimeError(f"Network error fetching config.json for '{repo_id}': {exc.reason}") from exc
+    else:
+        raise RuntimeError(f"Too many redirects fetching config.json for '{repo_id}'")
+
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read(HF_CONFIG_MAX_BYTES + 1)
-            if len(raw) > HF_CONFIG_MAX_BYTES:
-                raise ValueError(f"config.json for {repo_id} exceeded {HF_CONFIG_MAX_BYTES} byte limit")
-            data = json.loads(raw.decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            raise RuntimeError(
-                f"HTTP {exc.code} fetching config.json for '{repo_id}'. "
-                "If this is a gated model, set HF_TOKEN or pass --config-file."
-            ) from exc
-        if exc.code == 404:
-            raise RuntimeError(
-                f"Model '{repo_id}' config.json not found on Hugging Face Hub (HTTP 404)."
-            ) from exc
-        raise RuntimeError(f"HTTP {exc.code} fetching config.json for '{repo_id}'") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"Network error fetching config.json for '{repo_id}': {exc.reason}") from exc
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise ValueError(f"Invalid UTF-8/JSON in config.json for '{repo_id}': {exc}") from exc
 
     if not isinstance(data, dict):
         raise ValueError(f"Expected JSON object in config.json for '{repo_id}'")
@@ -371,7 +414,7 @@ def search_hf_models(
         "Accept": "application/json",
     }
     token = hf_token or os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
-    if token and base.startswith("https://"):
+    if token and urllib.parse.urlsplit(base).scheme == "https" and (urllib.parse.urlsplit(base).hostname or "").lower() == "huggingface.co":
         headers["Authorization"] = f"Bearer {token.strip()}"
 
     req = urllib.request.Request(url, headers=headers, method="GET")
@@ -381,6 +424,10 @@ def search_hf_models(
             if len(raw) > HF_CONFIG_MAX_BYTES:
                 raise ValueError(f"Hugging Face catalog response exceeded {HF_CONFIG_MAX_BYTES} byte limit")
             data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        if isinstance(exc, ValueError) and "byte limit" in str(exc):
+            raise
+        raise ValueError(f"Invalid UTF-8/JSON from Hugging Face /api/models: {exc}") from exc
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"HTTP {exc.code} querying Hugging Face Hub catalog") from exc
     except urllib.error.URLError as exc:
@@ -396,7 +443,8 @@ def search_hf_models(
         model_id = str(item.get("id") or "").strip()
         if not model_id:
             continue
-        gated = bool(item.get("gated"))
+        raw_gated = item.get("gated")
+        gated = raw_gated in (True, "true", "auto", "manual")
         if open_only and gated:
             continue
         param_count = _parse_param_hint_from_id(model_id)
@@ -404,8 +452,8 @@ def search_hf_models(
         results.append(
             {
                 "id": model_id,
-                "downloads": int(item.get("downloads") or 0),
-                "likes": int(item.get("likes") or 0),
+                "downloads": _safe_nonneg_int(item.get("downloads")),
+                "likes": _safe_nonneg_int(item.get("likes")),
                 "gated": gated,
                 "pipeline_tag": item.get("pipeline_tag"),
                 "library_name": item.get("library_name"),

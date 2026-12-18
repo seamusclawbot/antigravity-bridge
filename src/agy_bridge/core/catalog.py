@@ -146,8 +146,8 @@ def _fetch_privacy_metadata(url: str, key: str = "", timeout: int = 15, *, retur
                 if mid and isinstance(meta, dict):
                     out[mid] = {
                         "provider_type": meta.get("providerType") or "",
-                        "verifiable": bool(meta.get("verifiable")),
-                        "attestation_supported": bool(meta.get("attestationSupported")),
+                        "verifiable": meta.get("verifiable") is True,
+                        "attestation_supported": meta.get("attestationSupported") is True,
                     }
             raw_total = payload.get("total")
             try:
@@ -210,8 +210,16 @@ def _normalize_model(entry: dict, privacy: dict = None) -> dict:
     mid = entry.get("id", "")
     priv = privacy or {}
     provider_type = priv.get("provider_type") or entry.get("provider_type") or ""
-    attestable = bool(priv.get("attestation_supported") or entry.get("attestation_supported"))
-    verifiable = bool(priv.get("verifiable") or entry.get("verifiable"))
+    attestable = (
+        priv["attestation_supported"] is True
+        if "attestation_supported" in priv
+        else entry.get("attestation_supported") is True
+    )
+    verifiable = (
+        priv["verifiable"] is True
+        if "verifiable" in priv
+        else entry.get("verifiable") is True
+    )
     return {
         "id": mid,
         "family": mid.split("/")[0].lower() if "/" in mid else mid.lower(),

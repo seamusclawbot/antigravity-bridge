@@ -37,8 +37,20 @@ UC_EPISODES: dict[str, list[str]] = {
 }
 
 
-def _is_real_url(url: str) -> bool:
-    return bool(url) and url.startswith("https://") and "XXXXX" not in url and "xxxx" not in url
+_YT_VIDEO_URL_RE = re.compile(r"^https://(?:youtu\.be/[A-Za-z0-9_-]{11}|www\.youtube\.com/watch\?v=[A-Za-z0-9_-]{11})$")
+_YT_PLAYLIST_URL_RE = re.compile(r"^https://www\.youtube\.com/playlist\?list=[A-Za-z0-9_-]{10,64}$")
+
+
+def _is_real_url(url: str, *, kind: str = "any") -> bool:
+    if not url or "XXXXX" in url or "xxxx" in url:
+        return False
+    if any(ch in url for ch in (" ", "\n", "\r", "\t", "[", "]", "(", ")", "<", ">")):
+        return False
+    if kind == "video":
+        return bool(_YT_VIDEO_URL_RE.match(url))
+    if kind == "playlist":
+        return bool(_YT_PLAYLIST_URL_RE.match(url))
+    return bool(_YT_VIDEO_URL_RE.match(url) or _YT_PLAYLIST_URL_RE.match(url))
 
 
 def sync_use_case_files(episodes: dict[str, str], dry_run: bool) -> int:
@@ -79,25 +91,40 @@ def sync_matrix(playlist_url: str, episodes: dict[str, str], dry_run: bool) -> b
 
     new = ep_row_re.sub(_ep_repl, new)
 
-    # Update Section 1 UC rows (column 6: Video Status & URL)
+    # Update Section 1 UC rows (column 6: Video Status & URL); handle escaped \| in cells
     for uc_id, ep_list in UC_EPISODES.items():
-        links = [f"[Ep {ep}]({episodes[ep]})" for ep in ep_list if _is_real_url(episodes.get(ep, ""))]
+        links = [
+            f"[Ep {ep}]({episodes[ep]})"
+            for ep in ep_list
+            if _is_real_url(episodes.get(ep, ""), kind="video")
+        ]
         if not links:
             continue
         link_cell = " · ".join(links)
         uc_re = re.compile(
-            rf"^(\|\s*\*\*{uc_id}\*\*\s*\|(?:[^|]+\|){{4}})\s*[^|]+?\s*(\|\s*`[^`]+`\s*\|)$",
+            rf"^(\|\s*\*\*{uc_id}\*\*\s*\|(?:(?:\\.|[^|\n])+\|){{4}})\s*(?:\\.|[^|\n])+?\s*(\|\s*`[^`]+`\s*\|)$",
             re.MULTILINE,
         )
-        new = uc_re.sub(rf"\1 {link_cell} \2", new)
+        new, count = uc_re.subn(lambda m, cell=link_cell: f"{m.group(1)} {cell} {m.group(2)}", new)
+        if count == 0:
+            raise RuntimeError(f"Failed to match {uc_id} row in {MATRIX_PATH.relative_to(REPO_ROOT)}")
 
-    if _is_real_url(playlist_url) and "YouTube Series Playlist:" not in new:
-        new = new.replace(
-            "> **Repository:** `seamusclawbot/antigravity-bridge`  \n",
-            f"> **Repository:** `seamusclawbot/antigravity-bridge`  \n"
-            f"> **YouTube Series Playlist:** [Complete 23-Episode Walkthrough]({playlist_url})  \n",
-            1,
-        )
+    if _is_real_url(playlist_url, kind="playlist"):
+        pl_line = f"> **YouTube Series Playlist:** [Complete 23-Episode Walkthrough]({playlist_url})  \n"
+        if "YouTube Series Playlist:" in new:
+            new = re.sub(
+                r"^> \*\*YouTube Series Playlist:\*\* .*?\n",
+                lambda _m: pl_line,
+                new,
+                count=1,
+                flags=re.MULTILINE,
+            )
+        else:
+            new = new.replace(
+                "> **Repository:** `seamusclawbot/antigravity-bridge`  \n",
+                f"> **Repository:** `seamusclawbot/antigravity-bridge`  \n{pl_line}",
+                1,
+            )
 
     if new != orig:
         if not dry_run:

@@ -62,23 +62,71 @@ def _tool_text_result(payload: Any, *, is_error: bool = False) -> dict[str, Any]
     }
 
 
-def _resolve_gateway(raw_gateway: str | None, default_gateway: str | None = None) -> str:
-    cfg = load_config()
-    candidate = (raw_gateway or "").strip() or (default_gateway or "").strip() or cfg.get("gateway_url") or DEFAULT_GATEWAY
-    return _validate_gateway_url(str(candidate))
+def _require_bool(args: dict[str, Any], key: str, default: bool = False) -> bool:
+    if key not in args or args[key] is None:
+        return default
+    val = args[key]
+    if not isinstance(val, bool):
+        raise _InvalidParamsError(f"'{key}' must be a boolean")
+    return val
+
+
+def _effective_origin(url: str) -> tuple[str, str, int]:
+    import urllib.parse
+
+    parsed = urllib.parse.urlsplit(url)
+    scheme = (parsed.scheme or "").lower()
+    host = (parsed.hostname or "").lower().rstrip(".")
+    port = parsed.port or (443 if scheme == "https" else 80)
+    return scheme, host, port
+
+
+def _is_trusted_nearai_host(url: str, configured_url: str) -> bool:
+    """Allow credentialed requests only to the exact configured origin or https://*.near.ai:443."""
+    scheme, host, port = _effective_origin(url)
+    cfg_scheme, cfg_host, cfg_port = _effective_origin(configured_url)
+    if not host:
+        return False
+    if (scheme, host, port) == (cfg_scheme, cfg_host, cfg_port):
+        return True
+    if scheme == "https" and port == 443 and (host == "near.ai" or host.endswith(".near.ai")):
+        return True
+    return False
+
+
+def _resolve_gateway(
+    raw_gateway: str | None,
+    default_gateway: str | None = None,
+    *,
+    require_trusted_host: bool = False,
+) -> str:
+    try:
+        cfg = load_config()
+    except (Exception, SystemExit):
+        cfg = {}
+    configured = (default_gateway or "").strip() or str(cfg.get("gateway_url") or DEFAULT_GATEWAY)
+    candidate = (raw_gateway or "").strip() or configured
+    validated = _validate_gateway_url(str(candidate))
+    if require_trusted_host and raw_gateway and raw_gateway.strip():
+        if not _is_trusted_nearai_host(validated, configured):
+            raise ValueError(
+                "client-supplied 'gateway' host is not allowed for credentialed requests; "
+                "configure the server with --gateway instead"
+            )
+    return validated
 
 
 def _resolve_optional_api_key() -> str:
-    cfg = load_config()
     try:
+        cfg = load_config()
         return resolve_api_key(cfg, prompt=False)
-    except SystemExit:
+    except (Exception, SystemExit):
         return ""
 
 
 def _load_offline_catalog() -> dict[str, Any]:
-    cfg = load_config()
     try:
+        cfg = load_config()
         return load_catalog(cfg, offline=True)
     except (Exception, SystemExit):
         return {"models": []}
@@ -262,8 +310,8 @@ def _handle_tee_attestation_preflight(
     if not isinstance(model, str) or not isinstance(provider, str):
         raise _InvalidParamsError("'model' and 'provider' must be strings")
 
-    verify_crypto = bool(args.get("verify_crypto", False))
-    allow_out_of_date = bool(args.get("allow_out_of_date_tcb", False))
+    verify_crypto = _require_bool(args, "verify_crypto", False)
+    allow_out_of_date = _require_bool(args, "allow_out_of_date_tcb", False)
     accepted_tcb = {"UpToDate", "OutOfDate"} if allow_out_of_date else None
 
     try:
@@ -334,7 +382,7 @@ def _handle_privacy_filter(
     if mode == "off":
         raise _InvalidParamsError("'mode' for privacy_filter must be 'warn', 'redact', or 'block'")
 
-    use_tee = bool(args.get("use_tee_classifier", False))
+    use_tee = _require_bool(args, "use_tee_classifier", False)
 
     if mode == "redact":
         redacted_text, local_findings = redact_text_secrets(text)
@@ -348,7 +396,7 @@ def _handle_privacy_filter(
         if raw_gateway is not None and not isinstance(raw_gateway, str):
             raise _InvalidParamsError("'gateway' must be a string")
         try:
-            gateway = _resolve_gateway(raw_gateway, default_gateway)
+            gateway = _resolve_gateway(raw_gateway, default_gateway, require_trusted_host=True)
         except ValueError as exc:
             raise _InvalidParamsError(f"invalid gateway URL: {exc}") from exc
         nearai_key = _resolve_optional_api_key()
@@ -396,7 +444,7 @@ def _handle_council_review(
     text = args.get("text")
     if text is not None and not isinstance(text, str):
         raise _InvalidParamsError("'text' must be a string")
-    staged = bool(args.get("staged", False))
+    staged = _require_bool(args, "staged", False)
     diff_range = args.get("diff_range")
     if diff_range is not None and not isinstance(diff_range, str):
         raise _InvalidParamsError("'diff_range' must be a string")
@@ -415,13 +463,13 @@ def _handle_council_review(
     preset = args.get("preset", "frontier")
     if not isinstance(preset, str):
         raise _InvalidParamsError("'preset' must be a string")
-    tee_only = bool(args.get("tee_only", False))
+    tee_only = _require_bool(args, "tee_only", False)
 
     raw_dlp = args.get("dlp_mode")
     if raw_dlp is not None and not isinstance(raw_dlp, str):
         raise _InvalidParamsError("'dlp_mode' must be a string")
-    strict_dlp = bool(args.get("strict_dlp", False))
-    privacy_filter = bool(args.get("privacy_filter", False))
+    strict_dlp = _require_bool(args, "strict_dlp", False)
+    privacy_filter = _require_bool(args, "privacy_filter", False)
 
     raw_timeout = args.get("timeout", 90.0)
     try:
@@ -527,10 +575,14 @@ class McpServer:
         self.tool_handlers = tool_handlers if tool_handlers is not None else _TOOL_HANDLERS
         self.initialized = False
 
-    def _write_message(self, payload: dict[str, Any]) -> None:
+    def _write_message(self, payload: dict[str, Any]) -> bool:
         line = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
-        self.stdout.write(line + "\n")
-        self.stdout.flush()
+        try:
+            self.stdout.write(line + "\n")
+            self.stdout.flush()
+            return True
+        except (BrokenPipeError, OSError):
+            return False
 
     @staticmethod
     def _error_response(req_id: Any, code: int, message: str) -> dict[str, Any]:
@@ -623,9 +675,14 @@ class McpServer:
             if not raw_line:
                 break
             if len(raw_line.encode("utf-8", errors="replace")) > MAX_MCP_LINE_BYTES:
-                self._write_message(
+                # Drain the remainder of the oversized line up to the next newline
+                # so the stream does not desynchronize or emit multiple errors.
+                while raw_line and not raw_line.endswith("\n"):
+                    raw_line = self.stdin.readline(MAX_MCP_LINE_BYTES + 1)
+                if not self._write_message(
                     self._error_response(None, _ERR_INVALID_REQUEST, "Message exceeds 4 MiB limit")
-                )
+                ):
+                    break
                 continue
             stripped = raw_line.strip()
             if not stripped:
@@ -633,12 +690,14 @@ class McpServer:
             try:
                 msg = json.loads(stripped)
             except ValueError as exc:
-                self._write_message(self._error_response(None, _ERR_PARSE, f"Parse error: {exc}"))
+                if not self._write_message(self._error_response(None, _ERR_PARSE, f"Parse error: {exc}")):
+                    break
                 continue
 
             response = self.handle_request(msg)
             if response is not None:
-                self._write_message(response)
+                if not self._write_message(response):
+                    break
         return 0
 
 

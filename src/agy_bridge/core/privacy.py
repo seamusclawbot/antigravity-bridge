@@ -79,7 +79,7 @@ def _is_tee_model(model: dict) -> bool:
     """Canonical TEE eligibility predicate shared by filters, profiles, and pro subcommands."""
     if not isinstance(model, dict):
         return False
-    return bool(model.get("attestable") and provider_trust_class(model) == "tee")
+    return model.get("attestable") is True and provider_trust_class(model) == "tee"
 
 
 def build_model_trust_map(models: list[dict]) -> dict[str, str]:

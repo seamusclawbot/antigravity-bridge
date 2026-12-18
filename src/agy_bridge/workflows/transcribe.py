@@ -165,7 +165,7 @@ def run_transcribe(
             catalog = {"models": []}
 
     resolved_model = require_tee_model(model, catalog, purpose="private audio transcription")
-    resolved_gateway = (gateway or cfg.get("gateway") or DEFAULT_GATEWAY).strip().rstrip("/")
+    resolved_gateway = (gateway or cfg.get("gateway_url") or cfg.get("gateway") or DEFAULT_GATEWAY).strip().rstrip("/")
     _validate_gateway_url(resolved_gateway, allow_lan=False)
     key = api_key if api_key is not None else resolve_api_key(cfg)
 

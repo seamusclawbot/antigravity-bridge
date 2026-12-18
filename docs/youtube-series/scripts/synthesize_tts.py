@@ -86,13 +86,19 @@ def normalize_for_tts(text: str) -> str:
     return out
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, f"Redirect refused ({code})", headers, fp)
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirect)
+_MAX_TTS_RESPONSE_BYTES = 16 * 1024 * 1024
+_SCENE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
 def get_access_token() -> str:
-    env = dict(os.environ)
-    existing = env.get("CLOUDSDK_METRICS_ENVIRONMENT", "")
-    if "datacloud.antigravity" not in existing:
-        env["CLOUDSDK_METRICS_ENVIRONMENT"] = f"{existing} datacloud.antigravity".strip()
     return subprocess.check_output(
-        ["gcloud", "auth", "print-access-token"], env=env, text=True
+        ["gcloud", "auth", "print-access-token"], text=True
     ).strip()
 
 
@@ -124,11 +130,14 @@ def synthesize_mp3(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        with _NO_REDIRECT_OPENER.open(req, timeout=30) as resp:
+            raw = resp.read(_MAX_TTS_RESPONSE_BYTES + 1)
+            if len(raw) > _MAX_TTS_RESPONSE_BYTES:
+                raise RuntimeError("Cloud TTS response exceeded 16 MiB limit")
+            data = json.loads(raw.decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Cloud TTS HTTP {exc.code}: {body}") from exc
+        body = exc.read(4096).decode("utf-8", errors="replace")
+        raise RuntimeError(f"Cloud TTS HTTP {exc.code}: {body[:400]}") from exc
     return base64.b64decode(data["audioContent"])
 
 
@@ -143,7 +152,11 @@ def measure_duration_sec(mp3_path: Path) -> float:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("episode_dir", help="Path to episode dir containing storyboard.json")
-    ap.add_argument("--project", default="antigravity-bridge-gcp")
+    ap.add_argument(
+        "--project",
+        default=os.environ.get("GCP_TTS_PROJECT", ""),
+        help="GCP billing project ID for Cloud TTS (or set GCP_TTS_PROJECT).",
+    )
     ap.add_argument("--voice", default="en-US-Chirp3-HD-Charon")
     ap.add_argument("--fps", type=int, default=30)
     ap.add_argument("--pad-frames", type=int, default=24)
@@ -156,7 +169,18 @@ def main() -> int:
         print(f"Missing {sb_path}", file=sys.stderr)
         return 1
 
+    if not args.project.strip():
+        print("Missing --project (or GCP_TTS_PROJECT environment variable).", file=sys.stderr)
+        return 2
+
     storyboard = json.loads(sb_path.read_text(encoding="utf-8"))
+    seen_ids: set[str] = set()
+    for scene in storyboard.get("scenes", []):
+        sid = str(scene.get("id") or "")
+        if not _SCENE_ID_RE.match(sid) or ".." in sid or sid in seen_ids:
+            print(f"Invalid or duplicate scene id: {sid!r}", file=sys.stderr)
+            return 2
+        seen_ids.add(sid)
     series_root = ep_dir.parent
     ep_slug = ep_dir.name
     audio_dir = series_root / "audio" / ep_slug

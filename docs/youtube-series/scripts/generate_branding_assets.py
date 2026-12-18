@@ -260,7 +260,11 @@ def social_preview_html() -> str:
 
 
 def episode_thumbnail_html(ep_num: str, title: str, subtitle: str, duration: str) -> str:
+    if not ep_num.isdigit() or not (0 <= int(ep_num) <= 99):
+        raise ValueError(f"Invalid episode number: {ep_num!r}")
     badge, accent = EPISODE_THEME.get(ep_num, ("WALKTHROUGH", "#7aa2f7"))
+    safe_ep = html.escape(ep_num)
+    safe_dur = html.escape(duration)
     safe_title = html.escape(title)
     safe_sub = html.escape(subtitle)
     title_size = "62px" if len(title) <= 44 else ("54px" if len(title) <= 58 else "48px")
@@ -322,9 +326,9 @@ def episode_thumbnail_html(ep_num: str, title: str, subtitle: str, duration: str
     <div class="grid-bg"></div>
     <div class="accent-bar"></div>
     <div class="top">
-      <div class="ep-pill">EP {ep_num}</div>
+      <div class="ep-pill">EP {safe_ep}</div>
       <div class="cat-pill">{badge}</div>
-      <div class="dur">{duration}</div>
+      <div class="dur">{safe_dur}</div>
     </div>
     <div class="mid">
       <h1>{safe_title}</h1>

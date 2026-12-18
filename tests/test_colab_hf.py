@@ -880,6 +880,80 @@ class TestColabListHf(unittest.TestCase):
         rc_off = nearai_agy.main(["colab", "list-hf", "--offline"])
         self.assertEqual(rc_off, 1)
 
+    def test_hf_config_redirect_strips_token_and_blocks_untrusted_host(self):
+        import urllib.error
+
+        seen_reqs = []
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n=-1):
+                return b'{"hidden_size": 1024}'
+
+        def fake_open(req, timeout=15):
+            seen_reqs.append((req.full_url, req.get_header("Authorization")))
+            if len(seen_reqs) == 1:
+                raise urllib.error.HTTPError(
+                    req.full_url, 302, "Found",
+                    {"Location": "https://cdn-lfs.hf.co/obj/config.json"},
+                    None,
+                )
+            return _FakeResp()
+
+        with mock.patch.object(colab_hf._NO_REDIRECT_OPENER, "open", side_effect=fake_open):
+            cfg = colab_hf.fetch_hf_config("Qwen/Qwen2.5-0.5B", hf_token="test-token-value")
+        self.assertEqual(cfg["hidden_size"], 1024)
+        self.assertEqual(seen_reqs[0][1], "Bearer test-token-value")
+        self.assertIsNone(seen_reqs[1][1])
+
+        def fake_evil_redirect(req, timeout=15):
+            raise urllib.error.HTTPError(
+                req.full_url, 302, "Found",
+                {"Location": "https://evil.example.com/steal"},
+                None,
+            )
+
+        with mock.patch.object(colab_hf._NO_REDIRECT_OPENER, "open", side_effect=fake_evil_redirect):
+            with self.assertRaises(RuntimeError):
+                colab_hf.fetch_hf_config("Qwen/Qwen2.5-0.5B", hf_token="test-token-value")
+
+    def test_search_hf_models_omits_token_for_non_hf_host_and_handles_bad_fields(self):
+        seen_auth = []
+
+        class _FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n=-1):
+                return json.dumps([
+                    {"id": "Qwen/Qwen2.5-7B", "downloads": "not-a-number", "likes": None, "gated": "false"}
+                ]).encode("utf-8")
+
+        def fake_open(req, timeout=20):
+            seen_auth.append(req.get_header("Authorization"))
+            return _FakeResp()
+
+        with mock.patch.object(colab_hf._NO_REDIRECT_OPENER, "open", side_effect=fake_open):
+            models = colab_hf.search_hf_models(
+                search="Qwen",
+                open_only=True,
+                hf_token="test-token-value",
+                base_url="https://mirror.example.com",
+            )
+        self.assertEqual(seen_auth, [None])
+        self.assertEqual(len(models), 1)
+        self.assertEqual(models[0]["downloads"], 0)
+        self.assertEqual(models[0]["likes"], 0)
+        self.assertFalse(models[0]["gated"])
+
 
 if __name__ == "__main__":
     unittest.main()

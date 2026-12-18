@@ -333,3 +333,56 @@ def test_cli_mcp_serve_print_config_and_invalid_gateway(capsys):
 
     rc_bad = cli_main.main(["mcp-serve", "--gateway", "http://evil.example.com"])
     assert rc_bad == 2
+
+
+def test_mcp_audit_hardening_gateway_framing_and_booleans():
+    # 1. Untrusted client-supplied gateway is rejected when attaching credentials
+    bad_gw = _run_stdio(
+        [
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 10,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "privacy_filter",
+                        "arguments": {
+                            "text": "hello",
+                            "use_tee_classifier": True,
+                            "gateway": "https://evil.example.com/v1",
+                        },
+                    },
+                }
+            )
+        ]
+    )[0]
+    assert bad_gw["error"]["code"] == -32602
+    assert "not allowed" in bad_gw["error"]["message"]
+
+    # 2. String "false" for boolean flag is rejected instead of coercing to True
+    bad_bool = _run_stdio(
+        [
+            json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 11,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "privacy_filter",
+                        "arguments": {"text": "hello", "use_tee_classifier": "false"},
+                    },
+                }
+            )
+        ]
+    )[0]
+    assert bad_bool["error"]["code"] == -32602
+    assert "boolean" in bad_bool["error"]["message"]
+
+    # 3. Oversized line is drained to the next newline (exactly one error, followed by valid ping)
+    oversized = "x" * (mcp_server.MAX_MCP_LINE_BYTES + 200)
+    ping = json.dumps({"jsonrpc": "2.0", "id": 12, "method": "ping"})
+    resps = _run_stdio([oversized, ping])
+    assert len(resps) == 2
+    assert resps[0]["error"]["code"] == -32600
+    assert resps[1]["id"] == 12
+    assert resps[1]["result"] == {}
