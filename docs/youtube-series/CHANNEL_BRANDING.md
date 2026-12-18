@@ -1,7 +1,7 @@
 # Antigravity Bridge — YouTube Channel Setup & Branding Kit
 
 > **YouTube Studio:** `https://studio.youtube.com/channel/UCyFxxVD-p82WPIpWLJ_de_w/editing/profile`  
-> **Account:** `seamusclawbot@gmail.com`  
+> **Channel Handle:** `@antigravity-bridge`  
 > **Generated Visuals (local, gitignored):**
 > - Avatar (`800×800`): `docs/youtube-series/renders/branding/channel-avatar-800x800.png`
 > - Banner (`2560×1440`, safe-zone centered): `docs/youtube-series/renders/branding/channel-banner-2560x1440.png`
