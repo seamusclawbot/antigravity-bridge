@@ -1304,6 +1304,8 @@ def main(argv=None) -> int:
     p_mcp.add_argument("--gateway", help="override default NEAR AI gateway URL")
     p_mcp.add_argument("--local-url", dest="local_url", help="local OpenAI-compatible URL for local:* council models")
     p_mcp.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow private/LAN IP URLs for --local-url")
+    p_mcp.add_argument("--enable-swarm-tools", dest="enable_swarm_tools", action="store_true", help="opt-in: expose quota_status and root-jailed semantic_search tools")
+    p_mcp.add_argument("--search-root", dest="search_root", help="root directory jail for semantic_search when --enable-swarm-tools is set")
     p_mcp.add_argument("--print-config", dest="print_config", action="store_true", help="print ready-to-paste mcpServers JSON snippet and exit")
     p_mcp.set_defaults(func=cmd_mcp_serve)
 

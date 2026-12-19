@@ -7,7 +7,13 @@ for external coding tools (Codex CLI, Claude Code, Cursor, Zed, Antigravity).
 from __future__ import annotations
 
 import json
+import math
+import os
+import sqlite3
+import stat
 import sys
+import time
+import urllib.parse
 from pathlib import Path
 from typing import Any, Callable, TextIO
 
@@ -19,6 +25,7 @@ from agy_bridge.attestation.evidence import (
 )
 from agy_bridge.core.catalog import load_catalog, resolve_api_key
 from agy_bridge.core.config import DEFAULT_GATEWAY, _validate_gateway_url, load_config
+from agy_bridge.core.ledger import record_ledger_entry
 from agy_bridge.core.privacy import (
     DEFAULT_PRIVACY_FILTER_MODEL,
     check_privacy_filter_tee,
@@ -26,17 +33,30 @@ from agy_bridge.core.privacy import (
     redact_text_secrets,
     scan_text_for_secrets,
 )
+from agy_bridge.core.quota import collect_quota_snapshot
 from agy_bridge.workflows.council import (
     COUNCIL_PRESETS,
     collect_review_input,
     format_council_markdown,
+    require_tee_model,
     resolve_council_panel,
     run_council,
+)
+from agy_bridge.workflows.search import (
+    DEFAULT_EMBED_MODEL,
+    DEFAULT_INDEX_FILENAME,
+    DEFAULT_RERANK_MODEL,
+    cosine_similarity,
+    fetch_embeddings,
+    rerank_documents,
 )
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
 SUPPORTED_PROTOCOL_VERSIONS = frozenset({"2024-11-05", "2025-03-26"})
 MAX_MCP_LINE_BYTES = 4 * 1024 * 1024  # 4 MiB per JSON-RPC message
+MAX_MCP_INDEX_BYTES = 50 * 1024 * 1024  # 50 MiB SQLite index cap
+MAX_MCP_INDEX_CHUNKS = 10_000
+MAX_MCP_SEARCH_RESPONSE_BYTES = 32 * 1024  # 32 KiB returned payload cap
 
 # JSON-RPC 2.0 standard error codes
 _ERR_PARSE = -32700
@@ -136,7 +156,28 @@ def _load_offline_catalog() -> dict[str, Any]:
 # Tool Definitions (MCP tools/list)
 # ---------------------------------------------------------------------------
 
-_TOOL_DEFS: list[dict[str, Any]] = [
+def _require_int(args: dict[str, Any], key: str, default: int, lo: int, hi: int) -> int:
+    if key not in args or args[key] is None:
+        return default
+    val = args[key]
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise _InvalidParamsError(f"'{key}' must be an integer")
+    return max(lo, min(hi, val))
+
+
+def _require_timeout(args: dict[str, Any], key: str, default: float, lo: float, hi: float) -> float:
+    if key not in args or args[key] is None:
+        return default
+    val = args[key]
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        raise _InvalidParamsError(f"'{key}' must be a number")
+    fval = float(val)
+    if not math.isfinite(fval):
+        raise _InvalidParamsError(f"'{key}' must be a finite number")
+    return max(lo, min(hi, fval))
+
+
+_BASE_TOOL_DEFS: list[dict[str, Any]] = [
     {
         "name": "tee_attestation_preflight",
         "description": (
@@ -284,6 +325,97 @@ _TOOL_DEFS: list[dict[str, Any]] = [
         },
     },
 ]
+
+_SWARM_TOOL_DEFS: list[dict[str, Any]] = [
+    {
+        "name": "quota_status",
+        "description": (
+            "Read-only unified quota and local usage ledger snapshot from sanctioned CLIs "
+            "(agy, colab, grok) and optional local endpoints. Exposes zero credentials or raw stderr."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "include_local": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Probe configured local OpenAI-compatible endpoints.",
+                },
+                "offline": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Skip external CLI/network probes and return offline ledger stats only.",
+                },
+                "timeout": {
+                    "type": "number",
+                    "default": 8.0,
+                    "description": "Total probe deadline in seconds (clamped 1.0-15.0).",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "semantic_search",
+        "description": (
+            "Query a pre-built local SQLite semantic code index (read-only on disk, strictly "
+            "root-jailed to server --search-root) using a remote NEAR AI TEE embedding call "
+            "and opt-in TEE reranking. Note: makes a billable remote TEE API call."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "description": "Semantic search query (1-2000 characters).",
+                },
+                "subpath": {
+                    "type": "string",
+                    "default": ".",
+                    "description": "Relative directory inside --search-root containing .agy_search_index.sqlite.",
+                },
+                "top_k": {
+                    "type": "integer",
+                    "default": 5,
+                    "minimum": 1,
+                    "maximum": 20,
+                    "description": "Maximum results to return (clamped 1-20).",
+                },
+                "candidates": {
+                    "type": "integer",
+                    "default": 20,
+                    "minimum": 1,
+                    "maximum": 50,
+                    "description": "Top cosine candidates considered before optional rerank (clamped 1-50).",
+                },
+                "use_rerank": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Opt-in TEE reranking (additional billable TEE API call).",
+                },
+                "max_chunk_chars": {
+                    "type": "integer",
+                    "default": 1200,
+                    "minimum": 100,
+                    "maximum": 4000,
+                    "description": "Maximum characters per chunk before rerank/return (clamped 100-4000).",
+                },
+                "timeout": {
+                    "type": "number",
+                    "default": 30.0,
+                    "description": "Remote TEE request timeout in seconds (clamped 1.0-60.0).",
+                },
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    },
+]
+
+# Backwards-compatible alias for the default 3-tool surface.
+_TOOL_DEFS: list[dict[str, Any]] = list(_BASE_TOOL_DEFS)
 
 
 # ---------------------------------------------------------------------------
@@ -440,6 +572,7 @@ def _handle_council_review(
     default_gateway: str | None = None,
     local_url: str | None = None,
     allow_lan: bool = False,
+    **_unused: Any,
 ) -> dict[str, Any]:
     text = args.get("text")
     if text is not None and not isinstance(text, str):
@@ -540,11 +673,294 @@ def _handle_council_review(
     return _tool_text_result(format_council_markdown(report))
 
 
-_TOOL_HANDLERS: dict[str, Callable[..., dict[str, Any]]] = {
+_QUOTA_ALLOWED_KEYS = frozenset({"include_local", "offline", "timeout"})
+_SEARCH_ALLOWED_KEYS = frozenset({
+    "query",
+    "subpath",
+    "top_k",
+    "candidates",
+    "use_rerank",
+    "max_chunk_chars",
+    "timeout",
+})
+_EXPECTED_CHUNK_COLUMNS = frozenset({"path", "start_line", "end_line", "content", "embedding_json"})
+
+
+def _handle_quota_status(
+    args: dict[str, Any],
+    **_unused: Any,
+) -> dict[str, Any]:
+    extra = sorted(set(args.keys()) - _QUOTA_ALLOWED_KEYS)
+    if extra:
+        raise _InvalidParamsError(f"Unexpected parameter(s) for quota_status: {', '.join(extra)}")
+    include_local = _require_bool(args, "include_local", False)
+    offline = _require_bool(args, "offline", False)
+    timeout = _require_timeout(args, "timeout", 8.0, 1.0, 15.0)
+    snapshot = collect_quota_snapshot(
+        include_local=include_local,
+        offline=offline,
+        timeout=timeout,
+    )
+    return _tool_text_result(snapshot)
+
+
+def _resolve_jailed_index_db(search_root: Path | None, raw_subpath: str) -> Path:
+    if "\x00" in raw_subpath:
+        raise _InvalidParamsError("'subpath' must not contain null bytes")
+    sub = raw_subpath.strip() or "."
+    if sub.startswith(("/", "\\")) or Path(sub).is_absolute():
+        raise _InvalidParamsError("'subpath' must be a relative path inside --search-root")
+
+    # Check both POSIX and native path parts to block '..' traversal.
+    parts = [p for p in Path(sub).parts if p not in ("", ".")]
+    if any(p == ".." for p in parts) or ".." in sub.replace("\\", "/").split("/"):
+        raise _InvalidParamsError("'subpath' must not contain '..' traversal segments")
+
+    root = (search_root or Path.cwd()).expanduser().resolve()
+    cur = root
+    for part in parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise _InvalidParamsError("'subpath' must not traverse symlinks")
+
+    resolved_dir = cur.resolve()
+    try:
+        resolved_dir.relative_to(root)
+    except ValueError as exc:
+        raise _InvalidParamsError("'subpath' resolves outside --search-root") from exc
+
+    if not resolved_dir.is_dir():
+        raise _InvalidParamsError("Target search directory does not exist")
+
+    db_path = resolved_dir / DEFAULT_INDEX_FILENAME
+    try:
+        st = os.lstat(db_path)
+    except FileNotFoundError as exc:
+        raise _InvalidParamsError(
+            f"Search index not found ({DEFAULT_INDEX_FILENAME}); run `agy-bridge search index` first"
+        ) from exc
+    except OSError as exc:
+        raise _InvalidParamsError(f"Unable to access search index: {redact_secrets(str(exc))}") from exc
+
+    if stat.S_ISLNK(st.st_mode):
+        raise _InvalidParamsError("Search index must not be a symlink")
+    if not stat.S_ISREG(st.st_mode):
+        raise _InvalidParamsError("Search index must be a regular file")
+    if st.st_size > MAX_MCP_INDEX_BYTES:
+        raise _InvalidParamsError(
+            f"Search index exceeds {MAX_MCP_INDEX_BYTES // (1024 * 1024)} MiB MCP safety limit"
+        )
+    return db_path
+
+
+def _cap_search_response_payload(payload: dict[str, Any], max_bytes: int = MAX_MCP_SEARCH_RESPONSE_BYTES) -> str:
+    text = json.dumps(payload, indent=2, sort_keys=True)
+    if len(text.encode("utf-8")) <= max_bytes:
+        return text
+
+    results = list(payload.get("results") or [])
+    trimmed = dict(payload)
+    trimmed["results"] = results
+    trimmed["response_truncated"] = True
+
+    # First drop trailing results until under budget.
+    while results and len(json.dumps(trimmed, indent=2, sort_keys=True).encode("utf-8")) > max_bytes:
+        results.pop()
+
+    # If a single remaining result is still too large, shrink its content.
+    if results and len(json.dumps(trimmed, indent=2, sort_keys=True).encode("utf-8")) > max_bytes:
+        item = dict(results[0])
+        content = str(item.get("content") or "")
+        while content and len(json.dumps(trimmed, indent=2, sort_keys=True).encode("utf-8")) > max_bytes:
+            content = content[: max(0, len(content) // 2)]
+            item["content"] = content
+            item["truncated"] = True
+            results[0] = item
+
+    text = json.dumps(trimmed, indent=2, sort_keys=True)
+    if len(text.encode("utf-8")) > max_bytes:
+        results.clear()
+        text = json.dumps(trimmed, indent=2, sort_keys=True)
+    return text
+
+
+def _handle_semantic_search(
+    args: dict[str, Any],
+    *,
+    default_gateway: str | None = None,
+    search_root: Path | None = None,
+    **_unused: Any,
+) -> dict[str, Any]:
+    extra = sorted(set(args.keys()) - _SEARCH_ALLOWED_KEYS)
+    if extra:
+        raise _InvalidParamsError(f"Unexpected parameter(s) for semantic_search: {', '.join(extra)}")
+
+    raw_query = args.get("query")
+    if not isinstance(raw_query, str):
+        raise _InvalidParamsError("'query' is required and must be a string")
+    clean_query = raw_query.strip()
+    if not clean_query or len(clean_query) > 2000:
+        raise _InvalidParamsError("'query' must be between 1 and 2000 characters")
+
+    raw_subpath = args.get("subpath", ".")
+    if not isinstance(raw_subpath, str):
+        raise _InvalidParamsError("'subpath' must be a string")
+
+    top_k = _require_int(args, "top_k", 5, 1, 20)
+    candidates = _require_int(args, "candidates", 20, 1, 50)
+    use_rerank = _require_bool(args, "use_rerank", False)
+    max_chunk_chars = _require_int(args, "max_chunk_chars", 1200, 100, 4000)
+    timeout = _require_timeout(args, "timeout", 30.0, 1.0, 60.0)
+
+    # 1–2. Root-jail subpath and stat DB (symlink/type/size) BEFORE SQLite or network.
+    db_path = _resolve_jailed_index_db(search_root, raw_subpath)
+
+    # 3–4. Open SQLite strictly read-only, validate schema, and enforce row cap BEFORE fetchall/network.
+    uri = f"file:{urllib.parse.quote(str(db_path), safe='/')}?mode=ro"
+    try:
+        conn = sqlite3.connect(uri, uri=True)
+    except sqlite3.Error as exc:
+        raise _InvalidParamsError(f"Unable to open search index read-only: {redact_secrets(str(exc))}") from exc
+
+    try:
+        try:
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(chunks)").fetchall()}
+        except sqlite3.Error as exc:
+            raise _InvalidParamsError(f"Invalid search index database: {redact_secrets(str(exc))}") from exc
+        if not _EXPECTED_CHUNK_COLUMNS.issubset(cols):
+            raise _InvalidParamsError("Search index is missing required 'chunks' table schema")
+
+        row_count = int(conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
+        if row_count > MAX_MCP_INDEX_CHUNKS:
+            raise _InvalidParamsError(
+                f"Search index has {row_count} chunks, exceeding MCP limit of {MAX_MCP_INDEX_CHUNKS}"
+            )
+
+        # 5. Validate trusted gateway & TEE models BEFORE any remote network call.
+        try:
+            gateway_url = _resolve_gateway(None, default_gateway, require_trusted_host=True)
+        except ValueError as exc:
+            raise _InvalidParamsError(f"invalid gateway URL: {exc}") from exc
+
+        catalog = _load_offline_catalog()
+        try:
+            resolved_embed = require_tee_model(
+                DEFAULT_EMBED_MODEL, catalog, purpose="private semantic search (embed)"
+            )
+            resolved_rerank = require_tee_model(
+                DEFAULT_RERANK_MODEL, catalog, purpose="private semantic search (rerank)"
+            )
+        except ValueError as exc:
+            raise _InvalidParamsError(str(exc)) from exc
+
+        rows = conn.execute(
+            "SELECT path, start_line, end_line, content, embedding_json FROM chunks"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    t0 = time.monotonic()
+    nearai_key = _resolve_optional_api_key()
+    req_timeout = max(1, int(math.ceil(timeout)))
+    q_vecs, q_tokens = fetch_embeddings(
+        [clean_query],
+        model=resolved_embed,
+        gateway=gateway_url,
+        api_key=nearai_key,
+        timeout=req_timeout,
+        catalog=catalog,
+    )
+    q_vec = q_vecs[0]
+    try:
+        record_ledger_entry(resolved_embed, q_tokens, 0, caller="mcp semantic_search", peer="nearai")
+    except Exception:
+        pass
+
+    scored: list[dict[str, Any]] = []
+    for path_s, s_line, e_line, content, emb_json in rows:
+        try:
+            vec = json.loads(emb_json)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        sim = cosine_similarity(q_vec, vec)
+        scored.append({
+            "path": str(path_s),
+            "start_line": int(s_line),
+            "end_line": int(e_line),
+            "content": str(content),
+            "cosine_score": round(sim, 6),
+            "score": round(sim, 6),
+        })
+
+    scored.sort(key=lambda r: r["cosine_score"], reverse=True)
+    top_cands = scored[:candidates]
+
+    # 6. Bound chunk content BEFORE optional reranking.
+    for item in top_cands:
+        if len(item["content"]) > max_chunk_chars:
+            item["content"] = item["content"][:max_chunk_chars]
+            item["truncated"] = True
+
+    reranked = False
+    rerank_warning = ""
+    if use_rerank and top_cands:
+        docs = [f"{c['path']}:{c['start_line']}-{c['end_line']}\n{c['content']}" for c in top_cands]
+        try:
+            ranked_pairs, rerank_tokens = rerank_documents(
+                clean_query,
+                docs,
+                model=resolved_rerank,
+                top_n=top_k,
+                gateway=gateway_url,
+                api_key=nearai_key,
+                timeout=req_timeout,
+                catalog=catalog,
+            )
+            if ranked_pairs:
+                reranked = True
+                try:
+                    record_ledger_entry(
+                        resolved_rerank, rerank_tokens, 0, caller="mcp semantic_search rerank", peer="nearai"
+                    )
+                except Exception:
+                    pass
+                reordered: list[dict[str, Any]] = []
+                for idx, rel_score in ranked_pairs:
+                    item = dict(top_cands[idx])
+                    item["rerank_score"] = round(rel_score, 6)
+                    item["score"] = round(rel_score, 6)
+                    reordered.append(item)
+                top_cands = reordered
+        except RuntimeError as exc:
+            rerank_warning = redact_secrets(str(exc))
+
+    payload: dict[str, Any] = {
+        "ok": True,
+        "query": clean_query,
+        "embed_model": resolved_embed,
+        "rerank_model": resolved_rerank if reranked else None,
+        "reranked": reranked,
+        "rerank_warning": rerank_warning or None,
+        "tee": True,
+        "total_chunks_searched": len(rows),
+        "results": top_cands[:top_k],
+        "elapsed_s": round(time.monotonic() - t0, 3),
+    }
+    return _tool_text_result(_cap_search_response_payload(payload))
+
+
+_BASE_TOOL_HANDLERS: dict[str, Callable[..., dict[str, Any]]] = {
     "tee_attestation_preflight": _handle_tee_attestation_preflight,
     "privacy_filter": _handle_privacy_filter,
     "council_review": _handle_council_review,
 }
+
+_SWARM_TOOL_HANDLERS: dict[str, Callable[..., dict[str, Any]]] = {
+    "quota_status": _handle_quota_status,
+    "semantic_search": _handle_semantic_search,
+}
+
+_TOOL_HANDLERS: dict[str, Callable[..., dict[str, Any]]] = dict(_BASE_TOOL_HANDLERS)
 
 
 # ---------------------------------------------------------------------------
@@ -564,6 +980,8 @@ class McpServer:
         default_gateway: str | None = None,
         local_url: str | None = None,
         allow_lan: bool = False,
+        enable_swarm_tools: bool = False,
+        search_root: Path | None = None,
         tool_handlers: dict[str, Callable[..., dict[str, Any]]] | None = None,
     ) -> None:
         self.stdin = stdin if stdin is not None else sys.stdin
@@ -572,7 +990,14 @@ class McpServer:
         self.default_gateway = default_gateway
         self.local_url = local_url
         self.allow_lan = allow_lan
-        self.tool_handlers = tool_handlers if tool_handlers is not None else _TOOL_HANDLERS
+        self.enable_swarm_tools = bool(enable_swarm_tools)
+        self.search_root = Path(search_root).expanduser().resolve() if search_root is not None else None
+        if tool_handlers is not None:
+            self.tool_handlers = tool_handlers
+        elif self.enable_swarm_tools:
+            self.tool_handlers = {**_BASE_TOOL_HANDLERS, **_SWARM_TOOL_HANDLERS}
+        else:
+            self.tool_handlers = dict(_BASE_TOOL_HANDLERS)
         self.initialized = False
 
     def _write_message(self, payload: dict[str, Any]) -> bool:
@@ -637,12 +1062,19 @@ class McpServer:
             return {"jsonrpc": "2.0", "id": req_id, "result": {}}
 
         if method == "tools/list":
-            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": _TOOL_DEFS}}
+            tools = (
+                _BASE_TOOL_DEFS + _SWARM_TOOL_DEFS
+                if self.enable_swarm_tools
+                else _BASE_TOOL_DEFS
+            )
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": tools}}
 
         if method == "tools/call":
             tool_name = params.get("name")
             if not isinstance(tool_name, str) or not tool_name:
                 return self._error_response(req_id, _ERR_INVALID_PARAMS, "Missing tool 'name'")
+            if not self.enable_swarm_tools and tool_name in _SWARM_TOOL_HANDLERS:
+                return self._error_response(req_id, _ERR_INVALID_PARAMS, f"Unknown tool: {tool_name}")
             handler = self.tool_handlers.get(tool_name)
             if handler is None:
                 return self._error_response(req_id, _ERR_INVALID_PARAMS, f"Unknown tool: {tool_name}")
@@ -659,6 +1091,7 @@ class McpServer:
                     default_gateway=self.default_gateway,
                     local_url=self.local_url,
                     allow_lan=self.allow_lan,
+                    search_root=self.search_root,
                 )
             except _InvalidParamsError as exc:
                 return self._error_response(req_id, _ERR_INVALID_PARAMS, str(exc))
@@ -701,13 +1134,22 @@ class McpServer:
         return 0
 
 
-def format_mcp_client_config() -> dict[str, Any]:
+def format_mcp_client_config(
+    *,
+    enable_swarm_tools: bool = False,
+    search_root: str | None = None,
+) -> dict[str, Any]:
     """Return a ready-to-paste MCP server configuration snippet."""
+    args = ["mcp-serve"]
+    if enable_swarm_tools:
+        args.append("--enable-swarm-tools")
+        if search_root:
+            args.extend(["--search-root", str(search_root)])
     return {
         "mcpServers": {
             "agy-bridge": {
                 "command": "agy-bridge",
-                "args": ["mcp-serve"],
+                "args": args,
             }
         }
     }
@@ -715,8 +1157,20 @@ def format_mcp_client_config() -> dict[str, Any]:
 
 def cmd_mcp_serve(args) -> int:
     """CLI handler for `agy-bridge mcp-serve`."""
+    enable_swarm_tools = bool(getattr(args, "enable_swarm_tools", False))
+    raw_search_root = getattr(args, "search_root", None)
+    search_root_str = str(raw_search_root).strip() if raw_search_root else None
+
     if getattr(args, "print_config", False):
-        print(json.dumps(format_mcp_client_config(), indent=2))
+        print(
+            json.dumps(
+                format_mcp_client_config(
+                    enable_swarm_tools=enable_swarm_tools,
+                    search_root=search_root_str,
+                ),
+                indent=2,
+            )
+        )
         return 0
 
     raw_gateway = getattr(args, "gateway", None)
@@ -727,9 +1181,12 @@ def cmd_mcp_serve(args) -> int:
             print(f"error: invalid --gateway URL: {exc}", file=sys.stderr)
             return 2
 
+    search_root_path = Path(search_root_str).expanduser().resolve() if search_root_str else None
     server = McpServer(
         default_gateway=raw_gateway,
         local_url=getattr(args, "local_url", None),
         allow_lan=bool(getattr(args, "allow_lan", False)),
+        enable_swarm_tools=enable_swarm_tools,
+        search_root=search_root_path,
     )
     return server.serve()

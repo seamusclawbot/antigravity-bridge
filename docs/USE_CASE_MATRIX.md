@@ -152,8 +152,9 @@ Reconciled against `agy_bridge.cli.main` (`31` canonical top-level commands + `4
   - *6 Delegation Helpers:* `nearai-agent-runner`, `nearai-models`, `nearai-run-{cheap,frontier,tee,workhorse}` → UC01/UC04/UC07/UC10.
   - *3 Attestation Helpers:* `nearai-attest`, `nearai-verify-chat`, `nearai-private-check` → UC07.
   - *1 Gitignored Local Script:* `bin/nearai-custom` (in `.gitignore`; targets user `custom` profile — not part of shipped profiles).
-- **Outbound MCP Tools (`workflows/mcp_server.py`, 3):**
-  - `tee_attestation_preflight` (UC07, UC12), `privacy_filter` (UC09, UC12), `council_review` (UC03, UC12).
+- **Outbound MCP Tools (`workflows/mcp_server.py`, 3 default + 2 opt-in):**
+  - Default (3): `tee_attestation_preflight` (UC07, UC12), `privacy_filter` (UC09, UC12), `council_review` (UC03, UC12).
+  - Opt-in (`--enable-swarm-tools`, 2): `quota_status` (UC10, UC12), `semantic_search` (UC08, UC12 — read-only, root-jailed to `--search-root`).
 
 ---
 
