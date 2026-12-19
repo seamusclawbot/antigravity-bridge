@@ -78,9 +78,9 @@
 
 ## Section 3 — Complete Surface Reconciliation Table
 
-Reconciled against `agy_bridge.cli.main` (`30` canonical top-level commands + `4` aliases = `34`), `33` nested subcommands, `7` `connect` presets, `5` profiles, `5` generated plugin families (`11` agents, `18` skills), `24` tracked `bin/` scripts (+`1` gitignored), and `3` MCP tools.
+Reconciled against `agy_bridge.cli.main` (`31` canonical top-level commands + `4` aliases = `35`), `33` nested subcommands, `7` `connect` presets, `5` profiles, `5` generated plugin families (`11` agents, `18` skills), `24` tracked `bin/` scripts (+`1` gitignored), and `3` MCP tools.
 
-### 3.1 Top-Level CLI Commands (34 Total: 30 Canonical + 4 Compatibility Aliases)
+### 3.1 Top-Level CLI Commands (35 Total: 31 Canonical + 4 Compatibility Aliases)
 
 | Command | Mapping | Category | Notes |
 | :--- | :--- | :--- | :--- |
@@ -105,7 +105,8 @@ Reconciled against `agy_bridge.cli.main` (`30` canonical top-level commands + `4
 | `systems-test` | UC11 | Canonical | Multi-worker full catalog/profile proxy compatibility matrix |
 | `test-systems` | Legacy / Compat Alias | Alias | Alias for `systems-test` |
 | `pro` | UC01, UC04, UC07, UC10 | Canonical (Nested: 9) | Hybrid orchestrator plugin & specialist runner suite |
-| `ledger` | UC10 | Canonical | Unified cross-peer token, catalog-cost & local-savings ledger |
+| `ledger` | UC10 | Canonical | Unified cross-peer token, catalog-cost & local-savings ledger (`--by-peer`, `--by-worktree`, `--session`) |
+| `quota` | UC05, UC10 | Canonical | Live sanctioned CLI quota telemetry (`agy`, `colab`, `grok`), ledger summary & snapshot diffing |
 | `council` | UC03 | Canonical | Concurrent 2–4 model adversarial review + consensus synthesis |
 | `diff-review` | UC03 | Canonical | Git diff (`--staged`, `--diff`, `--range`, `--diff-file`) council entry point |
 | `mcp-serve` | UC12 | Canonical | Stdlib JSON-RPC 2.0 stdio MCP server (`--print-config`) |

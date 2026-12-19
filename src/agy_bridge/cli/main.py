@@ -58,6 +58,7 @@ from agy_bridge.core.launchers import (
     resolve_target_executable, verify_launcher,
 )
 from agy_bridge.core.ledger import cmd_ledger, cmd_pro_ledger, get_ledger_health
+from agy_bridge.core.quota import DEFAULT_QUOTA_TIMEOUT, cmd_quota
 from agy_bridge.workflows.council import COUNCIL_PRESETS, cmd_council, cmd_diff_review
 from agy_bridge.workflows.mcp_server import cmd_mcp_serve
 from agy_bridge.workflows.search import DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, cmd_search
@@ -1226,6 +1227,8 @@ def main(argv=None) -> int:
 
     p_pro_led = pro_sub.add_parser("ledger", parents=[common], help="display subagent token usage and spending ledger")
     p_pro_led.add_argument("--by-peer", action="store_true", help="aggregate spend and estimated savings by peer")
+    p_pro_led.add_argument("--by-worktree", action="store_true", help="aggregate spend and estimated savings by worktree")
+    p_pro_led.add_argument("--session", metavar="ID", help="filter entries by session_id")
     p_pro_led.add_argument("--since", metavar="WINDOW", help="filter entries (e.g. 30d, 24h, YYYY-MM-DD, all)")
     p_pro_led.add_argument("--json", dest="json_out", action="store_true", help="dump ledger records as JSON")
     p_pro_led.add_argument("--clear", action="store_true", help="reset/clear the usage ledger")
@@ -1233,10 +1236,20 @@ def main(argv=None) -> int:
 
     p_ledger = sub.add_parser("ledger", parents=[common], help="display unified cross-peer token usage, spend, and local savings")
     p_ledger.add_argument("--by-peer", action="store_true", help="aggregate spend and estimated local savings by peer")
+    p_ledger.add_argument("--by-worktree", action="store_true", help="aggregate spend and estimated local savings by worktree")
+    p_ledger.add_argument("--session", metavar="ID", help="filter entries by session_id")
     p_ledger.add_argument("--since", metavar="WINDOW", help="filter entries (e.g. 30d, 24h, YYYY-MM-DD, all)")
     p_ledger.add_argument("--json", dest="json_out", action="store_true", help="emit structured JSON summary and entries")
     p_ledger.add_argument("--clear", action="store_true", help="reset/clear the usage ledger")
     p_ledger.set_defaults(func=cmd_ledger)
+
+    p_quota = sub.add_parser("quota", parents=[common], help="inspect live sanctioned quotas and local usage/savings ledger")
+    p_quota.add_argument("--json", dest="json_out", action="store_true", help="emit quota snapshot as JSON")
+    p_quota.add_argument("--check-local", dest="check_local", action="store_true", help="probe configured local/LAN OpenAI-compatible endpoints")
+    p_quota.add_argument("--timeout", type=float, default=DEFAULT_QUOTA_TIMEOUT, help=f"total probe timeout in seconds (default: {DEFAULT_QUOTA_TIMEOUT:g})")
+    p_quota.add_argument("--save-snapshot", dest="save_snapshot", metavar="PATH", help="atomically save quota snapshot JSON (mode 0600)")
+    p_quota.add_argument("--diff-snapshot", dest="diff_snapshot", metavar="PATH", help="diff current snapshot against a saved baseline JSON")
+    p_quota.set_defaults(func=cmd_quota)
 
     def _add_council_flags(p):
         p.add_argument("--preset", choices=sorted(COUNCIL_PRESETS), default="frontier",

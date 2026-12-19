@@ -2,12 +2,22 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
+import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl as _fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    _fcntl = None
 
 from agy_bridge.attestation.evidence import redact_secrets
 from agy_bridge.core.catalog import load_catalog
@@ -22,6 +32,9 @@ from agy_bridge.core.config import (
 )
 
 _LEDGER_WARN_LOCK = threading.Lock()
+_LEDGER_IO_LOCK = threading.Lock()
+_WORKTREE_LOCK = threading.Lock()
+_WORKTREE_CACHE: dict[str, tuple[str | None, str | None]] = {}
 _LEDGER_DROPPED_RECORDS = 0
 _LAST_LEDGER_WARN_AT = 0.0
 
@@ -102,6 +115,83 @@ def parse_since_cutoff(since: str | None, *, now: float | None = None) -> float 
         ) from exc
 
 
+@contextmanager
+def _ledger_lock(path: Path):
+    """Serialize ledger appends across threads and processes via a sidecar lock file."""
+    lock_path = path.with_name(path.name + ".lock")
+    lock_path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    with _LEDGER_IO_LOCK:
+        fd = os.open(str(lock_path), flags, 0o600)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise OSError(f"refusing to lock non-regular file: {lock_path}")
+            try:
+                os.fchmod(fd, 0o600)
+            except OSError:
+                pass
+            if _fcntl is not None:
+                _fcntl.flock(fd, _fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if _fcntl is not None:
+                    try:
+                        _fcntl.flock(fd, _fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+        finally:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def _detect_process_worktree() -> tuple[str | None, str | None]:
+    """Lazily detect and cache the process-local git worktree basename and branch."""
+    cwd = os.getcwd()
+    with _WORKTREE_LOCK:
+        if cwd in _WORKTREE_CACHE:
+            return _WORKTREE_CACHE[cwd]
+
+    worktree: str | None = None
+    branch: str | None = None
+    try:
+        top_proc = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+        if top_proc.returncode == 0:
+            raw_top = (top_proc.stdout or "").strip()
+            if raw_top:
+                worktree = Path(raw_top).name or raw_top
+        br_proc = subprocess.run(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+        if br_proc.returncode == 0:
+            raw_br = (br_proc.stdout or "").strip()
+            if raw_br:
+                branch = raw_br
+    except (OSError, subprocess.SubprocessError):
+        worktree = None
+        branch = None
+
+    result = (worktree, branch)
+    with _WORKTREE_LOCK:
+        _WORKTREE_CACHE[cwd] = result
+    return result
+
+
 def record_ledger_entry(
     model: str,
     prompt_tokens: int,
@@ -111,6 +201,11 @@ def record_ledger_entry(
     peer: str | None = None,
     cost_usd: float | None = None,
     estimated_savings_usd: float | None = None,
+    session_id: str | None = None,
+    worktree: str | None = None,
+    branch: str | None = None,
+    attribution_source: str | None = None,
+    virtual_model: str | None = None,
 ) -> dict[str, Any]:
     """Record an invocation transaction in the usage ledger (best-effort, never blocks on network)."""
     try:
@@ -137,6 +232,20 @@ def record_ledger_entry(
         else:
             resolved_savings = 0.0
 
+        if worktree == "auto":
+            wt_name, wt_branch = _detect_process_worktree()
+            resolved_worktree = wt_name
+            resolved_branch = branch if branch is not None else wt_branch
+            resolved_source = attribution_source or ("process_local" if wt_name else "unknown")
+        elif worktree is not None:
+            resolved_worktree = str(worktree).strip() or None
+            resolved_branch = branch
+            resolved_source = attribution_source or ("explicit" if resolved_worktree else None)
+        else:
+            resolved_worktree = None
+            resolved_branch = branch
+            resolved_source = attribution_source
+
         entry: dict[str, Any] = {
             "timestamp": time.time(),
             "peer": resolved_peer,
@@ -147,7 +256,20 @@ def record_ledger_entry(
             "estimated_savings_usd": resolved_savings,
             "caller": caller,
         }
-        _append_private_line(LEDGER_PATH, json.dumps(entry) + "\n")
+        if session_id is not None:
+            entry["session_id"] = session_id
+        if resolved_worktree is not None:
+            entry["worktree"] = resolved_worktree
+        if resolved_branch is not None:
+            entry["branch"] = resolved_branch
+        if resolved_source is not None:
+            entry["attribution_source"] = resolved_source
+        if virtual_model is not None:
+            entry["virtual_model"] = virtual_model
+
+        line = json.dumps(entry) + "\n"
+        with _ledger_lock(LEDGER_PATH):
+            _append_private_line(LEDGER_PATH, line)
         return entry
     except (OSError, ValueError, TypeError) as exc:
         global _LEDGER_DROPPED_RECORDS, _LAST_LEDGER_WARN_AT
@@ -211,8 +333,13 @@ def _safe_float(val: Any, default: float = 0.0) -> float:
         return default
 
 
-def load_ledger_entries(since: str | None = None, *, now: float | None = None) -> list[dict[str, Any]]:
-    """Read and normalize v1/v2 entries from ``LEDGER_PATH``, optionally filtered by ``since``."""
+def load_ledger_entries(
+    since: str | None = None,
+    *,
+    now: float | None = None,
+    session_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Read and normalize v1/v2 entries from ``LEDGER_PATH``, optionally filtered by ``since``/``session_id``."""
     if not LEDGER_PATH.exists():
         return []
     cutoff = parse_since_cutoff(since, now=now)
@@ -231,6 +358,8 @@ def load_ledger_entries(since: str | None = None, *, now: float | None = None) -
             ts = _safe_float(item.get("timestamp"), 0.0)
             if cutoff is not None and ts < cutoff:
                 continue
+            if session_id is not None and str(item.get("session_id") or "") != session_id:
+                continue
             norm = dict(item)
             norm["peer"] = infer_peer(
                 model=str(item.get("model") or ""),
@@ -246,9 +375,10 @@ def load_ledger_entries(since: str | None = None, *, now: float | None = None) -
 
 
 def summarize_ledger(entries: list[dict[str, Any]]) -> dict[str, Any]:
-    """Aggregate ledger entries by model and by peer."""
+    """Aggregate ledger entries by model, peer, and worktree."""
     by_model: dict[str, dict[str, Any]] = {}
     by_peer: dict[str, dict[str, Any]] = {}
+    by_worktree: dict[str, dict[str, Any]] = {}
     total_cost = 0.0
     total_savings = 0.0
     total_prompt = 0
@@ -257,6 +387,7 @@ def summarize_ledger(entries: list[dict[str, Any]]) -> dict[str, Any]:
     for e in entries:
         model = str(e.get("model") or "unknown")
         peer = infer_peer(model=model, caller=str(e.get("caller") or ""), peer=e.get("peer"))
+        wt = str(e.get("worktree") or "unattributed")
         p_tok = int(e.get("prompt_tokens") or 0)
         c_tok = int(e.get("completion_tokens") or 0)
         cost = float(e.get("cost_usd") or 0.0)
@@ -282,6 +413,16 @@ def summarize_ledger(entries: list[dict[str, Any]]) -> dict[str, Any]:
         p_bucket["cost_usd"] += cost
         p_bucket["estimated_savings_usd"] += savings
 
+        w_bucket = by_worktree.setdefault(
+            wt,
+            {"count": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0, "estimated_savings_usd": 0.0},
+        )
+        w_bucket["count"] += 1
+        w_bucket["prompt_tokens"] += p_tok
+        w_bucket["completion_tokens"] += c_tok
+        w_bucket["cost_usd"] += cost
+        w_bucket["estimated_savings_usd"] += savings
+
         total_cost += cost
         total_savings += savings
         total_prompt += p_tok
@@ -295,6 +436,7 @@ def summarize_ledger(entries: list[dict[str, Any]]) -> dict[str, Any]:
         "total_estimated_savings_usd": total_savings,
         "by_model": by_model,
         "by_peer": by_peer,
+        "by_worktree": by_worktree,
     }
 
 
@@ -309,10 +451,12 @@ def cmd_ledger(args) -> int:
         return 0
 
     since = getattr(args, "since", None)
+    session = getattr(args, "session", None)
     by_peer_mode = bool(getattr(args, "by_peer", False))
+    by_worktree_mode = bool(getattr(args, "by_worktree", False))
 
     try:
-        entries = load_ledger_entries(since=since)
+        entries = load_ledger_entries(since=since, session_id=session)
     except Exception as exc:
         err(f"Failed to read ledger: {exc}")
         return 1
@@ -322,6 +466,8 @@ def cmd_ledger(args) -> int:
     if getattr(args, "json_out", False):
         payload = dict(summary)
         payload["since"] = since or "all"
+        if session is not None:
+            payload["session"] = session
         payload["entries"] = entries
         print(json.dumps(payload, indent=2))
         return 0
@@ -329,7 +475,9 @@ def cmd_ledger(args) -> int:
     if not entries:
         print()
         print(bold("Antigravity Bridge Cross-Peer Usage Ledger"))
-        if since:
+        if session is not None:
+            print(dim(f"  No usage records found for session {session}."))
+        elif since:
             print(dim(f"  No usage records found since {since}."))
         else:
             print(dim("  No usage records found. Run `pro exec`, `council`, or local/peer calls to start tracking."))
@@ -340,10 +488,31 @@ def cmd_ledger(args) -> int:
     title = f"Antigravity Bridge Usage Ledger ({LEDGER_PATH})"
     if since:
         title += f" [since {since}]"
+    if session is not None:
+        title += f" [session {session}]"
     print(bold(title))
     print("  total transactions : %d" % summary["total_calls"])
 
-    if by_peer_mode:
+    if by_worktree_mode:
+        print()
+        print("%-24s %-8s %-12s %-12s %-14s %s" % (
+            bold("Worktree"), bold("Calls"), bold("Prompt Tok"), bold("Comp Tok"), bold("Total Spend"), bold("Est. Savings")
+        ))
+        print("-" * 96)
+        for wt_name, s in sorted(summary["by_worktree"].items(), key=lambda x: (x[1]["cost_usd"], x[1]["estimated_savings_usd"]), reverse=True):
+            print("%-24s %-8d %-12d %-12d $%-13.6f $%0.6f" % (
+                wt_name[:24], s["count"], s["prompt_tokens"], s["completion_tokens"], s["cost_usd"], s["estimated_savings_usd"]
+            ))
+        print("-" * 96)
+        print("%-24s %-8d %-12d %-12d %-14s %s" % (
+            bold("Grand Total"),
+            summary["total_calls"],
+            summary["total_prompt_tokens"],
+            summary["total_completion_tokens"],
+            green(f"${summary['total_cost_usd']:.6f}"),
+            green(f"${summary['total_estimated_savings_usd']:.6f}"),
+        ))
+    elif by_peer_mode:
         print()
         print("%-16s %-8s %-12s %-12s %-14s %s" % (
             bold("Peer"), bold("Calls"), bold("Prompt Tok"), bold("Comp Tok"), bold("Total Spend"), bold("Est. Savings")
@@ -405,7 +574,10 @@ def cmd_pro_ledger(args) -> int:
         return 0
 
     try:
-        entries = load_ledger_entries(since=getattr(args, "since", None))
+        entries = load_ledger_entries(
+            since=getattr(args, "since", None),
+            session_id=getattr(args, "session", None),
+        )
     except Exception as exc:
         err(f"Failed to read ledger: {exc}")
         return 1
