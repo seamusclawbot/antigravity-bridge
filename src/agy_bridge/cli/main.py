@@ -1179,6 +1179,9 @@ def main(argv=None) -> int:
     p_pro_exec.add_argument("--file", "-f", dest="input_file", help="read prompt or data from file")
     p_pro_exec.add_argument("--system", help="system instructions for subagent")
     p_pro_exec.add_argument("--json", dest="json_out", action="store_true", help="emit output as JSON")
+    p_pro_exec.add_argument("--out", metavar="PATH", default=None, help="stream output directly to PATH atomically (mode 0600)")
+    p_pro_exec.add_argument("--ack-json", dest="ack_json", action="store_true", help="emit a single bounded JSON ack (<=2 KiB) to stdout (requires --out)")
+    p_pro_exec.add_argument("--artifact-root", dest="artifact_root", metavar="DIR", default=None, help="restrict --out destination to DIR")
     p_pro_exec.add_argument("--stream", action="store_true", default=True, help="stream SSE output (default: True)")
     p_pro_exec.add_argument("--no-stream", dest="stream", action="store_false", help="buffer response and print all at once")
     p_pro_exec.add_argument("--e2ee", action="store_true", help="enable opt-in E2EE v4 enclave encryption (requires nearai-inference-sdk>=0.4.0)")
@@ -1271,7 +1274,9 @@ def main(argv=None) -> int:
         p.add_argument("--privacy-filter", action="store_true",
                        help="enable Layer B TEE semantic check via openai/privacy-filter before non-TEE panels")
         p.add_argument("--json", dest="json_out", action="store_true", help="emit structured JSON report")
-        p.add_argument("-o", "--output", metavar="PATH", help="write Markdown or JSON report to file")
+        p.add_argument("-o", "--output", "--out", dest="output", metavar="PATH", help="write Markdown or JSON report to file atomically (mode 0600)")
+        p.add_argument("--ack-json", dest="ack_json", action="store_true", help="emit a single bounded JSON ack (<=2 KiB) to stdout (requires --out/-o)")
+        p.add_argument("--artifact-root", dest="artifact_root", metavar="DIR", default=None, help="restrict --out/-o destination to DIR")
 
     p_council = sub.add_parser(
         "council",

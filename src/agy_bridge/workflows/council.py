@@ -17,7 +17,14 @@ from pathlib import Path
 from typing import Any
 
 from agy_bridge.attestation.evidence import redact_secrets
+from agy_bridge.core.ack import (
+    ArtifactSink,
+    build_tiny_ack,
+    default_council_summary,
+    emit_tiny_ack,
+)
 from agy_bridge.core.catalog import load_catalog
+from agy_bridge.core.fs_safe import _validate_safe_destination
 from agy_bridge.core.config import (
     DEFAULT_GATEWAY,
     ID_RE,
@@ -969,8 +976,43 @@ def format_council_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _emit_council_error_ack(command_name: str, summary: str, *, metrics: dict[str, Any] | None = None) -> None:
+    emit_tiny_ack(
+        build_tiny_ack(
+            status="error",
+            command=command_name,
+            artifact=None,
+            bytes_written=0,
+            summary=summary,
+            metrics=metrics,
+        )
+    )
+
+
 def cmd_council(args, *, default_diff: bool = False) -> int:
     """CLI handler for `agy-bridge council` and `agy-bridge diff-review`."""
+    command_name = "diff-review" if default_diff else "council"
+    out_path = getattr(args, "output", None)
+    ack_json = bool(getattr(args, "ack_json", False))
+    artifact_root = getattr(args, "artifact_root", None)
+
+    if ack_json and not out_path:
+        err("--ack-json requires --out/-o PATH")
+        return 2
+
+    if out_path:
+        try:
+            _validate_safe_destination(
+                Path(out_path),
+                allowed_root=Path(artifact_root) if artifact_root else None,
+            )
+        except (ValueError, OSError, FileExistsError) as exc:
+            if ack_json:
+                _emit_council_error_ack(command_name, str(exc))
+                return 2
+            err(str(exc))
+            return 2
+
     cfg = load_config()
     gateway_url = getattr(args, "gateway", None) or cfg.get("gateway_url") or DEFAULT_GATEWAY
     try:
@@ -990,6 +1032,9 @@ def cmd_council(args, *, default_diff: bool = False) -> int:
             catalog=catalog,
         )
     except ValueError as exc:
+        if ack_json:
+            _emit_council_error_ack(command_name, str(exc))
+            return 2
         err(str(exc))
         return 2
 
@@ -1019,6 +1064,9 @@ def cmd_council(args, *, default_diff: bool = False) -> int:
             stdin_text=stdin_text,
         )
     except Exception as exc:
+        if ack_json:
+            _emit_council_error_ack(command_name, str(exc))
+            return 2
         err(str(exc))
         return 2
 
@@ -1047,8 +1095,17 @@ def cmd_council(args, *, default_diff: bool = False) -> int:
             catalog=catalog,
         )
     except PermissionError as exc:
+        if ack_json:
+            _emit_council_error_ack(command_name, str(exc))
+            return 2
         err(str(exc))
         return 2
+    except Exception as exc:
+        if ack_json:
+            _emit_council_error_ack(command_name, str(exc))
+            return 1
+        err(str(exc))
+        return 1
 
     report["input"] = input_meta
 
@@ -1057,14 +1114,64 @@ def cmd_council(args, *, default_diff: bool = False) -> int:
     else:
         rendered = format_council_markdown(report)
 
-    out_path = getattr(args, "output", None)
+    succeeded = int(report.get("succeeded", 0) or 0)
+    total = len(report.get("panel") or panel)
+    consensus_count = len(report.get("consensus_issues") or [])
+    unique_count = len(report.get("unique_catches") or [])
+    metrics: dict[str, Any] = {
+        "models_succeeded": succeeded,
+        "models_total": total,
+        "consensus_issues": consensus_count,
+        "unique_catches": unique_count,
+    }
+    member_costs = [
+        float(m["cost_usd"])
+        for m in (report.get("members") or [])
+        if isinstance(m, dict) and isinstance(m.get("cost_usd"), (int, float))
+    ]
+    if member_costs:
+        metrics["cost_usd"] = round(sum(member_costs), 6)
+
     if out_path:
-        Path(out_path).expanduser().write_text(rendered + "\n", encoding="utf-8")
-        print(bold(f"✓ Council review written to {out_path}"))
+        if ack_json and succeeded == 0:
+            first_err = next(
+                (
+                    str(m.get("error"))
+                    for m in (report.get("members") or [])
+                    if isinstance(m, dict) and m.get("error")
+                ),
+                f"Review failed with 0/{total} models succeeding.",
+            )
+            _emit_council_error_ack(command_name, first_err, metrics=metrics)
+            return 1
+
+        try:
+            with ArtifactSink(out_path, allowed_root=artifact_root) as sink:
+                sink.write_chunk(rendered + "\n")
+                final_path, nbytes = sink.commit()
+        except (ValueError, OSError, FileExistsError) as exc:
+            if ack_json:
+                _emit_council_error_ack(command_name, str(exc), metrics=metrics)
+                return 2
+            err(str(exc))
+            return 2
+
+        if ack_json:
+            ack = build_tiny_ack(
+                status="ok",
+                command=command_name,
+                artifact=str(final_path),
+                bytes_written=nbytes,
+                summary=default_council_summary(succeeded, total, consensus_count, unique_count),
+                metrics=metrics,
+            )
+            emit_tiny_ack(ack)
+        else:
+            print(bold(f"✓ Council review written to {final_path}"))
     else:
         print(rendered)
 
-    return 0 if report.get("succeeded", 0) > 0 else 1
+    return 0 if succeeded > 0 else 1
 
 
 def cmd_diff_review(args) -> int:
