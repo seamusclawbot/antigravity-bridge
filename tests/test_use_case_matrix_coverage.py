@@ -110,6 +110,20 @@ class TestUseCaseMatrixCoverage(unittest.TestCase):
         missing_tools = [t for t in live_tools if f"`{t}`" not in section]
         self.assertEqual(missing_tools, [], f"Undocumented MCP tools: {missing_tools}")
 
+    def test_all_enabled_swarm_mcp_tools_documented(self) -> None:
+        section = _extract_section(self.matrix_text, "3.3 Profiles")
+        resp = McpServer(enable_swarm_tools=True).handle_request(
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+        )
+        enabled_tools = [t["name"] for t in resp["result"]["tools"]]
+        self.assertGreaterEqual(len(enabled_tools), 5)
+        missing_tools = [t for t in enabled_tools if f"`{t}`" not in section]
+        self.assertEqual(
+            missing_tools,
+            [],
+            f"Undocumented swarm-enabled MCP tools: {missing_tools}",
+        )
+
     def test_all_use_case_playbooks_linked_and_present(self) -> None:
         on_disk = sorted(p.name for p in USE_CASES_DIR.glob("*.md"))
         self.assertGreaterEqual(len(on_disk), 12)

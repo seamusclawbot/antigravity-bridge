@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "kind": "router",
+  "description": "100% NEAR AI TEE-classified swarm router profile (fail-closed attestation_required: true; refuses to launch until attestation passes)",
+  "attestation_required": true,
+  "max_spend_usd": 5.0,
+  "upstreams": {
+    "nearai": {
+      "preset": "nearai",
+      "upstream_timeout": 180
+    }
+  },
+  "routes": [
+    {
+      "virtual_model_id": "tee/qwen-27b",
+      "upstream": "nearai",
+      "physical_model_id": "Qwen/Qwen3.8-27B",
+      "policy": "tee_required",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "prompt_price": 0.00000004,
+      "completion_price": 0.00000135,
+      "free": false,
+      "fallback_models": [
+        "tee/deepseek-v4"
+      ]
+    },
+    {
+      "virtual_model_id": "tee/qwen-27b-uncensored",
+      "upstream": "nearai",
+      "physical_model_id": "Qwen/Qwen3.8-27B-abliterated",
+      "policy": "tee_required",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "prompt_price": 0.00000004,
+      "completion_price": 0.00000135,
+      "free": false,
+      "fallback_models": [
+        "tee/qwen-27b"
+      ]
+    },
+    {
+      "virtual_model_id": "tee/deepseek-v4",
+      "upstream": "nearai",
+      "physical_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "policy": "tee_required",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "prompt_price": 0.0000003,
+      "completion_price": 0.0000012,
+      "free": false,
+      "fallback_models": [
+        "tee/glm-flash"
+      ]
+    },
+    {
+      "virtual_model_id": "tee/glm-flash",
+      "upstream": "nearai",
+      "physical_model_id": "z-ai/glm-5.3-flash",
+      "policy": "tee_required",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "prompt_price": 0.00000008,
+      "completion_price": 0.0000005,
+      "free": false,
+      "fallback_models": []
+    }
+  ],
+  "tiers": {
+    "pro": "tee/qwen-27b",
+    "flash": "tee/deepseek-v4",
+    "flash_lite": "tee/glm-flash"
+  },
+  "launch": {
+    "model": "tee/qwen-27b"
+  }
+}

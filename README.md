@@ -24,7 +24,8 @@ Antigravity Bridge lets you use cloud, local, and specialist AI models together 
 - **Already own a Mac Studio, Mac mini, or GPU workstation?** Connect Ollama, MLX, LM Studio, or `llama-server` locally or over your LAN (`--allow-lan`), or spin up on-demand Google Colab GPUs.
 - **Working with sensitive code?** Inspect keyless TEE attestation evidence before sending tokens, run local-SQLite semantic code search (auto-skipping `.env`/keys), and enforce Two-Layer DLP before non-TEE calls.
 - **Evaluating a new model or separating client projects?** Run side-by-side `--isolated` IDE/CLI sessions with live tool-calling probes (`probe --validate-tools`).
-- **Using Codex CLI, Claude Code, Cursor, or Zed?** Expose `tee_attestation_preflight`, `privacy_filter`, and `council_review` over standard stdio MCP (`agy-bridge mcp-serve`).
+- **Using Codex CLI, Claude Code, Cursor, or Zed?** Expose `tee_attestation_preflight`, `privacy_filter`, and `council_review` over standard stdio MCP (`agy-bridge mcp-serve`), plus opt-in `quota_status` and root-jailed `semantic_search` (`--enable-swarm-tools`).
+- **Running native Antigravity `/swarm` sessions?** Add pre-flight checks (`doctor --swarm`), snapshot-diffing `quota`, tiny-ack `--out --ack-json` outputs, advisory `colab lease`, or launch a multi-upstream Virtual Router (`swarm-tee`, `swarm-budget`, `swarm-hybrid`) with reservation-based `--max-spend-usd` protection.
 
 ---
 
@@ -93,7 +94,7 @@ NEAR AI currently lists ~65 models and updates its catalog frequently, while Ant
 | [`UserGuide.md`](UserGuide.md) | step-by-step onboarding, CLI/IDE/App workflows, Method 2 subagents, and troubleshooting |
 | [📺 23-Episode YouTube Series](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ) | 2–3 minute prompt-first walkthroughs for all 12 Use Cases (`Ep 00`–`Ep 22`) |
 | [`docs/USE_CASE_MATRIX.md`](docs/USE_CASE_MATRIX.md) | living Use-Case & Command Coverage Matrix (`UC01`–`UC12`, full CLI/profile/plugin/MCP reconciliation, 23-episode series tracker) |
-| [`docs/use-cases/`](docs/use-cases/) | 12 prompt-first Use Case playbooks (`01`–`12`) with concrete developer prompts, commands, and trust/cost boundaries |
+| [`docs/use-cases/`](docs/use-cases/) | 13 prompt-first Use Case playbooks (`01`–`13`) with concrete developer prompts, commands, and trust/cost boundaries |
 | [`ExecutiveBrief.md`](ExecutiveBrief.md) | a one-page overview of private TEE coding, guarantees, and deployment modes |
 | [`SECURITY.md`](SECURITY.md) | security boundary, vulnerability reporting, incident response, and attestation policy |
 | [`ArchitectureGuide.md`](ArchitectureGuide.md) | internals, engineering invariants, proxy hardening, and testing strategy |
@@ -124,6 +125,7 @@ Each playbook pairs plain-English Antigravity prompts with what `agy-bridge` aut
 | [`10-budget-and-ledger.md`](docs/use-cases/10-budget-and-ledger.md) | Cost-tiered delegation (`--budget`) and the unified cross-peer usage ledger |
 | [`11-onboarding-and-diagnostics.md`](docs/use-cases/11-onboarding-and-diagnostics.md) | First setup (`init`, `doctor`, `sync-settings`), `--isolated` sessions, `probe`, `smoke-test`, `systems-test` |
 | [`12-outbound-mcp-server.md`](docs/use-cases/12-outbound-mcp-server.md) | Exposing `tee_attestation_preflight`, `privacy_filter`, and `council_review` via `mcp-serve` |
+| [`13-swarm-and-virtual-router.md`](docs/use-cases/13-swarm-and-virtual-router.md) | Native `/swarm` integration (`doctor --swarm`, `quota`, `--ack-json`, `colab lease`) & multi-upstream Virtual Router (`swarm-tee`, `swarm-budget`, `swarm-hybrid`) |
 
 ---
 

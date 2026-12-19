@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "kind": "router",
+  "description": "Multi-upstream hybrid swarm router: NEAR AI TEE + NEAR AI frontier/cheap + optional local Ollama + optional OpenAI & Grok preset origins",
+  "attestation_required": false,
+  "max_spend_usd": 5.0,
+  "upstreams": {
+    "nearai": {
+      "preset": "nearai",
+      "upstream_timeout": 180
+    },
+    "ollama": {
+      "preset": "ollama",
+      "url": "http://127.0.0.1:11434/v1",
+      "optional": true,
+      "max_concurrency": 1,
+      "upstream_timeout": 180
+    },
+    "openai": {
+      "preset": "openai",
+      "optional": true,
+      "upstream_timeout": 180
+    },
+    "grok": {
+      "preset": "grok",
+      "optional": true,
+      "upstream_timeout": 180
+    }
+  },
+  "routes": [
+    {
+      "virtual_model_id": "tee/qwen-27b",
+      "upstream": "nearai",
+      "physical_model_id": "Qwen/Qwen3.8-27B",
+      "policy": "tee_required",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "prompt_price": 0.00000004,
+      "completion_price": 0.00000135,
+      "free": false,
+      "fallback_models": [
+        "tee/deepseek-v4"
+      ]
+    },
+    {
+      "virtual_model_id": "tee/deepseek-v4",
+      "upstream": "nearai",
+      "physical_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "policy": "tee_required",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "prompt_price": 0.0000003,
+      "completion_price": 0.0000012,
+      "free": false,
+      "fallback_models": [
+        "tee/glm-flash"
+      ]
+    },
+    {
+      "virtual_model_id": "tee/glm-flash",
+      "upstream": "nearai",
+      "physical_model_id": "z-ai/glm-5.3-flash",
+      "policy": "tee_required",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "prompt_price": 0.00000008,
+      "completion_price": 0.0000005,
+      "free": false,
+      "fallback_models": []
+    },
+    {
+      "virtual_model_id": "nearai/gpt-6.3-astra",
+      "upstream": "nearai",
+      "physical_model_id": "openai/gpt-6.3-astra",
+      "policy": "general",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "prompt_price": 0.000008,
+      "completion_price": 0.00004,
+      "free": false,
+      "fallback_models": [
+        "nearai/claude-sonnet-5-5"
+      ]
+    },
+    {
+      "virtual_model_id": "nearai/claude-sonnet-5-5",
+      "upstream": "nearai",
+      "physical_model_id": "anthropic/claude-sonnet-5-5",
+      "policy": "general",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "prompt_price": 0.000002,
+      "completion_price": 0.00001,
+      "free": false,
+      "fallback_models": [
+        "tee/qwen-27b"
+      ]
+    },
+    {
+      "virtual_model_id": "local/ollama-coder",
+      "upstream": "ollama",
+      "physical_model_id": "qwen2.5-coder-7b",
+      "policy": "local_restricted",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 32768,
+      "max_output_tokens": 8192,
+      "free": true,
+      "fallback_models": [
+        "tee/glm-flash"
+      ]
+    },
+    {
+      "virtual_model_id": "openai/gpt-6.3-astra-direct",
+      "upstream": "openai",
+      "physical_model_id": "gpt-6.3-astra",
+      "policy": "general",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "prompt_price": 0.000008,
+      "completion_price": 0.00004,
+      "free": false,
+      "fallback_models": [
+        "nearai/gpt-6.3-astra"
+      ]
+    },
+    {
+      "virtual_model_id": "grok/grok-4.7-direct",
+      "upstream": "grok",
+      "physical_model_id": "grok-4.7",
+      "policy": "general",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "prompt_price": 0.000003,
+      "completion_price": 0.000015,
+      "free": false,
+      "fallback_models": [
+        "nearai/claude-sonnet-5-5"
+      ]
+    }
+  ],
+  "tiers": {
+    "pro": "nearai/gpt-6.3-astra",
+    "flash": "tee/deepseek-v4",
+    "flash_lite": "tee/glm-flash"
+  },
+  "launch": {
+    "model": "nearai/gpt-6.3-astra"
+  }
+}
