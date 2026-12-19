@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import getpass
 import hmac
 import http.client
@@ -26,7 +27,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
+from typing import Any, Optional
 from agy_bridge.attestation.evidence import redact_secrets
 from agy_bridge.core.config import (
     _NO_REDIRECT_OPENER, _NoRedirectHandler, _append_private_line,
@@ -39,6 +43,7 @@ from agy_bridge.core.privacy import (
     DEFAULT_DLP_MODE,
     DEFAULT_PRIVACY_FILTER_MODEL,
     check_privacy_filter_tee,
+    evaluate_router_fallback_allowed,
     extract_outbound_text,
     filter_fallback_chain,
     normalize_dlp_mode,
@@ -56,6 +61,24 @@ MAX_PROXY_SSE_BYTES = 64 * 1024 * 1024      # 64 MiB
 MAX_PROXY_SSE_SECONDS = 600
 PROXY_UPSTREAM_TIMEOUT = 120
 FALLBACK_HTTP_CODES = frozenset({429, 502, 503, 504})
+MAX_ROUTER_ATTEMPTS = 4
+ROUTER_QUEUE_TIMEOUT = 15.0
+ROUTER_MAX_REQUEST_SECONDS = 300.0
+
+
+@dataclass(frozen=True)
+class AttemptPlan:
+    """Immutable per-attempt execution context for router mode."""
+
+    route: Any
+    target: Any
+    upstream_url: str
+    api_key: str
+    breaker_key: str
+    effort_key: str
+    effective_dlp_mode: str
+    effective_timeout: float
+    e2ee_transport: Any = None
 
 
 class CircuitBreaker:
@@ -293,6 +316,117 @@ def _supports_e2ee_url(url: str) -> bool:
             "/images/generations",
         )
     )
+
+
+def _build_target_endpoint_url(base_url: str, endpoint_suffix: str) -> Optional[str]:
+    """Join an endpoint suffix onto a validated target base URL without traversal."""
+    if not base_url or not endpoint_suffix:
+        return None
+    base = urllib.parse.urlsplit(base_url)
+    if base.scheme not in ("http", "https") or not base.netloc:
+        return None
+    req_path = endpoint_suffix if endpoint_suffix.startswith("/") else "/" + endpoint_suffix
+    if req_path == "/v1":
+        req_path = "/"
+    elif req_path.startswith("/v1/"):
+        req_path = req_path[3:]
+    if _has_unsafe_path_segments(req_path):
+        return None
+    base_prefix = base.path.rstrip("/")
+    joined = posixpath.normpath(base_prefix + "/" + req_path.lstrip("/"))
+    if base_prefix and not (joined == base_prefix or joined.startswith(base_prefix + "/")):
+        return None
+    if joined.startswith("//"):
+        return None
+    return urllib.parse.urlunsplit((base.scheme, base.netloc, joined, base.query, ""))
+
+
+def _parse_usage_int(val: Any) -> Optional[int]:
+    if val is None or isinstance(val, bool):
+        return None
+    try:
+        parsed = int(val)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed >= 0 else None
+
+
+def _extract_usage_tokens(data: bytes, is_sse: bool) -> Optional[tuple[int, int]]:
+    """Extract ``(prompt_tokens, completion_tokens)`` if explicitly present in JSON/SSE."""
+    if not data:
+        return None
+    if not is_sse:
+        try:
+            payload = json.loads(data.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return None
+        if not isinstance(payload, dict):
+            return None
+        usage = payload.get("usage")
+        if not isinstance(usage, dict):
+            return None
+        raw_p = usage.get("prompt_tokens") if "prompt_tokens" in usage else usage.get("input_tokens")
+        raw_c = usage.get("completion_tokens") if "completion_tokens" in usage else usage.get("output_tokens")
+        ptok = _parse_usage_int(raw_p)
+        ctok = _parse_usage_int(raw_c)
+        if ptok is None and ctok is None:
+            return None
+        return (ptok or 0, ctok or 0)
+
+    text = data.decode("utf-8", "replace")
+    for line in reversed(text.splitlines()):
+        line = line.strip()
+        if not line.startswith("data:"):
+            continue
+        raw = line[5:].strip()
+        if not raw or raw == "[DONE]":
+            continue
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(payload, dict) and isinstance(payload.get("usage"), dict):
+            usage = payload["usage"]
+            raw_p = usage.get("prompt_tokens") if "prompt_tokens" in usage else usage.get("input_tokens")
+            raw_c = usage.get("completion_tokens") if "completion_tokens" in usage else usage.get("output_tokens")
+            ptok = _parse_usage_int(raw_p)
+            ctok = _parse_usage_int(raw_c)
+            if ptok is None and ctok is None:
+                return None
+            return (ptok or 0, ctok or 0)
+    return None
+
+
+def _compute_route_cost(route: Any, ptok: int, ctok: int) -> Optional[Decimal]:
+    """Compute exact USD cost from ``route`` schedule (never upstream response model)."""
+    if getattr(route, "free", False):
+        return Decimal("0")
+    pp = getattr(route, "prompt_price", None)
+    cp = getattr(route, "completion_price", None)
+    if pp is None or cp is None:
+        return None
+    return (Decimal(ptok) * pp) + (Decimal(ctok) * cp)
+
+
+def _cap_output_tokens_in_payload(payload: dict[str, Any], eff_max_out: int) -> None:
+    """Clamp requested output token fields to ``eff_max_out`` under an active SpendFuse."""
+    has_cap = False
+    for key in ("max_completion_tokens", "max_tokens"):
+        if key in payload and payload[key] is not None:
+            val = payload[key]
+            if not isinstance(val, bool) and isinstance(val, int):
+                payload[key] = min(max(1, val), eff_max_out)
+                has_cap = True
+    if not has_cap:
+        payload["max_tokens"] = eff_max_out
+
+
+def _extract_requested_max_output(payload: dict[str, Any]) -> Optional[int]:
+    for key in ("max_completion_tokens", "max_tokens"):
+        val = payload.get(key)
+        if val is not None and not isinstance(val, bool) and isinstance(val, int):
+            return val
+    return None
 
 
 class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
@@ -988,11 +1122,710 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 except Exception:
                     pass
 
+    def _normalize_router_path(self) -> Optional[str]:
+        raw_target = self.path or ""
+        if any(ord(c) < 0x20 or ord(c) == 0x7F for c in raw_target):
+            return None
+        parts = urllib.parse.urlsplit(raw_target)
+        if parts.scheme or parts.netloc or parts.fragment or not parts.path.startswith("/"):
+            return None
+        if _has_unsafe_path_segments(parts.path):
+            return None
+        return parts.path.rstrip("/") or "/"
+
+    def _reject_with_retry_after(self, code: int, message: str, retry_after: int = 5):
+        msg = json.dumps({"error": {"message": message}}).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Retry-After", str(retry_after))
+        self.send_header("Content-Length", str(len(msg)))
+        self.send_header("Connection", "close")
+        self.close_connection = True
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(msg)
+
+    def _handle_router_models(self, head_only: bool = False):
+        host_vals = self.headers.get_all("Host") or []
+        if len(host_vals) != 1 or not host_vals[0].strip():
+            return self._reject(400, "Missing or duplicate Host header")
+        route_table = self.server.route_table
+        data = []
+        for route in route_table.active_routes.values():
+            target = route_table.targets.get(route.upstream_name)
+            data.append({
+                "id": route.virtual_model_id,
+                "object": "model",
+                "created": 0,
+                "owned_by": target.peer if target is not None else route.upstream_name,
+            })
+        body = json.dumps({"object": "list", "data": data}, separators=(",", ":")).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if not head_only:
+            self.wfile.write(body)
+
+    def _apply_router_effort_normalization(
+        self,
+        payload: dict[str, Any],
+        *,
+        effort_key: str,
+        physical_model: str,
+        force_strip: bool = False,
+        inject_effort: Optional[str] = None,
+    ):
+        model_lower = physical_model.strip().lower()
+        cache_key = effort_key.strip().lower()
+        meta = {
+            "model": physical_model,
+            "stream": bool(payload.get("stream", False)),
+            "stripped_effort": False,
+            "injected_effort": "",
+        }
+        lock = getattr(self.server, "effort_cache_lock", None)
+        if lock is not None:
+            with lock:
+                learned_inject = (getattr(self.server, "inject_effort_models", {}) or {}).get(cache_key)
+                learned_strip = cache_key in (getattr(self.server, "strip_effort_models", set()) or set())
+        else:
+            learned_inject = (getattr(self.server, "inject_effort_models", {}) or {}).get(cache_key)
+            learned_strip = cache_key in (getattr(self.server, "strip_effort_models", set()) or set())
+
+        eff_to_inject = inject_effort or (learned_inject if cache_key else None)
+        if eff_to_inject and not force_strip:
+            existing_keys = [k for k in list(payload.keys()) if isinstance(k, str) and k.lower() == "reasoning_effort"]
+            cur = payload.get(existing_keys[0]) if existing_keys else None
+            if cur is None or (isinstance(cur, str) and cur.lower() == "none"):
+                for ek in existing_keys:
+                    payload.pop(ek, None)
+                payload["reasoning_effort"] = eff_to_inject
+                meta["injected_effort"] = eff_to_inject
+                return payload, None, meta
+
+        should_strip = (
+            force_strip
+            or model_lower.startswith("anthropic/")
+            or (bool(cache_key) and learned_strip)
+        )
+        if should_strip:
+            try:
+                cleaned, changed = _strip_reasoning_effort(payload)
+            except ValueError as exc:
+                return None, str(exc), meta
+            if changed:
+                meta["stripped_effort"] = True
+                return cleaned, None, meta
+        return payload, None, meta
+
+    def _apply_dlp_and_privacy_filter_for_target(
+        self,
+        body_bytes: bytes,
+        *,
+        model_str: str,
+        effective_trust: str,
+        dlp_mode: str,
+    ):
+        """Per-candidate DLP & TEE privacy-filter screening in router mode."""
+        pf_enabled = bool(getattr(self.server, "privacy_filter", False))
+        if effective_trust == "tee":
+            return body_bytes, True
+        if dlp_mode == "off" and not pf_enabled:
+            return body_bytes, True
+
+        try:
+            payload = json.loads(body_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return body_bytes, True
+        if not isinstance(payload, dict):
+            return body_bytes, True
+
+        out_bytes = body_bytes
+        if dlp_mode != "off":
+            scanned_payload, findings = scan_and_redact_payload(payload, dlp_mode)
+            if findings:
+                kinds = sorted({f["kind"] for f in findings})
+                self._debug_log({
+                    "method": "POST",
+                    "path": self.path,
+                    "model": model_str,
+                    "dlp_mode": dlp_mode,
+                    "dlp_findings": len(findings),
+                    "dlp_kinds": kinds,
+                })
+                if dlp_mode == "block":
+                    self._reject(
+                        403,
+                        "Blocked by local DLP guardrail (%s): detected %s in outbound non-TEE request"
+                        % (dlp_mode, ", ".join(kinds)),
+                    )
+                    return None, False
+                if dlp_mode == "redact":
+                    payload = scanned_payload
+                    out_bytes = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                    warn(
+                        "DLP redacted %d secret(s) (%s) before non-TEE model %s"
+                        % (len(findings), ", ".join(kinds), model_str or "<default>")
+                    )
+                elif dlp_mode == "warn":
+                    warn(
+                        "DLP warning: detected %d potential secret(s) (%s) in outbound non-TEE request to %s"
+                        % (len(findings), ", ".join(kinds), model_str or "<default>")
+                    )
+
+        if pf_enabled:
+            pf_gw = getattr(self.server, "privacy_filter_gateway", "") or self.server.upstream_url
+            pf_key = getattr(self.server, "privacy_filter_key", "") or self.server.upstream_key
+            pf_model = getattr(self.server, "privacy_filter_model", DEFAULT_PRIVACY_FILTER_MODEL)
+            text = extract_outbound_text(payload)
+            if text.strip():
+                res = check_privacy_filter_tee(pf_gw, pf_key, text, model=pf_model)
+                self._debug_log({
+                    "method": "POST",
+                    "path": self.path,
+                    "model": model_str,
+                    "privacy_filter_checked": bool(res.get("checked")),
+                    "privacy_filter_flagged": bool(res.get("flagged")),
+                    "privacy_filter_categories": res.get("categories") or [],
+                })
+                if res.get("error"):
+                    self._reject(502, "TEE privacy-filter pre-flight failed: %s" % res["error"])
+                    return None, False
+                if res.get("flagged"):
+                    cats = ", ".join(res.get("categories") or ["sensitive"])
+                    self._reject(
+                        403,
+                        "Blocked by TEE privacy-filter (%s): sensitive content detected before non-TEE peer" % cats,
+                    )
+                    return None, False
+        return out_bytes, True
+
+    def _record_router_ledger(self, plan: AttemptPlan, ptok: int, ctok: int) -> None:
+        if not (ptok or ctok):
+            return
+        caller = getattr(self.server, "ledger_caller", "") or "router"
+        session_id = getattr(self.server, "session_id", "") or None
+        record_ledger_entry(
+            plan.route.physical_model_id,
+            ptok,
+            ctok,
+            caller=caller,
+            peer=plan.target.peer,
+            session_id=session_id,
+            virtual_model=plan.route.virtual_model_id,
+        )
+
+    def _execute_single_attempt(
+        self,
+        plan: AttemptPlan,
+        body_bytes: bytes,
+        meta: dict[str, Any],
+        request_deadline: float,
+    ) -> dict[str, Any]:
+        """Execute exactly one HTTP/SSE or E2EE attempt without recursing or retrying."""
+        t0 = time.monotonic()
+        rem = request_deadline - t0
+        if rem <= 0:
+            return {"status": "error", "error_msg": "Request deadline exceeded", "response_started": False, "usage": None}
+        eff_timeout = max(0.5, min(float(plan.effective_timeout), rem))
+        headers = {
+            "Accept": _sanitize_header_value(self.headers.get("Accept"), "*/*"),
+            "Accept-Encoding": "identity",
+            "Content-Type": "application/json",
+        }
+        e2ee_meta = dict(meta)
+        e2ee_meta["virtual_model"] = plan.route.virtual_model_id
+        e2ee_meta["upstream"] = plan.target.name
+
+        if plan.e2ee_transport is not None:
+            e2ee_meta["e2ee"] = True
+            if not _supports_e2ee_url(plan.upstream_url):
+                return {
+                    "status": "http_error",
+                    "http_code": 403,
+                    "err_text": "E2EE mode does not permit plaintext requests to non-E2EE endpoints",
+                    "err_data": json.dumps(
+                        {"error": {"message": "E2EE mode does not permit plaintext requests to non-E2EE endpoints"}}
+                    ).encode("utf-8"),
+                    "err_ct": "application/json",
+                    "response_started": False,
+                    "usage": None,
+                }
+            chunks = None
+            try:
+                status, raw_ct, chunks = plan.e2ee_transport.send(
+                    "POST", plan.upstream_url, headers=headers, body=body_bytes, timeout=eff_timeout
+                )
+                ct = _sanitize_header_value(raw_ct, "application/json")
+                if status >= 400:
+                    err_buf = bytearray()
+                    err_deadline = min(request_deadline, time.monotonic() + 30.0)
+                    for chunk in chunks:
+                        if time.monotonic() >= err_deadline:
+                            raise TimeoutError("E2EE error body exceeded deadline")
+                        if len(err_buf) + len(chunk) > MAX_PROXY_UPSTREAM_BODY:
+                            return {"status": "too_large", "error_msg": "Upstream error response too large", "response_started": False, "usage": None}
+                        err_buf.extend(chunk)
+                    err_data = bytes(err_buf)
+                    if not ct.lower().startswith(("application/json", "text/plain")):
+                        ct = "text/plain; charset=utf-8"
+                    return {
+                        "status": "http_error",
+                        "http_code": status,
+                        "err_text": err_data.decode("utf-8", "replace"),
+                        "err_data": err_data,
+                        "err_ct": ct,
+                        "response_started": False,
+                        "usage": None,
+                    }
+                if "text/event-stream" in ct.lower():
+                    self.close_connection = True
+                    self.send_response(status)
+                    self.send_header("Content-Type", ct)
+                    self.send_header("Cache-Control", "no-cache")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    sse_deadline = min(request_deadline, time.monotonic() + MAX_PROXY_SSE_SECONDS)
+                    streamed = 0
+                    sse_tail = bytearray()
+                    for chunk in chunks:
+                        if time.monotonic() >= sse_deadline:
+                            break
+                        streamed += len(chunk)
+                        if streamed > MAX_PROXY_SSE_BYTES:
+                            break
+                        sse_tail.extend(chunk)
+                        if len(sse_tail) > 16384:
+                            del sse_tail[: len(sse_tail) - 16384]
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+                    self._debug_log({
+                        "method": "POST", "path": self.path, "status": status,
+                        "sse_bytes": streamed, "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
+                    })
+                    return {
+                        "status": "ok",
+                        "response_started": True,
+                        "usage": _extract_usage_tokens(bytes(sse_tail), is_sse=True),
+                    }
+                buf = bytearray()
+                body_deadline = min(request_deadline, time.monotonic() + eff_timeout)
+                for chunk in chunks:
+                    if time.monotonic() >= body_deadline:
+                        raise TimeoutError("E2EE response body exceeded deadline")
+                    if len(buf) + len(chunk) > MAX_PROXY_UPSTREAM_BODY:
+                        return {"status": "too_large", "error_msg": "Upstream response too large", "response_started": False, "usage": None}
+                    buf.extend(chunk)
+                data = bytes(buf)
+                self.send_response(status)
+                self.send_header("Content-Type", ct)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                self._debug_log({
+                    "method": "POST", "path": self.path, "status": status,
+                    "bytes": len(data), "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
+                })
+                return {
+                    "status": "ok",
+                    "response_started": True,
+                    "usage": _extract_usage_tokens(data, is_sse=False) if "application/json" in ct.lower() else None,
+                }
+            except (BrokenPipeError, ConnectionResetError):
+                return {"status": "client_disconnect", "response_started": getattr(self, "_response_started", False), "usage": None}
+            except Exception as exc:
+                self._debug_log({
+                    "method": "POST", "path": self.path, "status": 502,
+                    "error": "%s: %s" % (type(exc).__name__, str(exc)[:200]),
+                    "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
+                })
+                return {
+                    "status": "error",
+                    "error_msg": "Bad Gateway: E2EE upstream request failed",
+                    "response_started": getattr(self, "_response_started", False),
+                    "usage": None,
+                }
+            finally:
+                if chunks is not None and hasattr(chunks, "close"):
+                    try:
+                        chunks.close()
+                    except Exception:
+                        pass
+
+        if plan.api_key:
+            headers["Authorization"] = "Bearer " + plan.api_key
+
+        req = urllib.request.Request(plan.upstream_url, data=body_bytes, headers=headers, method="POST")
+        try:
+            with _NO_REDIRECT_OPENER.open(req, timeout=eff_timeout) as resp:
+                ct = _sanitize_header_value(resp.headers.get("Content-Type"), "application/json")
+                if "text/event-stream" in ct.lower():
+                    self.close_connection = True
+                    self.send_response(resp.status)
+                    self.send_header("Content-Type", ct)
+                    self.send_header("Cache-Control", "no-cache")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    sse_deadline = min(request_deadline, time.monotonic() + MAX_PROXY_SSE_SECONDS)
+                    streamed = 0
+                    sse_tail = bytearray()
+                    read_fn = getattr(resp, "read1", None) or resp.read
+                    while time.monotonic() < sse_deadline:
+                        chunk = read_fn(4096)
+                        if not chunk:
+                            break
+                        streamed += len(chunk)
+                        if streamed > MAX_PROXY_SSE_BYTES:
+                            break
+                        sse_tail.extend(chunk)
+                        if len(sse_tail) > 16384:
+                            del sse_tail[: len(sse_tail) - 16384]
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+                    self._debug_log({
+                        "method": "POST", "path": self.path, "status": resp.status,
+                        "sse_bytes": streamed, "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
+                    })
+                    return {
+                        "status": "ok",
+                        "response_started": True,
+                        "usage": _extract_usage_tokens(bytes(sse_tail), is_sse=True),
+                    }
+                data = _read_bounded_stream(
+                    resp, MAX_PROXY_UPSTREAM_BODY, min(request_deadline, time.monotonic() + eff_timeout)
+                )
+                self.send_response(resp.status)
+                self.send_header("Content-Type", ct)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                self._debug_log({
+                    "method": "POST", "path": self.path, "status": resp.status,
+                    "bytes": len(data), "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
+                })
+                return {
+                    "status": "ok",
+                    "response_started": True,
+                    "usage": _extract_usage_tokens(data, is_sse=False) if "application/json" in ct.lower() else None,
+                }
+        except urllib.error.HTTPError as exc:
+            try:
+                try:
+                    err_data = _read_bounded_stream(
+                        exc, MAX_PROXY_UPSTREAM_BODY, min(request_deadline, time.monotonic() + 30.0)
+                    )
+                except _UpstreamBodyTooLarge:
+                    return {"status": "too_large", "error_msg": "Upstream error response too large", "response_started": False, "usage": None}
+                err_text = err_data.decode("utf-8", "replace")
+                raw_ct = exc.headers.get("Content-Type") if exc.headers else None
+                exc_code = exc.code
+            finally:
+                try:
+                    exc.close()
+                except Exception:
+                    pass
+            ct = _sanitize_header_value(raw_ct, "application/json")
+            if not ct.lower().startswith(("application/json", "text/plain")):
+                ct = "text/plain; charset=utf-8"
+            return {
+                "status": "http_error",
+                "http_code": exc_code,
+                "err_text": err_text,
+                "err_data": err_data,
+                "err_ct": ct,
+                "response_started": getattr(self, "_response_started", False),
+                "usage": None,
+            }
+        except _UpstreamBodyTooLarge:
+            return {
+                "status": "too_large",
+                "error_msg": "Upstream response too large",
+                "response_started": getattr(self, "_response_started", False),
+                "usage": None,
+            }
+        except (BrokenPipeError, ConnectionResetError):
+            return {
+                "status": "client_disconnect",
+                "response_started": getattr(self, "_response_started", False),
+                "usage": None,
+            }
+        except Exception as exc:
+            self._debug_log({
+                "method": "POST", "path": self.path, "status": 502,
+                "error": "%s: %s" % (type(exc).__name__, str(exc)[:200]),
+                "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
+            })
+            return {
+                "status": "error",
+                "error_msg": "Bad Gateway: upstream request failed",
+                "response_started": getattr(self, "_response_started", False),
+                "usage": None,
+            }
+
+    def _send_upstream_error(self, code: int, ct: str, err_data: bytes):
+        self.send_response(code)
+        self.send_header("Content-Type", ct)
+        self.send_header("Content-Length", str(len(err_data)))
+        self.send_header("Connection", "close")
+        self.close_connection = True
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(err_data)
+
+    def _handle_router_post(self, raw_body: bytes):
+        """Flat, non-recursive, request-scoped router execution loop."""
+        self._response_started = False
+        host_vals = self.headers.get_all("Host") or []
+        if len(host_vals) != 1 or not host_vals[0].strip():
+            return self._reject(400, "Missing or duplicate Host header")
+
+        try:
+            original_payload = json.loads(
+                raw_body.decode("utf-8"),
+                parse_constant=_reject_json_constant,
+                parse_float=_reject_nonfinite_float,
+                object_pairs_hook=_strict_object_pairs_hook,
+            )
+        except (UnicodeDecodeError, ValueError):
+            return self._reject(400, "Invalid JSON request body")
+        if not isinstance(original_payload, dict):
+            return self._reject(400, "JSON request body must be an object")
+
+        route_table = self.server.route_table
+        virtual_model = original_payload.get("model")
+        if not isinstance(virtual_model, str) or not virtual_model.strip():
+            return self._reject(400, "Missing or invalid 'model' field")
+        primary_route = route_table.get_route(virtual_model)
+        if primary_route is None:
+            return self._reject(404, "Unknown virtual model: %s" % virtual_model.strip()[:120])
+
+        original_trust = primary_route.effective_trust
+        original_e2ee = bool(primary_route.e2ee)
+        allow_local_to_external = bool(getattr(primary_route, "allow_local_to_external", False))
+
+        candidates = [primary_route]
+        for fb in route_table.get_fallbacks(primary_route.virtual_model_id):
+            if not evaluate_router_fallback_allowed(
+                original_trust, fb.effective_trust, allow_local_to_external=allow_local_to_external
+            ):
+                continue
+            if original_e2ee and not fb.e2ee:
+                continue
+            candidates.append(fb)
+
+        breaker = getattr(self.server, "circuit_breaker", None)
+        spend_fuse = getattr(self.server, "spend_fuse", None)
+        dlp_mode = getattr(self.server, "dlp_mode", DEFAULT_DLP_MODE)
+        target_e2ee_map = getattr(self.server, "target_e2ee_transports", None) or {}
+        request_deadline = time.monotonic() + ROUTER_MAX_REQUEST_SECONDS
+
+        total_attempts = 0
+        last_error_code = 503
+        last_error_msg = "No available upstream route"
+        last_err_data: Optional[bytes] = None
+        last_err_ct = "application/json"
+
+        for cand_route in candidates:
+            if total_attempts >= MAX_ROUTER_ATTEMPTS or time.monotonic() >= request_deadline:
+                break
+            target = route_table.targets.get(cand_route.upstream_name)
+            if target is None:
+                continue
+            breaker_key = "%s:%s" % (target.name, cand_route.physical_model_id.lower())
+            effort_key = breaker_key
+            if breaker is not None and not breaker.allow_probe(breaker_key):
+                continue
+            upstream_url = _build_target_endpoint_url(target.base_url, "/chat/completions")
+            if not upstream_url:
+                last_error_code = 400
+                last_error_msg = "Invalid upstream endpoint URL"
+                continue
+            e2ee_transport = target_e2ee_map.get(target.name) if cand_route.e2ee else None
+            if cand_route.e2ee and e2ee_transport is None:
+                last_error_code = 503
+                last_error_msg = "E2EE transport unavailable for target %s" % target.name
+                continue
+
+            plan = AttemptPlan(
+                route=cand_route,
+                target=target,
+                upstream_url=upstream_url,
+                api_key=target.api_key,
+                breaker_key=breaker_key,
+                effort_key=effort_key,
+                effective_dlp_mode=dlp_mode,
+                effective_timeout=target.upstream_timeout,
+                e2ee_transport=e2ee_transport,
+            )
+
+            effort_retry_used = False
+            pending_effort_inject: Optional[str] = None
+            pending_effort_strip = False
+
+            while True:
+                if total_attempts >= MAX_ROUTER_ATTEMPTS or time.monotonic() >= request_deadline:
+                    break
+                attempt_payload = copy.deepcopy(original_payload)
+                attempt_payload["model"] = cand_route.physical_model_id
+                attempt_payload, eff_err, meta = self._apply_router_effort_normalization(
+                    attempt_payload,
+                    effort_key=plan.effort_key,
+                    physical_model=cand_route.physical_model_id,
+                    force_strip=(bool(target.force_strip_effort) or pending_effort_strip),
+                    inject_effort=pending_effort_inject,
+                )
+                if eff_err:
+                    return self._reject(400, eff_err)
+
+                attempt_bytes = json.dumps(attempt_payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+                max_cost = Decimal("0")
+                if spend_fuse is not None:
+                    req_max_out = _extract_requested_max_output(attempt_payload)
+                    try:
+                        max_cost, eff_max_out = spend_fuse.estimate_max_attempt_cost(
+                            cand_route, len(attempt_bytes), req_max_out
+                        )
+                    except ValueError as exc:
+                        return self._reject(503, str(exc))
+                    _cap_output_tokens_in_payload(attempt_payload, eff_max_out)
+                    attempt_bytes = json.dumps(attempt_payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+                screened_bytes, allowed = self._apply_dlp_and_privacy_filter_for_target(
+                    attempt_bytes,
+                    model_str=cand_route.physical_model_id,
+                    effective_trust=cand_route.effective_trust,
+                    dlp_mode=plan.effective_dlp_mode,
+                )
+                if not allowed:
+                    return
+
+                if spend_fuse is not None and len(screened_bytes) > len(attempt_bytes):
+                    req_max_out = _extract_requested_max_output(attempt_payload)
+                    try:
+                        max_cost, _ = spend_fuse.estimate_max_attempt_cost(
+                            cand_route, len(screened_bytes), req_max_out
+                        )
+                    except ValueError as exc:
+                        return self._reject(503, str(exc))
+
+                sem = target.semaphore
+                acquired = False
+                if sem is not None:
+                    rem_wait = max(0.05, min(ROUTER_QUEUE_TIMEOUT, request_deadline - time.monotonic()))
+                    acquired = sem.acquire(timeout=rem_wait)
+                    if not acquired:
+                        last_error_code = 429
+                        last_error_msg = "Upstream concurrency saturated"
+                        break
+
+                should_effort_retry = False
+                should_fallback = False
+                try:
+                    reservation = None
+                    if spend_fuse is not None:
+                        reservation = spend_fuse.reserve(max_cost)
+                        if reservation is None:
+                            return self._reject_with_retry_after(429, "Session spend fuse exceeded")
+
+                    settled_cost: Optional[Decimal] = None
+                    total_attempts += 1
+                    try:
+                        outcome = self._execute_single_attempt(plan, screened_bytes, meta, request_deadline)
+                        usage = outcome.get("usage")
+                        if usage is not None:
+                            ptok, ctok = usage
+                            settled_cost = _compute_route_cost(cand_route, ptok, ctok)
+                            self._record_router_ledger(plan, ptok, ctok)
+
+                        status_kind = outcome.get("status")
+                        if status_kind == "ok":
+                            if breaker is not None:
+                                breaker.record_success(plan.breaker_key)
+                            return
+
+                        if (
+                            status_kind == "client_disconnect"
+                            or outcome.get("response_started")
+                            or getattr(self, "_response_started", False)
+                        ):
+                            self.close_connection = True
+                            return
+
+                        if status_kind == "http_error":
+                            code = int(outcome.get("http_code") or 502)
+                            err_text = outcome.get("err_text") or ""
+                            err_data = outcome.get("err_data") or b""
+                            err_ct = outcome.get("err_ct") or "application/json"
+
+                            if (
+                                code == 400
+                                and not effort_retry_used
+                                and "reasoning_effort" in err_text.lower()
+                            ):
+                                err_low = err_text.lower()
+                                if "does not support 'none'" in err_low or 'does not support "none"' in err_low:
+                                    self._record_effort_policy(plan.effort_key, inject="low")
+                                    pending_effort_inject = "low"
+                                    pending_effort_strip = False
+                                else:
+                                    self._record_effort_policy(plan.effort_key, strip=True)
+                                    pending_effort_inject = None
+                                    pending_effort_strip = True
+                                settled_cost = Decimal("0")
+                                effort_retry_used = True
+                                should_effort_retry = True
+                            elif code in FALLBACK_HTTP_CODES:
+                                if breaker is not None:
+                                    breaker.record_failure(plan.breaker_key)
+                                settled_cost = Decimal("0")
+                                last_error_code = code
+                                last_error_msg = "Upstream HTTP %d" % code
+                                last_err_data = err_data
+                                last_err_ct = err_ct
+                                should_fallback = True
+                            else:
+                                if breaker is not None:
+                                    breaker.record_success(plan.breaker_key)
+                                if 400 <= code < 500:
+                                    settled_cost = Decimal("0")
+                                return self._send_upstream_error(code, err_ct, err_data)
+                        else:
+                            if breaker is not None:
+                                breaker.record_failure(plan.breaker_key)
+                            last_error_code = 502
+                            last_error_msg = outcome.get("error_msg") or "Bad Gateway: upstream request failed"
+                            last_err_data = None
+                            should_fallback = True
+                    finally:
+                        if reservation is not None:
+                            spend_fuse.settle(reservation, settled_cost)
+                finally:
+                    if acquired and sem is not None:
+                        sem.release()
+
+                if should_effort_retry:
+                    continue
+                if should_fallback:
+                    break
+                break
+
+        if last_error_code == 429 and last_err_data is None:
+            return self._reject_with_retry_after(429, last_error_msg)
+        if last_err_data is not None:
+            return self._send_upstream_error(last_error_code, last_err_ct, last_err_data)
+        return self._reject(last_error_code, last_error_msg)
+
     def do_GET(self):
         if not self._authorized():
             return self._reject(403, "Forbidden: invalid loopback session token")
         if self._reject_unexpected_body():
             return
+        if getattr(self.server, "route_table", None) is not None:
+            path = self._normalize_router_path()
+            if path in ("/v1/models", "/models"):
+                return self._handle_router_models(head_only=False)
+            return self._reject(404, "Not found in router mode")
         self._forward("GET")
 
     def do_HEAD(self):
@@ -1000,6 +1833,11 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             return self._reject(403, "Forbidden: invalid loopback session token")
         if self._reject_unexpected_body():
             return
+        if getattr(self.server, "route_table", None) is not None:
+            path = self._normalize_router_path()
+            if path in ("/v1/models", "/models"):
+                return self._handle_router_models(head_only=True)
+            return self._reject(404, "Not found in router mode")
         self._forward("HEAD")
 
     def do_POST(self):
@@ -1008,6 +1846,11 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         raw = self._read_request_body()
         if raw is None:
             return
+        if getattr(self.server, "route_table", None) is not None:
+            path = self._normalize_router_path()
+            if path in ("/v1/chat/completions", "/chat/completions"):
+                return self._handle_router_post(raw)
+            return self._reject(404, "Not found in router mode")
         normalized, err, meta = self._normalize_post_body(
             raw, force_strip=bool(getattr(self.server, "force_strip_effort", False))
         )
@@ -1050,6 +1893,7 @@ class GatewayProxy:
         spend_fuse=None,
         upstream_timeout: float = PROXY_UPSTREAM_TIMEOUT,
         session_id: str = "",
+        target_e2ee_transports: Optional[dict[str, Any]] = None,
     ):
         self.upstream_url = _validate_gateway_url(upstream_url, allow_lan=allow_lan).rstrip("/")
         self.upstream_parts = urllib.parse.urlsplit(self.upstream_url)
@@ -1076,6 +1920,7 @@ class GatewayProxy:
         self.spend_fuse = spend_fuse
         self.upstream_timeout = float(upstream_timeout)
         self.session_id = (session_id or "").strip()
+        self.target_e2ee_transports = dict(target_e2ee_transports or {})
         self.host = host
         self.requested_port = port
         self.session_token = secrets.token_urlsafe(32)
@@ -1089,7 +1934,7 @@ class GatewayProxy:
         self.port = None
 
     def start(self):
-        if self.e2ee and self._e2ee_transport is None:
+        if self.route_table is None and self.e2ee and self._e2ee_transport is None:
             self._e2ee_transport = _create_e2ee_transport(
                 self.upstream_url, self.upstream_key, e2ee_version=self.e2ee_version
             )
@@ -1117,6 +1962,7 @@ class GatewayProxy:
         self.server.spend_fuse = self.spend_fuse
         self.server.upstream_timeout = self.upstream_timeout
         self.server.session_id = self.session_id
+        self.server.target_e2ee_transports = self.target_e2ee_transports
         self.server.effort_cache_lock = threading.Lock()
         self.server.strip_effort_models = set()
         self.server.inject_effort_models = {}
