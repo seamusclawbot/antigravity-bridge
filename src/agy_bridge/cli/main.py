@@ -43,7 +43,7 @@ from agy_bridge.core.config import (
     DEFAULT_GATEWAY, DEFAULT_TTL, LAUNCHER_DIR, LEDGER_PATH, PROFILE_DIR,
     TOOL_DIR, VERSION, _atomic_write_text, _validate_api_key,
     _validate_gateway_url, bold, cyan, die, dim, err, green, info,
-    load_config, red, resolve_api_key, save_config, warn, yellow,
+    is_router_profile, load_config, red, resolve_api_key, save_config, warn, yellow,
 )
 from agy_bridge.core.catalog import (
     SORT_KEYS, _extract_models, _probe_models, apply_filters, cmd_refresh_frontiers,
@@ -69,6 +69,10 @@ from agy_bridge.core.privacy import (
     normalize_dlp_mode, provider_trust_class,
 )
 from agy_bridge.core.proxy import GatewayProxy
+from agy_bridge.core.router import (
+    SpendFuse, _require_finite_decimal, compile_router_profile,
+    load_router_profile_file,
+)
 from agy_bridge.core.settings_sync import (
     AGY_SETTINGS_PATH, AGY_STATE_PATH, sync_custom_models,
     validate_custom_models_configured,
@@ -158,6 +162,263 @@ def cmd_pick(args) -> int:
 
 
 
+def _extract_max_spend_usd(agy_args: list[str], initial_val=None):
+    """Extract --max-spend-usd / --max-spend-usd= before the first literal '--' separator.
+
+    Returns (decimal_or_none, remaining_agy_args, error_msg_or_none).
+    """
+    raw_val = initial_val
+    out: list[str] = []
+    i = 0
+    saw_sep = False
+    while i < len(agy_args):
+        tok = agy_args[i]
+        if saw_sep:
+            out.append(tok)
+            i += 1
+            continue
+        if tok == "--":
+            saw_sep = True
+            out.append(tok)
+            i += 1
+            continue
+        if tok == "--max-spend-usd":
+            if i + 1 >= len(agy_args):
+                return None, out, "--max-spend-usd requires a positive numeric value"
+            raw_val = agy_args[i + 1]
+            i += 2
+            continue
+        if tok.startswith("--max-spend-usd="):
+            raw_val = tok.split("=", 1)[1]
+            i += 1
+            continue
+        out.append(tok)
+        i += 1
+    if raw_val is None:
+        return None, out, None
+    try:
+        dec = _require_finite_decimal(raw_val, "max_spend_usd", allow_zero=False, strictly_positive=True)
+    except ValueError as exc:
+        return None, out, str(exc)
+    return dec, out, None
+
+
+def _profile_has_nearai_upstream(profile: dict) -> bool:
+    """Return True if a router profile declares any upstream using preset 'nearai'."""
+    ups = profile.get("upstreams")
+    if not isinstance(ups, dict):
+        return False
+    return any(
+        isinstance(spec, dict) and str(spec.get("preset") or "").strip().lower() == "nearai"
+        for spec in ups.values()
+    )
+
+
+def _run_router_profile(
+    args,
+    cfg: dict,
+    profile_name: str,
+    profile_path: Path,
+    *,
+    target: str,
+    isolated: bool,
+    agy_args: list[str],
+    direct: bool,
+    allow_unverified: bool,
+    allow_lan: bool,
+    cli_max_spend,
+    debug_proxy: bool,
+    proxy_log: str,
+    dlp_arg,
+    strict_dlp: bool,
+    privacy_filter: bool,
+) -> int:
+    """Compile and launch a schema_version=1, kind='router' profile."""
+    if direct:
+        sys.stderr.write("agy-bridge: --direct/--no-proxy is not supported for router profiles\n")
+        return 1
+
+    try:
+        profile = load_router_profile_file(profile_path)
+    except Exception as exc:
+        sys.stderr.write("agy-bridge: invalid router profile %s: %s\n" % (profile_path, exc))
+        return 1
+
+    offline = bool(getattr(args, "offline", False))
+    catalog = None
+    if _profile_has_nearai_upstream(profile):
+        try:
+            catalog = load_catalog(cfg, force_refresh=getattr(args, "refresh", False), offline=offline)
+        except Exception as exc:
+            warn("could not load NEAR AI catalog for router profile: %s" % redact_secrets(str(exc)))
+            catalog = None
+
+    try:
+        compiled = compile_router_profile(
+            profile,
+            cfg=cfg,
+            catalog=catalog,
+            allow_lan=allow_lan,
+            runtime_check=not offline,
+            offline=offline,
+            cap=int(cfg.get("model_cap") or CAP_FALLBACK),
+        )
+    except ValueError as exc:
+        sys.stderr.write("agy-bridge: router profile error: %s\n" % redact_secrets(str(exc)))
+        return 1
+
+    for wmsg in compiled.warnings:
+        warn(wmsg)
+
+    # Only require NEAR_AI_KEY when a non-skipped upstream uses preset 'nearai'.
+    if compiled.has_nearai_upstream:
+        near_key = resolve_api_key(cfg)
+        if not near_key:
+            sys.stderr.write(
+                "nearai: NEAR_AI_KEY is not set (required by router profile '%s').\n"
+                "  export NEAR_AI_KEY=sk-...   (or run: ./nearai_agy.py init)\n" % profile_name
+            )
+            return 1
+
+    if compiled.attestation_required:
+        if allow_unverified:
+            sys.stderr.write(
+                "agy-bridge: --allow-unverified is forbidden on attestation_required router profile '%s'\n"
+                % profile_name
+            )
+            return 1
+        for vid, route in compiled.route_table.active_routes.items():
+            t_target = compiled.route_table.targets[route.upstream_name]
+            gate = _evaluate_attestation_route(
+                gateway=t_target.base_url,
+                model=route.physical_model_id,
+            )
+            if gate["failed"]:
+                sys.stderr.write(
+                    "agy-bridge: refusing to launch attestation_required router profile '%s': "
+                    "route %r (%s -> %s) failed attestation preflight: %s\n"
+                    % (profile_name, vid, t_target.base_url, route.physical_model_id, ", ".join(gate["failed"]))
+                )
+                return 1
+
+    if compiled.has_e2ee_route:
+        try:
+            from agy_bridge.attestation.verifiers.e2ee import is_e2ee_available
+            e2ee_ok = is_e2ee_available()
+        except Exception:
+            e2ee_ok = False
+        if not e2ee_ok:
+            sys.stderr.write(
+                "agy-bridge: router profile '%s' includes E2EE route(s), but nearai-inference-sdk is not installed.\n"
+                "  Install with: pip install 'antigravity-bridge[e2ee]'\n" % profile_name
+            )
+            return 1
+
+    executable, is_cli_wrapper = resolve_target_executable(target)
+    if not executable:
+        if target == "cli":
+            sys.stderr.write("nearai: agy not found on PATH\n")
+        elif target == "ide":
+            sys.stderr.write("nearai: Antigravity IDE not found (set AGY_IDE_BIN or AGY_IDE_APP).\n")
+        else:
+            sys.stderr.write("nearai: Antigravity Desktop App not found (set AGY_DESKTOP_BIN or AGY_DESKTOP_APP).\n")
+        return 127
+
+    has_explicit_udd = any(
+        a == "--user-data-dir" or a.startswith("--user-data-dir=") for a in agy_args
+    )
+    if target in ("ide", "app") and not isolated and not has_explicit_udd:
+        if is_gui_target_running(target, executable):
+            display = TARGET_DISPLAY_NAMES[target]
+            sys.stderr.write(
+                "nearai: %s is already running.\n"
+                "  Either quit %s first, or launch side-by-side with --isolated.\n" % (display, display)
+            )
+            return 1
+
+    models_to_sync = list(compiled.plan["models"])
+    for t in compiled.plan["tiers"].values():
+        if t and t not in models_to_sync:
+            models_to_sync.append(t)
+    try:
+        sync_custom_models({"models": compiled.synthetic_catalog}, models_to_sync)
+    except Exception as exc:
+        warn("could not sync router customModels to settings.json: %s" % exc)
+
+    effective_max_spend = cli_max_spend if cli_max_spend is not None else compiled.max_spend_usd
+    spend_fuse = SpendFuse(effective_max_spend) if effective_max_spend is not None else None
+    session_id = secrets.token_hex(8)
+
+    cmd = build_target_command(
+        target=target,
+        executable=executable,
+        is_cli_wrapper=is_cli_wrapper,
+        passthrough_args=agy_args,
+        default_model=compiled.default_model,
+        isolated=isolated,
+        profile_name=profile_name,
+    )
+
+    env = dict(os.environ)
+    env["AGY_LLM_GATEWAY_WIRE_PROTOCOL"] = "openai"
+    env["AGY_LLM_GATEWAY_MODELS"] = ",".join(compiled.plan["models"])
+    for var, key_name in (
+        ("AGY_LLM_GATEWAY_TIER_PRO", "pro"),
+        ("AGY_LLM_GATEWAY_TIER_FLASH", "flash"),
+        ("AGY_LLM_GATEWAY_TIER_FLASH_LITE", "flash_lite"),
+    ):
+        val = compiled.plan["tiers"].get(key_name)
+        if val:
+            env[var] = val
+        else:
+            env.pop(var, None)
+
+    debug_log_path = None
+    if proxy_log:
+        debug_log_path = Path(proxy_log).expanduser()
+    elif os.environ.get("NEARAI_PROXY_LOG", "").strip():
+        debug_log_path = Path(os.environ["NEARAI_PROXY_LOG"].strip()).expanduser()
+    elif debug_proxy or os.environ.get("NEARAI_PROXY_DEBUG", "").strip().lower() in ("1", "true", "yes"):
+        debug_log_path = CACHE_DIR / "proxy_debug.log"
+
+    try:
+        dlp_mode = normalize_dlp_mode(
+            dlp_arg or cfg.get("dlp_mode") or DEFAULT_DLP_MODE,
+            strict=strict_dlp,
+        )
+    except ValueError as exc:
+        sys.stderr.write("nearai: %s\n" % exc)
+        return 1
+
+    default_route = compiled.route_table.get_route(compiled.default_model)
+    default_target = compiled.route_table.targets[default_route.upstream_name]
+
+    try:
+        with GatewayProxy(
+            default_target.base_url,
+            default_target.api_key,
+            debug_log_path=debug_log_path,
+            allow_lan=allow_lan,
+            dlp_mode=dlp_mode,
+            privacy_filter=privacy_filter,
+            route_table=compiled.route_table,
+            spend_fuse=spend_fuse,
+            upstream_timeout=default_target.upstream_timeout,
+            session_id=session_id,
+        ) as proxy:
+            env["AGY_LLM_GATEWAY_URL"] = proxy.gateway_url
+            env["AGY_LLM_GATEWAY_API_KEY"] = proxy.session_token
+            for scrub_var in set(compiled.scrub_env_vars) | {"NEAR_AI_KEY"}:
+                env.pop(scrub_var, None)
+            try:
+                return subprocess.call(cmd, env=env)
+            except KeyboardInterrupt:
+                return 130
+    except (RuntimeError, ValueError) as exc:
+        sys.stderr.write("agy-bridge: %s\n" % redact_secrets(str(exc)))
+        return 1
+
+
 def cmd_run(args) -> int:
     """Execute Antigravity CLI, IDE, or Desktop App using a profile with transparent loopback proxying."""
     cfg = load_config()
@@ -165,11 +426,10 @@ def cmd_run(args) -> int:
     target = getattr(args, "target", "cli") or "cli"
     isolated = bool(getattr(args, "isolated", False))
     agy_args = list(getattr(args, "agy_args", []) or [])
-    if agy_args and agy_args[0] == "--":
-        agy_args = agy_args[1:]
 
     direct = getattr(args, "direct", False)
     allow_unverified = bool(getattr(args, "allow_unverified", False))
+    allow_lan = bool(getattr(args, "allow_lan", False))
     debug_proxy = bool(getattr(args, "debug_proxy", False))
     proxy_log = getattr(args, "proxy_log", None) or ""
     e2ee = bool(getattr(args, "e2ee", False))
@@ -178,12 +438,28 @@ def cmd_run(args) -> int:
     dlp_arg = getattr(args, "dlp", None)
     strict_dlp = bool(getattr(args, "strict_dlp", False))
     privacy_filter = bool(getattr(args, "privacy_filter", False))
+
+    # Extract --max-spend-usd BEFORE stripping a leading '--' separator so that
+    # arguments after '--' belong strictly to agy.
+    cli_max_spend, agy_args, spend_err = _extract_max_spend_usd(
+        agy_args, initial_val=getattr(args, "max_spend_usd", None)
+    )
+    if spend_err:
+        sys.stderr.write("agy-bridge: invalid --max-spend-usd: %s\n" % spend_err)
+        return 2
+
+    if agy_args and agy_args[0] == "--":
+        agy_args = agy_args[1:]
+
     if "--direct" in agy_args:
         direct = True
         agy_args.remove("--direct")
     if "--no-proxy" in agy_args:
         direct = True
         agy_args.remove("--no-proxy")
+    if "--allow-lan" in agy_args:
+        allow_lan = True
+        agy_args.remove("--allow-lan")
     if "--isolated" in agy_args:
         isolated = True
         agy_args.remove("--isolated")
@@ -251,6 +527,48 @@ def cmd_run(args) -> int:
         sys.stderr.write("nearai: unsupported target: %s (expected cli, ide, or app)\n" % target)
         return 1
 
+    if direct and cli_max_spend is not None:
+        sys.stderr.write("agy-bridge: --max-spend-usd cannot be combined with --direct/--no-proxy\n")
+        return 2
+
+    # Resolve and inspect profile JSON BEFORE resolve_api_key(cfg) so local-only
+    # router profiles work with zero NEAR credentials.
+    profile_path = PROFILE_DIR / (profile_name + ".json")
+    if not profile_path.is_file():
+        candidate = Path(profile_name).expanduser()
+        if candidate.is_file():
+            profile_path = candidate
+        else:
+            sys.stderr.write("nearai: no such profile: %s\n" % profile_name)
+            return 1
+
+    try:
+        with open(profile_path, "r", encoding="utf-8") as fh:
+            profile = json.load(fh)
+    except Exception as exc:
+        sys.stderr.write("nearai: failed to load profile %s: %s\n" % (profile_path, exc))
+        return 1
+
+    if is_router_profile(profile):
+        return _run_router_profile(
+            args,
+            cfg,
+            profile_name,
+            profile_path,
+            target=target,
+            isolated=isolated,
+            agy_args=agy_args,
+            direct=direct,
+            allow_unverified=allow_unverified,
+            allow_lan=allow_lan,
+            cli_max_spend=cli_max_spend,
+            debug_proxy=debug_proxy,
+            proxy_log=proxy_log,
+            dlp_arg=dlp_arg,
+            strict_dlp=strict_dlp,
+            privacy_filter=privacy_filter,
+        )
+
     key = resolve_api_key(cfg)
     if not key:
         sys.stderr.write(
@@ -292,22 +610,6 @@ def cmd_run(args) -> int:
                 "    %s\n" % (display, display, profile_name, target, launcher_hint)
             )
             return 1
-
-    profile_path = PROFILE_DIR / (profile_name + ".json")
-    if not profile_path.is_file():
-        candidate = Path(profile_name).expanduser()
-        if candidate.is_file():
-            profile_path = candidate
-        else:
-            sys.stderr.write("nearai: no such profile: %s\n" % profile_name)
-            return 1
-
-    try:
-        with open(profile_path, "r", encoding="utf-8") as fh:
-            profile = json.load(fh)
-    except Exception as exc:
-        sys.stderr.write("nearai: failed to load profile %s: %s\n" % (profile_path, exc))
-        return 1
 
     try:
         catalog = load_catalog(cfg, force_refresh=getattr(args, "refresh", False),
@@ -489,6 +791,48 @@ def cmd_build(args) -> int:
     else:
         build_name = args.name or args.profile_or_name or "custom"
         profile_ref = args.profile_or_name or build_name
+
+    if is_router_profile(profile):
+        router_path = PROFILE_DIR / (profile_ref + ".json")
+        try:
+            strict_profile = load_router_profile_file(router_path)
+        except Exception as exc:
+            sys.stderr.write("agy-bridge: invalid router profile %s: %s\n" % (router_path, exc))
+            return 1
+        catalog = None
+        if _profile_has_nearai_upstream(strict_profile):
+            try:
+                catalog = load_catalog(cfg, force_refresh=args.refresh, offline=args.offline)
+            except Exception as exc:
+                warn("could not load NEAR AI catalog for router build: %s" % redact_secrets(str(exc)))
+                catalog = None
+        try:
+            compiled = compile_router_profile(
+                strict_profile,
+                cfg=cfg,
+                catalog=catalog,
+                allow_lan=bool(getattr(args, "allow_lan", False)),
+                runtime_check=False,
+                offline=bool(getattr(args, "offline", False)),
+                cap=int(cfg.get("model_cap") or CAP_FALLBACK),
+            )
+        except ValueError as exc:
+            sys.stderr.write("agy-bridge: router profile error: %s\n" % redact_secrets(str(exc)))
+            return 1
+        sub = argparse.Namespace(**vars(args))
+        sub.model = compiled.default_model
+        sub.profile_name = profile_ref
+        sub.strip_effort = False
+        sub.dropped_ids = []
+        return _build(
+            sub,
+            cfg,
+            compiled.plan["models"],
+            compiled.plan["tiers"],
+            build_name,
+            catalog={"models": compiled.synthetic_catalog},
+            compiled_router=compiled,
+        )
 
     catalog = load_catalog(cfg, force_refresh=args.refresh, offline=args.offline)
     plan, default_model, strip_effort, dropped = resolve_profile_models(profile, catalog, cfg, overrides=args)
@@ -901,6 +1245,7 @@ def cmd_sync_settings(args) -> int:
     catalog = load_catalog(cfg, force_refresh=args.refresh, offline=args.offline)
 
     target_ids = []
+    extra_router_models = []
     if getattr(args, "models", None):
         target_ids = [m.strip() for m in args.models.split(",") if m.strip()]
     elif getattr(args, "all_catalog", False):
@@ -912,6 +1257,25 @@ def cmd_sync_settings(args) -> int:
             try:
                 pdata = json.loads(pf.read_text(encoding="utf-8"))
             except Exception:
+                continue
+            if is_router_profile(pdata):
+                for rspec in (pdata.get("routes") or []):
+                    if isinstance(rspec, dict):
+                        vid = rspec.get("virtual_model_id")
+                        if vid and vid not in seen:
+                            seen.add(vid)
+                            target_ids.append(vid)
+                            extra_router_models.append({
+                                "id": vid,
+                                "context_length": rspec.get("context_length"),
+                                "max_output_length": rspec.get("max_output_tokens"),
+                                "prompt_price": rspec.get("prompt_price"),
+                                "completion_price": rspec.get("completion_price"),
+                            })
+                for mid in (pdata.get("tiers") or {}).values():
+                    if mid and mid not in seen:
+                        seen.add(mid)
+                        target_ids.append(mid)
                 continue
             sel_inc = (pdata.get("select") or {}).get("include") if isinstance(pdata.get("select"), dict) else []
             for mid in list(pdata.get("include") or []) + list(sel_inc or []):
@@ -945,6 +1309,11 @@ def cmd_sync_settings(args) -> int:
         print(green("check passed: ") + "all %d target model(s) are configured with positive token limits" % len(target_ids))
         return 0
 
+    sync_catalog = catalog
+    if extra_router_models:
+        sync_catalog = dict(catalog)
+        sync_catalog["models"] = list(catalog.get("models") or []) + extra_router_models
+
     if getattr(args, "dry_run", False):
         missing = validate_custom_models_configured(target_ids)
         print("[dry-run] target models : %d" % len(target_ids))
@@ -952,7 +1321,7 @@ def cmd_sync_settings(args) -> int:
         print("[dry-run] to be synced  : %d" % len(missing))
         if missing:
             print("[dry-run] models that would be added/updated:")
-            by_id = {m["id"]: m for m in catalog.get("models", []) if isinstance(m, dict) and "id" in m}
+            by_id = {m["id"]: m for m in sync_catalog.get("models", []) if isinstance(m, dict) and "id" in m}
             for mid in missing:
                 m = by_id.get(mid) or {}
                 ctx = m.get("context") or m.get("context_length") or 131072
@@ -960,7 +1329,7 @@ def cmd_sync_settings(args) -> int:
                 print("  + %s (maxTokens: %d, maxOutputTokens: %d)" % (mid, ctx, out_tok))
         return 0
 
-    count = sync_custom_models(catalog, target_ids)
+    count = sync_custom_models(sync_catalog, target_ids)
     print(green("synced ") + "%d model(s) into %s and %s" % (count, AGY_SETTINGS_PATH, AGY_STATE_PATH))
     return 0
 
@@ -1035,6 +1404,17 @@ def cmd_list_profiles(args) -> int:
             print("  %-12s " % path.stem + red("invalid JSON"))
             continue
         desc = data.get("description", "")
+        if is_router_profile(data):
+            print("  %-12s %s %s" % (bold(path.stem), cyan("[router]"), desc))
+            n_up = len(data.get("upstreams") or {})
+            n_rt = len(data.get("routes") or [])
+            bits = ["upstreams=%d" % n_up, "routes=%d" % n_rt]
+            if data.get("attestation_required"):
+                bits.append("attestation-required")
+            if data.get("max_spend_usd") is not None:
+                bits.append("max-spend=$%s" % data["max_spend_usd"])
+            print(dim("               " + " ".join(bits)))
+            continue
         print("  %-12s %s" % (bold(path.stem), desc))
         sel = data.get("select") or {}
         bits = []
@@ -1117,6 +1497,10 @@ def main(argv=None) -> int:
                        help="shorthand for --dlp block (rejects outbound non-TEE requests containing secrets)")
     p_run.add_argument("--privacy-filter", action="store_true",
                        help="enable Layer B TEE semantic check via openai/privacy-filter before non-TEE peers")
+    p_run.add_argument("--allow-lan", dest="allow_lan", action="store_true",
+                       help="authorize private RFC1918/.local LAN HTTP upstreams for router profiles")
+    p_run.add_argument("--max-spend-usd", dest="max_spend_usd", default=None,
+                       help="per-session hard USD SpendFuse limit (overrides profile max_spend_usd; incompatible with --direct)")
     p_run.add_argument("agy_args", nargs=argparse.REMAINDER,
                        help="arguments passed through to agy / Antigravity IDE / Desktop App")
     p_run.set_defaults(func=cmd_run)
@@ -1716,6 +2100,7 @@ def main(argv=None) -> int:
     p_local_run.add_argument("--dlp", choices=DLP_MODES, default=None, help="local outbound secret scanner mode on non-TEE routes (default: warn)")
     p_local_run.add_argument("--strict-dlp", dest="strict_dlp", action="store_true", help="shorthand for --dlp block")
     p_local_run.add_argument("--privacy-filter", dest="privacy_filter", action="store_true", help="enable Layer B TEE semantic check via openai/privacy-filter")
+    p_local_run.add_argument("--max-spend-usd", dest="max_spend_usd", default=None, help="per-session hard USD SpendFuse limit")
     p_local_run.add_argument("--dry-run", dest="dry_run", action="store_true", help="validate URL, token budget, and settings without launching Antigravity")
     p_local_run.add_argument("--json", dest="json_out", action="store_true", help="emit dry-run plan as JSON")
     p_local_run.add_argument("agy_args", nargs=argparse.REMAINDER, help="extra arguments forwarded to Antigravity")
@@ -1742,6 +2127,7 @@ def main(argv=None) -> int:
     p_connect.add_argument("--dlp", choices=DLP_MODES, default=None, help="local outbound secret scanner mode on non-TEE routes (default: warn)")
     p_connect.add_argument("--strict-dlp", dest="strict_dlp", action="store_true", help="shorthand for --dlp block")
     p_connect.add_argument("--privacy-filter", dest="privacy_filter", action="store_true", help="enable Layer B TEE semantic check via openai/privacy-filter")
+    p_connect.add_argument("--max-spend-usd", dest="max_spend_usd", default=None, help="per-session hard USD SpendFuse limit")
     p_connect.add_argument("--dry-run", dest="dry_run", action="store_true", help="validate preset, token budget, and settings without launching Antigravity")
     p_connect.add_argument("--json", dest="json_out", action="store_true", help="emit dry-run plan as JSON")
     p_connect.add_argument("agy_args", nargs="*", help="extra arguments forwarded to Antigravity (after --)")
@@ -1818,7 +2204,18 @@ def main(argv=None) -> int:
         "claude-code", claude_peer, "claude",
     )
 
-    args = parser.parse_args(argv)
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    run_passthrough_after_sep = None
+    if raw_argv and raw_argv[0] == "run" and "--" in raw_argv:
+        sep_idx = raw_argv.index("--")
+        run_passthrough_after_sep = raw_argv[sep_idx:]
+        parse_argv = raw_argv[:sep_idx]
+    else:
+        parse_argv = raw_argv
+
+    args = parser.parse_args(parse_argv)
+    if run_passthrough_after_sep is not None and getattr(args, "command", None) == "run":
+        args.agy_args = list(getattr(args, "agy_args", []) or []) + run_passthrough_after_sep
     if not getattr(args, "command", None):
         parser.print_help()
         return 0

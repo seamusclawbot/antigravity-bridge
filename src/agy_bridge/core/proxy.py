@@ -1046,6 +1046,10 @@ class GatewayProxy:
         privacy_filter_model: str = DEFAULT_PRIVACY_FILTER_MODEL,
         ledger_peer: str = "",
         ledger_caller: str = "",
+        route_table=None,
+        spend_fuse=None,
+        upstream_timeout: float = PROXY_UPSTREAM_TIMEOUT,
+        session_id: str = "",
     ):
         self.upstream_url = _validate_gateway_url(upstream_url, allow_lan=allow_lan).rstrip("/")
         self.upstream_parts = urllib.parse.urlsplit(self.upstream_url)
@@ -1068,6 +1072,10 @@ class GatewayProxy:
         self.privacy_filter_model = (privacy_filter_model or DEFAULT_PRIVACY_FILTER_MODEL).strip()
         self.ledger_peer = (ledger_peer or "").strip().lower()
         self.ledger_caller = (ledger_caller or "").strip()
+        self.route_table = route_table
+        self.spend_fuse = spend_fuse
+        self.upstream_timeout = float(upstream_timeout)
+        self.session_id = (session_id or "").strip()
         self.host = host
         self.requested_port = port
         self.session_token = secrets.token_urlsafe(32)
@@ -1105,6 +1113,10 @@ class GatewayProxy:
         self.server.privacy_filter_model = self.privacy_filter_model
         self.server.ledger_peer = self.ledger_peer
         self.server.ledger_caller = self.ledger_caller
+        self.server.route_table = self.route_table
+        self.server.spend_fuse = self.spend_fuse
+        self.server.upstream_timeout = self.upstream_timeout
+        self.server.session_id = self.session_id
         self.server.effort_cache_lock = threading.Lock()
         self.server.strip_effort_models = set()
         self.server.inject_effort_models = {}

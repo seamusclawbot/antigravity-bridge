@@ -41,7 +41,7 @@ from agy_bridge.core.config import (
     MAX_API_RESPONSE_BYTES, PROFILE_DIR, TOOL_DIR, VERSION,
     _NO_REDIRECT_OPENER, _NoRedirectHandler, _atomic_write_text,
     _read_http_bounded, _validate_gateway_url, _validate_safe_name,
-    bold, cyan, die, dim, err, green, info, red, warn, yellow,
+    bold, cyan, die, dim, err, green, info, is_router_profile, red, warn, yellow,
     load_config, resolve_api_key,
 )
 from agy_bridge.core.catalog import (
@@ -2129,6 +2129,11 @@ def _resolve_pro_exec_model(args, cfg: dict) -> str:
     tier_name = getattr(args, "tier", None)
     if profile_name:
         prof = _load_profile(profile_name)
+        if is_router_profile(prof):
+            die(
+                "Profile %r is a multi-upstream router profile (kind='router') and cannot be used with 'pro exec --profile'. "
+                "Launch it via 'agy-bridge run %s' instead." % (profile_name, profile_name)
+            )
         if tier_name:
             tier_model = (prof.get("tiers") or {}).get(tier_name)
             if not tier_model:

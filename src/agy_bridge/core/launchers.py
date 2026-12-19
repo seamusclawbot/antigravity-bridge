@@ -208,14 +208,9 @@ def build_target_command(
     """Build the command argv list for 'cli', 'ide', or 'app'."""
     args_list = list(passthrough_args)
     if target == "cli":
-        subcommands = {
-            "models", "help", "version", "changelog", "install", "mcp",
-            "plugin", "plugins", "agent", "agents", "acp", "mic-serve",
-            "update", "remote-control",
-        }
         inject = True
         if args_list:
-            if args_list[0] in subcommands:
+            if args_list[0] in AGY_SUBCOMMANDS:
                 inject = False
             for a in args_list:
                 if a == "--model" or a.startswith("--model="):
@@ -578,18 +573,18 @@ def _safe_addstr(screen, y, x, text, attr=0) -> None:
 
 
 
-def _build(args, cfg, chosen_ids, tiers, name, catalog=None) -> int:
+def _build(args, cfg, chosen_ids, tiers, name, catalog=None, compiled_router=None) -> int:
     cap = int(cfg.get("model_cap") or CAP_FALLBACK)
     ttl = int(cfg.get("cache_ttl") or DEFAULT_TTL)
-    url = cfg.get("gateway_url") or DEFAULT_GATEWAY
+    url = DEFAULT_GATEWAY if compiled_router is not None else (cfg.get("gateway_url") or DEFAULT_GATEWAY)
 
-    plan = plan_slots(chosen_ids, tiers, cap)
+    plan = compiled_router.plan if compiled_router is not None else plan_slots(chosen_ids, tiers, cap)
     report_evictions(plan)
     if not plan["fits"] and getattr(args, "strict", False):
         sys.stderr.write(red("  error: selection overflows the %d model cap (--strict)\n") % cap)
         return 2
 
-    default_model = args.model or ""
+    default_model = args.model or (compiled_router.default_model if compiled_router is not None else "")
     if default_model and default_model not in plan["models"]:
         warn("default model %s is not in the selected list; ignoring" % default_model)
         default_model = ""
@@ -618,25 +613,37 @@ def _build(args, cfg, chosen_ids, tiers, name, catalog=None) -> int:
         pass
 
     synced_models_msg = ""
-    if catalog is None:
-        try:
-            catalog = load_catalog(cfg, offline=getattr(args, "offline", False))
-        except Exception:
-            catalog = None
+    if compiled_router is not None:
+        sync_catalog = {"models": compiled_router.synthetic_catalog}
+    else:
+        sync_catalog = catalog
+        if sync_catalog is None:
+            try:
+                sync_catalog = load_catalog(cfg, offline=getattr(args, "offline", False))
+            except Exception:
+                sync_catalog = None
     models_to_sync = list(plan["models"])
     for t in plan["tiers"].values():
         if t and t not in models_to_sync:
             models_to_sync.append(t)
-    missing = validate_custom_models_configured(models_to_sync)
-    if missing:
+    if compiled_router is not None:
         try:
-            synced = sync_custom_models(catalog or {}, missing)
+            synced = sync_custom_models(sync_catalog, models_to_sync)
             if synced > 0:
                 synced_models_msg = "synced %d custom model(s) to %s" % (synced, AGY_SETTINGS_PATH)
         except Exception as exc:
             warn("could not sync customModels to settings.json: %s" % exc)
     else:
-        synced_models_msg = "verified %d custom model(s) in %s" % (len(models_to_sync), AGY_SETTINGS_PATH)
+        missing = validate_custom_models_configured(models_to_sync)
+        if missing:
+            try:
+                synced = sync_custom_models(sync_catalog or {}, missing)
+                if synced > 0:
+                    synced_models_msg = "synced %d custom model(s) to %s" % (synced, AGY_SETTINGS_PATH)
+            except Exception as exc:
+                warn("could not sync customModels to settings.json: %s" % exc)
+        else:
+            synced_models_msg = "verified %d custom model(s) in %s" % (len(models_to_sync), AGY_SETTINGS_PATH)
 
     print()
     print(green("built ") + str(path))

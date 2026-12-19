@@ -76,7 +76,13 @@ LEDGER_PATH = CACHE_DIR / "usage_ledger.jsonl"
 AGY_SUBCOMMANDS = {
     "models", "help", "version", "changelog", "install", "mcp", "plugin",
     "plugins", "agent", "agents", "acp", "mic-serve", "update", "remote-control",
+    "usage", "conversations",
 }
+
+
+def is_router_profile(profile: dict) -> bool:
+    """Return True when profile declares a v2 multi-upstream router profile."""
+    return isinstance(profile, dict) and profile.get("kind") == "router"
 
 # The order agy appends tier models into the pool (verified empirically).
 TIER_APPEND_ORDER = ("flash", "pro", "flash_lite")

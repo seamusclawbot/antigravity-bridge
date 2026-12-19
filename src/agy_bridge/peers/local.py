@@ -42,6 +42,7 @@ from agy_bridge.core.launchers import (
     is_gui_target_running, resolve_target_executable,
 )
 from agy_bridge.core.proxy import GatewayProxy
+from agy_bridge.core.router import SpendFuse, _require_finite_decimal
 from agy_bridge.core.settings_sync import _clamp_token_limits, sync_custom_models
 
 def _discover_openai_models(base_url: str, api_key: str = "", timeout: int = 5) -> list[str]:
@@ -325,6 +326,21 @@ def _run_bridge_session(
         for mid in models
     }
 
+    max_spend_raw = getattr(args, "max_spend_usd", None)
+    max_spend_usd = None
+    if max_spend_raw is not None:
+        try:
+            max_spend_usd = _require_finite_decimal(
+                max_spend_raw, "max_spend_usd", allow_zero=False, strictly_positive=True
+            )
+        except ValueError as exc:
+            sys.stderr.write("nearai: invalid --max-spend-usd: %s\n" % exc)
+            return 2
+    if max_spend_usd is not None and bool(getattr(args, "direct", False)):
+        sys.stderr.write("nearai: --max-spend-usd cannot be combined with --direct/--no-proxy\n")
+        return 2
+    spend_fuse = SpendFuse(max_spend_usd) if max_spend_usd is not None else None
+
     if dry_run:
         plan_summary = {
             "peer": ledger_peer,
@@ -339,6 +355,7 @@ def _run_bridge_session(
             "maxTokens": ctx,
             "maxOutputTokens": out_tok,
             "summaryInputBudget": summary_input_budget,
+            "max_spend_usd": str(max_spend_usd) if max_spend_usd is not None else None,
         }
         if json_out:
             print(json.dumps(plan_summary, indent=2))
@@ -352,6 +369,8 @@ def _run_bridge_session(
             print("  Models (%d):           %s" % (len(models), ", ".join(models)))
             if default_fallbacks:
                 print("  Fallback chain:       %s" % ", ".join(default_fallbacks))
+            if max_spend_usd is not None:
+                print("  Spend fuse:           $%s per session" % max_spend_usd)
             print("  Context budget sync:  maxTokens=%d, maxOutputTokens=%d (summaryInputBudget=%d)" % (ctx, out_tok, summary_input_budget))
             print("  GatewayProxy:         ephemeral 127.0.0.1 loopback proxy with per-session bearer token")
         return 0
@@ -451,6 +470,7 @@ def _run_bridge_session(
             privacy_filter_key=pf_key,
             ledger_peer=ledger_peer,
             ledger_caller=ledger_caller,
+            spend_fuse=spend_fuse,
         ) as proxy:
             env["AGY_LLM_GATEWAY_URL"] = proxy.gateway_url
             env["AGY_LLM_GATEWAY_API_KEY"] = proxy.session_token
