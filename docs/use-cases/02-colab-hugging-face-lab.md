@@ -179,8 +179,8 @@ See the [shrinking guide](../LLM_SHRINKING_GUIDE.md) for artifact selection.
 
 | Episode | Topic | Status |
 |---|---|---|
-| 16 | Browse Hugging Face & run any model on a Colab GPU | Rendered (Local) |
-| 17 | Hardware fit and Mode A | Rendered (Local) |
-| 18 | Shrinking for Mac and edge computers | Rendered (Local) |
-| 19 | LoRA with sanitized data | Rendered (Local) |
-| 20 | Colab GPUs for AI, PyTorch and scientific computing | Rendered (Local) |
+| 16 | Browse Hugging Face & run any model on a Colab GPU | [Watch Ep 16](https://youtu.be/XjjyKkjTo3E) |
+| 17 | Hardware fit and Mode A | [Watch Ep 17](https://youtu.be/4MtByANA6Rs) |
+| 18 | Shrinking for Mac and edge computers | [Watch Ep 18](https://youtu.be/xgPVgNgP9FM) |
+| 19 | LoRA with sanitized data | [Watch Ep 19](https://youtu.be/LY5-RQmBxCs) |
+| 20 | Colab GPUs for AI, PyTorch and scientific computing | [Watch Ep 20](https://youtu.be/uEIpLA0_4U8) |

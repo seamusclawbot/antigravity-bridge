@@ -79,4 +79,4 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 
 | Episode | Topic | Status |
 |---|---|---|
-| 07 | Break Out of an AI Debugging Loop | Rendered (Local) |
+| 07 | Break Out of an AI Debugging Loop | [Watch Ep 07](https://youtu.be/DHP19IOBkQs) |

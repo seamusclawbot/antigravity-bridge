@@ -1,6 +1,6 @@
 # Antigravity Bridge (`v2.1.0`) — Public Launch & Announcement Posts
 
-> Replace `<PLAYLIST_URL>` and `<EP00_URL>` with the live YouTube URLs after Phase 4 URL sync.  
+> Replace `https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ` and `https://youtu.be/trCqh86R9NE` with the live YouTube URLs after Phase 4 URL sync.  
 > All posts preserve the mandatory independence disclaimer and accurate trust-boundary framing.
 
 ---
@@ -13,7 +13,7 @@
 ## Highlights
 
 - **12 Prompt-First Use-Case Playbooks (`docs/use-cases/01..12-*.md`) & Living Matrix (`docs/USE_CASE_MATRIX.md`):** Every top-level CLI command, nested subcommand, `connect` preset, profile, plugin, and MCP tool is mapped to concrete plain-English Antigravity prompts, verified in CI by `tests/test_use_case_matrix_coverage.py`.
-- **23-Episode YouTube Walkthrough Series (`Ep 00`–`Ep 22`):** Watch the full playlist here: <PLAYLIST_URL> (start with Episode 00: <EP00_URL>).
+- **23-Episode YouTube Walkthrough Series (`Ep 00`–`Ep 22`):** Watch the full playlist here: https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ (start with Episode 00: https://youtu.be/trCqh86R9NE).
 - **New `agy-bridge colab list-hf` Command:** Stdlib-only Hugging Face Hub `/api/models` catalog browser with `--open-only`, `--sort`, `--author`, `--task`, `--json`, and quick Colab/Mac/edge GPU fit hints.
 - **Zero Third-Party Core Dependencies:** Pure Python 3.10+ standard library core (`175+` offline unit tests passing).
 
@@ -35,7 +35,7 @@ What's in it for NEAR AI users:
 • 12 reader-facing Use-Case Playbooks + a 23-episode YouTube walkthrough series
 
 Repo (MIT): https://github.com/seamusclawbot/antigravity-bridge
-23-Episode Playlist: <PLAYLIST_URL>
+23-Episode Playlist: https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ
 
 (Independent, unofficial community project — not affiliated with Google LLC or NEAR AI.)
 ```
@@ -62,7 +62,7 @@ It also includes:
 Everything is backed by 12 prompt-first playbooks, a living CLI coverage matrix verified in CI, and a 23-episode walkthrough series (2–3 min each):
 - GitHub: https://github.com/seamusclawbot/antigravity-bridge
 - Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
-- Video Series: <PLAYLIST_URL>
+- Video Series: https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ
 
 (Independent, unofficial community project; not affiliated with Google LLC or NEAR AI. Hardware TEE attestation checks are currently evidence-only / `overall: unverified`.)
 ```
@@ -78,7 +78,7 @@ Just released Antigravity Bridge v2.1.0 (MIT, pure Python stdlib) + a 23-episode
 Keep Google Antigravity (CLI, IDE & App) — route to NEAR AI, Ollama/MLX/llama-server, Google Colab GPUs, Codex, Claude Code & Grok with Two-Layer DLP and multi-model code reviews.
 
 Repo: https://github.com/seamusclawbot/antigravity-bridge
-Series: <PLAYLIST_URL>
+Series: https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ
 ```
 
 **Post 2:**
@@ -100,6 +100,6 @@ Ep 16–20 walk through browsing Hugging Face (`colab list-hf`), checking exact 
 ```text
 Every episode is 2–3 minutes, prompt-first, and paired with a parser-validated GitHub playbook — plus a CI drift test so docs never fall behind the CLI.
 
-Start with Episode 00 (Overview of all 12 Use Cases): <EP00_URL>
+Start with Episode 00 (Overview of all 12 Use Cases): https://youtu.be/trCqh86R9NE
 (Independent MIT project; not affiliated with Google LLC or NEAR AI.)
 ```

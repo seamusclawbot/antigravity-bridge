@@ -174,7 +174,7 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 
 | Episode | Topic | Status |
 |---|---|---|
-| 02 | Discover Cheap, Open-Weight & Frontier NEAR AI Models | Rendered (Local) |
-| 03 | Run Alternative Models in Antigravity CLI, IDE & App | Rendered (Local) |
-| 04 | Keep Gemini and Delegate to Specialist AI Agents | Rendered (Local) |
-| 05 | Choose Better Models with Recommendations & Benchmarks | Rendered (Local) |
+| 02 | Discover Cheap, Open-Weight & Frontier NEAR AI Models | [Watch Ep 02](https://youtu.be/heUmmr12Z5k) |
+| 03 | Run Alternative Models in Antigravity CLI, IDE & App | [Watch Ep 03](https://youtu.be/-1LcKdANi24) |
+| 04 | Keep Gemini and Delegate to Specialist AI Agents | [Watch Ep 04](https://youtu.be/7FMey60JlLs) |
+| 05 | Choose Better Models with Recommendations & Benchmarks | [Watch Ep 05](https://youtu.be/pZe2CSGIRus) |

@@ -143,5 +143,5 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 
 | Episode | Topic | Status |
 |---|---|---|
-| 10 | Reuse Codex, Claude Code & Grok Subscriptions | Rendered (Local) |
-| 11 | Protect Your Prompts with Two-Layer DLP | Rendered (Local) |
+| 10 | Reuse Codex, Claude Code & Grok Subscriptions | [Watch Ep 10](https://youtu.be/Tu2DZnYfDhw) |
+| 11 | Protect Your Prompts with Two-Layer DLP | [Watch Ep 11](https://youtu.be/8F4U1C9Bn80) |

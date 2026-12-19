@@ -11,7 +11,7 @@ universal provider presets (`ollama`, `mlx`, `lmstudio`, `llama-server`,
 - **Companion docs:** [`ArchitectureGuide.md`](ArchitectureGuide.md) explains how
   the tool works internally, testing strategy, and architecture; [`docs/USE_CASE_MATRIX.md`](docs/USE_CASE_MATRIX.md)
   tracks all 12 prompt-first playbooks under [`docs/use-cases/`](docs/use-cases/)
-  (`01`–`12`) and the 23-episode YouTube walkthrough series.
+  (`01`–`12`) and the [23-episode YouTube walkthrough series](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ).
 
 > [!TIP]
 > **60-Second Out-of-the-Box Start (Zero Learning Curve):**
