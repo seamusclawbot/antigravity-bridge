@@ -113,17 +113,17 @@ Reconciled against `agy_bridge.cli.main` (`31` canonical top-level commands + `4
 | `vision` | UC08 | Canonical | TEE screenshot/image analysis (`Qwen/Qwen3-VL-30B-A3B-Instruct`) |
 | `search` | UC08 | Canonical (Nested: 2) | Local SQLite vector index + TEE embedding/reranking |
 | `transcribe` | UC08 | Canonical | TEE audio transcription (`openai/whisper-large-v3`) |
-| `colab` | UC02 | Canonical (Nested: 9) | Colab GPU & HF Model Lab suite |
+| `colab` | UC02 | Canonical (Nested: 10) | Colab GPU & HF Model Lab suite |
 | `local-model` | UC02, UC06 | Canonical (Nested: 1) | Generic OpenAI-compatible server bridge |
 | `connect` | UC05, UC06, UC09 | Canonical (7 presets) | Named local & external API presets with DLP & failover |
 | `grok` | UC04, UC09 | Canonical (Nested: 4) | Grok (xAI) peer plugin & dual-auth diagnostics |
 | `codex` | UC04, UC09 | Canonical (Nested: 4) | OpenAI Codex peer plugin & dual-auth diagnostics |
 | `claude` | UC04, UC09 | Canonical (Nested: 4) | Claude Code peer plugin & dual-auth diagnostics |
 
-### 3.2 Nested Subcommands (33) & `connect` Presets (7)
+### 3.2 Nested Subcommands (34) & `connect` Presets (7)
 
 - **`pro` (9):** `setup` (UC01), `list` (UC01), `exec` (UC01/04/05/07/10), `uninstall` (Core Setup / Health), `benchmark` (UC01), `recommend` (UC01), `add` (UC01), `remove` (UC01), `ledger` (UC10 / Alias of `ledger`)
-- **`colab` (9):** `status` (UC02.1), `setup` (UC02.1), `uninstall` (Core Setup / Health), `list-hf` (UC02.2), `fit` (UC02.2), `script-hf` (UC02.3), `shrink-hf` (UC02.5), `finetune-hf` (UC02.6), `serve` (UC02.7)
+- **`colab` (10):** `status` (UC02.1), `setup` (UC02.1), `uninstall` (Core Setup / Health), `list-hf` (UC02.2), `fit` (UC02.2), `script-hf` (UC02.3), `shrink-hf` (UC02.5), `finetune-hf` (UC02.6), `serve` (UC02.7), `lease` (UC02.1)
 - **`grok` (4):** `status` (UC09.3), `setup` (UC09.3), `uninstall` (Core Setup / Health), `doctor` (UC09.3 / Health)
 - **`codex` (4):** `status` (UC09.1), `setup` (UC09.1), `uninstall` (Core Setup / Health), `doctor` (UC09.1 / Health)
 - **`claude` (4):** `status` (UC09.2), `setup` (UC09.2), `uninstall` (Core Setup / Health), `doctor` (UC09.2 / Health)

@@ -1463,6 +1463,58 @@ def render_vision_skill() -> str:
     )
 
 
+def render_swarm_skill() -> str:
+    return (
+        "---\n"
+        "name: agy-swarm\n"
+        "description: >\n"
+        "  Opt-in Coordinator playbook for running Antigravity `/swarm` sessions alongside\n"
+        "  `agy-bridge` quota telemetry, direct-write tiny-ack artifacts, advisory Colab\n"
+        "  runtime leases, Two-Layer DLP checks, and multi-upstream virtual router profiles.\n"
+        "---\n\n"
+        "# Antigravity Bridge Swarm Coordinator (`agy-swarm`)\n\n"
+        "Use native Antigravity `/swarm` for the shared message board, `@mention` routing, "
+        "`share`/`branch` worktrees, `@monitor`, Swarm UI, and per-worker model pinning. "
+        "**Never** duplicate those features with custom scripts or registries.\n\n"
+        "## Pre-Flight & Post-Run Quota Tracking\n"
+        "```bash\n"
+        "# Before spawning workers: verify readiness and capture a baseline snapshot\n"
+        "agy-bridge doctor --swarm --json\n"
+        "agy-bridge quota --save-snapshot /tmp/quota_before.json\n\n"
+        "# After the swarm finishes: diff remaining quota & local ledger spend/savings\n"
+        "agy-bridge quota --diff-snapshot /tmp/quota_before.json\n"
+        "```\n\n"
+        "## Mode B Recipes (Additive Alongside Built-In Gemini / Orchestrator)\n\n"
+        "1. **Cross-Vendor `@verifier` (Tiny-Ack Artifact):**\n"
+        "   ```bash\n"
+        "   agy-bridge diff-review --staged --preset tee-security \\\n"
+        "     --out /tmp/swarm_review.md --ack-json\n"
+        "   ```\n"
+        "2. **Bridge Worker for External / Specialized Models (Direct-Write Output):**\n"
+        "   ```bash\n"
+        "   nearai-agent-runner --budget balanced --tee \\\n"
+        "     --prompt \"Audit parser boundaries.\" --out /tmp/audit.md --ack-json\n"
+        "   codex exec --json -o /tmp/codex_out.md \"Review src/module.py\"\n"
+        "   ```\n"
+        "3. **Single-Owner `@colab-gpu` Worker (Advisory Runtime Leasing):**\n"
+        "   ```bash\n"
+        "   # Acquire before sharing/running a Colab runtime; keep lease_id + owner_token\n"
+        "   agy-bridge colab lease acquire --runtime <id> --ttl 3600 --json\n"
+        "   # Renew while active; release when finished (advisory only — never auto-deletes VMs)\n"
+        "   agy-bridge colab lease renew --runtime <id> --lease-id <lid> --owner-token <tok>\n"
+        "   agy-bridge colab lease release --runtime <id> --lease-id <lid> --owner-token <tok>\n"
+        "   ```\n"
+        "4. **Pre-Merge Two-Layer DLP Check:**\n"
+        "   Use `--strict-dlp` (Layer A local regex/entropy block) and optional `--privacy-filter` "
+        "(Layer B TEE semantic check) whenever routing non-TEE workers.\n\n"
+        "## Mode A Reference (Multi-Upstream Virtual Router Profiles)\n"
+        "For 0% Google quota, 100% hardware-TEE, or heterogeneous multi-provider `/swarm` sessions:\n"
+        "- `swarm-tee` — 100% NEAR AI TEE router profile (`attestation_required: true`)\n"
+        "- `swarm-budget` — low-cost open-weight + optional local Ollama/`lobster` profile\n"
+        "- `swarm-hybrid` — NEAR AI TEE + frontier/cheap + optional local/external presets\n"
+    )
+
+
 def render_convenience_wrapper_script(wrapper_name: str, preset_args: tuple) -> str:
     quoted_args = " ".join(shlex.quote(a) for a in preset_args)
     return (
@@ -1575,6 +1627,8 @@ def cmd_pro_setup(args) -> int:
         "agy-council": render_council_skill(),
         "agy-vision": render_vision_skill(),
     }
+    if getattr(args, "with_swarm", False):
+        skills_map["agy-swarm"] = render_swarm_skill()
 
     if dry_run:
         print()

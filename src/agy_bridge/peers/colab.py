@@ -16,6 +16,7 @@ Google Colab GPU integration for Antigravity:
 from __future__ import annotations
 
 import contextlib
+import hmac
 import json
 import math
 import os
@@ -27,6 +28,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -3706,4 +3708,643 @@ def cmd_colab_finetune_hf(args) -> int:
     except (OSError, ValueError) as exc:
         print(_red(f"error: {exc}"), file=sys.stderr)
         return 1
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Phase S1.4 — Advisory Multi-Process Colab Runtime Leases
+# ---------------------------------------------------------------------------
+
+COLAB_LEASE_SCHEMA_VERSION = 1
+DEFAULT_LEASE_TTL_SECONDS = 3600
+MAX_LEASE_TTL_SECONDS = 86400
+MAX_EXPIRED_UNVERIFIED = 50
+_MAX_LEASE_RUNTIME_ID_CHARS = 128
+_MAX_LEASE_NOTE_CHARS = 240
+
+
+def _colab_lease_paths() -> tuple[Path, Path]:
+    """Return (lock_path, state_path) inside the live CACHE_DIR.
+
+    Uses two separate files so ``os.replace()`` on the JSON state file never
+    replaces the inode held by ``fcntl.flock``.
+    """
+    from agy_bridge.core import config as _cfg
+
+    cache_dir = _cfg.CACHE_DIR
+    return (cache_dir / "colab_leases.lock", cache_dir / "colab_leases.json")
+
+
+def _validate_runtime_id(runtime_id: str) -> str:
+    cleaned = (runtime_id or "").strip()
+    if not cleaned:
+        raise ValueError("runtime_id must be a non-empty string")
+    if len(cleaned) > _MAX_LEASE_RUNTIME_ID_CHARS:
+        raise ValueError(f"runtime_id exceeds {_MAX_LEASE_RUNTIME_ID_CHARS} characters")
+    if any(ch in cleaned for ch in ("\n", "\r", "\x00")):
+        raise ValueError("runtime_id contains invalid control characters")
+    return cleaned
+
+
+def _validate_lease_ttl(ttl: int | float) -> int:
+    if isinstance(ttl, bool):
+        raise ValueError("ttl must be a positive integer (seconds)")
+    try:
+        ttl_int = int(ttl)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("ttl must be a positive integer (seconds)") from exc
+    if ttl_int <= 0 or ttl_int > MAX_LEASE_TTL_SECONDS:
+        raise ValueError(f"ttl must be between 1 and {MAX_LEASE_TTL_SECONDS} seconds")
+    return ttl_int
+
+
+def _redact_lease_note(note: Optional[str]) -> Optional[str]:
+    if note is None:
+        return None
+    cleaned = str(note).strip()
+    if not cleaned:
+        return None
+    try:
+        from agy_bridge.attestation.evidence import redact_secrets
+
+        cleaned = redact_secrets(cleaned)
+    except Exception:
+        pass
+    return cleaned[:_MAX_LEASE_NOTE_CHARS]
+
+
+def _public_lease_view(lease: dict[str, Any]) -> dict[str, Any]:
+    """Return a copy of a lease entry without exposing owner_token."""
+    return {k: v for k, v in lease.items() if k != "owner_token"}
+
+
+def _empty_lease_state() -> dict[str, Any]:
+    return {
+        "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+        "active_leases": [],
+        "expired_unverified": [],
+    }
+
+
+def _corrupt_lease_response(error: str, state_path: Path) -> dict[str, Any]:
+    return {
+        "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+        "status": "corrupt",
+        "advisory": True,
+        "state_path": str(state_path),
+        "active_leases": [],
+        "active_lease_count": None,
+        "expired_unverified": [],
+        "expired_leases_pruned": 0,
+        "no_active_local_leases": False,
+        "error": error,
+    }
+
+
+def _load_and_validate_lease_state(state_path: Path) -> tuple[Optional[dict[str, Any]], Optional[str]]:
+    """Load and strictly validate ``colab_leases.json``.
+
+    Returns ``(state_dict, None)`` on success (or empty state when file does not exist),
+    or ``(None, error_message)`` on unreadable or corrupt state.
+    """
+    if state_path.is_symlink():
+        return None, f"Refusing to read symlinked lease state: {state_path}"
+    if not state_path.exists():
+        return _empty_lease_state(), None
+    if not state_path.is_file():
+        return None, f"Lease state path is not a regular file: {state_path}"
+    try:
+        raw = state_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        return None, f"Failed to read lease state: {exc}"
+    try:
+        data = json.loads(raw)
+    except (ValueError, TypeError) as exc:
+        return None, f"Malformed JSON in lease state: {exc}"
+    if not isinstance(data, dict):
+        return None, "Lease state root must be a JSON object"
+    if data.get("schema_version") != COLAB_LEASE_SCHEMA_VERSION:
+        return None, f"Unsupported lease state schema_version: {data.get('schema_version')!r}"
+    active = data.get("active_leases")
+    expired = data.get("expired_unverified", [])
+    if not isinstance(active, list) or not isinstance(expired, list):
+        return None, "Lease state lists must be JSON arrays"
+    for entry in active:
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("runtime_id"), str)
+            or not isinstance(entry.get("lease_id"), str)
+            or not isinstance(entry.get("owner_token"), str)
+            or isinstance(entry.get("expires_at"), bool)
+            or not isinstance(entry.get("expires_at"), (int, float))
+            or not math.isfinite(float(entry["expires_at"]))
+        ):
+            return None, "Corrupt active lease entry in lease state"
+    for entry in expired:
+        if not isinstance(entry, dict):
+            return None, "Corrupt expired_unverified entry in lease state"
+    return {
+        "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+        "active_leases": list(active),
+        "expired_unverified": list(expired),
+    }, None
+
+
+def _prune_expired_leases(state: dict[str, Any], now: float) -> tuple[dict[str, Any], int]:
+    """Lazily move expired active leases into ``expired_unverified`` (no remote delete)."""
+    still_active: list[dict[str, Any]] = []
+    newly_expired: list[dict[str, Any]] = []
+    for entry in state["active_leases"]:
+        if float(entry["expires_at"]) <= now:
+            pub = _public_lease_view(entry)
+            pub["expired_detected_at"] = round(now, 3)
+            newly_expired.append(pub)
+        else:
+            still_active.append(entry)
+    expired_list = list(state["expired_unverified"]) + newly_expired
+    if len(expired_list) > MAX_EXPIRED_UNVERIFIED:
+        expired_list = expired_list[-MAX_EXPIRED_UNVERIFIED:]
+    return (
+        {
+            "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+            "active_leases": still_active,
+            "expired_unverified": expired_list,
+        },
+        len(newly_expired),
+    )
+
+
+@contextlib.contextmanager
+def _lease_flock(lock_path: Path):
+    """Acquire an exclusive ``fcntl.flock`` on the persistent lockfile inode."""
+    if _fcntl is None:
+        raise RuntimeError("fcntl file locking is unavailable on this platform")
+    if lock_path.is_symlink():
+        raise ValueError(f"Refusing to lock symlinked lease lockfile: {lock_path}")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    flags = os.O_CREAT | os.O_RDWR
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    fd = os.open(str(lock_path), flags, 0o600)
+    try:
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            pass
+        _fcntl.flock(fd, _fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            _fcntl.flock(fd, _fcntl.LOCK_UN)
+        except OSError:
+            pass
+        os.close(fd)
+
+
+def _save_lease_state(state_path: Path, state: dict[str, Any]) -> None:
+    from agy_bridge.core.fs_safe import safe_atomic_write_text
+
+    payload = json.dumps(state, indent=2, sort_keys=True) + "\n"
+    safe_atomic_write_text(state_path, payload, mode=0o600, overwrite=True)
+
+
+def _get_lease_worktree() -> str:
+    try:
+        from agy_bridge.core.ledger import _detect_process_worktree
+
+        wt, _branch, _src = _detect_process_worktree()
+        return wt or ""
+    except Exception:
+        return ""
+
+
+def acquire_colab_lease(
+    runtime_id: str,
+    *,
+    ttl: int = DEFAULT_LEASE_TTL_SECONDS,
+    note: Optional[str] = None,
+    now: Optional[float] = None,
+) -> dict[str, Any]:
+    """Acquire an advisory local lease on ``runtime_id``."""
+    rid = _validate_runtime_id(runtime_id)
+    ttl_sec = _validate_lease_ttl(ttl)
+    ts = float(time.time() if now is None else now)
+    lock_path, state_path = _colab_lease_paths()
+    if _fcntl is None:
+        return {
+            "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+            "status": "error",
+            "advisory": True,
+            "no_active_local_leases": False,
+            "error": "fcntl file locking is unavailable on this platform",
+        }
+    try:
+        with _lease_flock(lock_path):
+            state, err_msg = _load_and_validate_lease_state(state_path)
+            if state is None:
+                return _corrupt_lease_response(err_msg or "Corrupt lease state", state_path)
+            state, pruned = _prune_expired_leases(state, ts)
+            lease_id = secrets.token_urlsafe(16)
+            owner_token = secrets.token_urlsafe(24)
+            entry: dict[str, Any] = {
+                "runtime_id": rid,
+                "lease_id": lease_id,
+                "owner_token": owner_token,
+                "acquired_at": round(ts, 3),
+                "expires_at": round(ts + ttl_sec, 3),
+                "pid": os.getpid(),
+                "worktree": _get_lease_worktree(),
+                "note": _redact_lease_note(note),
+            }
+            state["active_leases"].append(entry)
+            _save_lease_state(state_path, state)
+            total_active = len(state["active_leases"])
+            rt_active = sum(1 for e in state["active_leases"] if e.get("runtime_id") == rid)
+            return {
+                "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+                "status": "ok",
+                "advisory": True,
+                "runtime_id": rid,
+                "lease_id": lease_id,
+                "owner_token": owner_token,
+                "acquired_at": entry["acquired_at"],
+                "expires_at": entry["expires_at"],
+                "pid": entry["pid"],
+                "worktree": entry["worktree"],
+                "note": entry["note"],
+                "active_lease_count": total_active,
+                "runtime_active_lease_count": rt_active,
+                "expired_leases_pruned": pruned,
+                "no_active_local_leases": False,
+                "error": None,
+            }
+    except (OSError, ValueError, RuntimeError) as exc:
+        return {
+            "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+            "status": "error",
+            "advisory": True,
+            "no_active_local_leases": False,
+            "error": str(exc),
+        }
+
+
+def renew_colab_lease(
+    runtime_id: str,
+    lease_id: str,
+    owner_token: str,
+    *,
+    ttl: int = DEFAULT_LEASE_TTL_SECONDS,
+    now: Optional[float] = None,
+) -> dict[str, Any]:
+    """Renew an existing advisory lease after verifying ``owner_token``."""
+    rid = _validate_runtime_id(runtime_id)
+    ttl_sec = _validate_lease_ttl(ttl)
+    if not lease_id or not owner_token:
+        return {
+            "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+            "status": "error",
+            "advisory": True,
+            "no_active_local_leases": False,
+            "error": "lease_id and owner_token are required",
+        }
+    ts = float(time.time() if now is None else now)
+    lock_path, state_path = _colab_lease_paths()
+    if _fcntl is None:
+        return {
+            "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+            "status": "error",
+            "advisory": True,
+            "no_active_local_leases": False,
+            "error": "fcntl file locking is unavailable on this platform",
+        }
+    try:
+        with _lease_flock(lock_path):
+            state, err_msg = _load_and_validate_lease_state(state_path)
+            if state is None:
+                return _corrupt_lease_response(err_msg or "Corrupt lease state", state_path)
+            state, pruned = _prune_expired_leases(state, ts)
+            target_idx: Optional[int] = None
+            for idx, entry in enumerate(state["active_leases"]):
+                if entry.get("runtime_id") == rid and entry.get("lease_id") == lease_id:
+                    target_idx = idx
+                    break
+            if target_idx is None:
+                _save_lease_state(state_path, state)
+                return {
+                    "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+                    "status": "not_found",
+                    "advisory": True,
+                    "runtime_id": rid,
+                    "lease_id": lease_id,
+                    "active_lease_count": len(state["active_leases"]),
+                    "expired_leases_pruned": pruned,
+                    "no_active_local_leases": len(state["active_leases"]) == 0,
+                    "error": f"Active lease '{lease_id}' not found for runtime '{rid}'",
+                }
+            entry = state["active_leases"][target_idx]
+            if not hmac.compare_digest(str(entry.get("owner_token", "")), str(owner_token)):
+                return {
+                    "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+                    "status": "unauthorized",
+                    "advisory": True,
+                    "runtime_id": rid,
+                    "lease_id": lease_id,
+                    "active_lease_count": len(state["active_leases"]),
+                    "expired_leases_pruned": pruned,
+                    "no_active_local_leases": False,
+                    "error": "Invalid owner_token for lease",
+                }
+            entry["expires_at"] = round(ts + ttl_sec, 3)
+            _save_lease_state(state_path, state)
+            total_active = len(state["active_leases"])
+            rt_active = sum(1 for e in state["active_leases"] if e.get("runtime_id") == rid)
+            return {
+                "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+                "status": "ok",
+                "advisory": True,
+                "runtime_id": rid,
+                "lease_id": lease_id,
+                "acquired_at": entry.get("acquired_at"),
+                "expires_at": entry["expires_at"],
+                "active_lease_count": total_active,
+                "runtime_active_lease_count": rt_active,
+                "expired_leases_pruned": pruned,
+                "no_active_local_leases": False,
+                "error": None,
+            }
+    except (OSError, ValueError, RuntimeError) as exc:
+        return {
+            "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+            "status": "error",
+            "advisory": True,
+            "no_active_local_leases": False,
+            "error": str(exc),
+        }
+
+
+def release_colab_lease(
+    runtime_id: str,
+    lease_id: str,
+    owner_token: str,
+    *,
+    now: Optional[float] = None,
+) -> dict[str, Any]:
+    """Release an advisory local lease after verifying ``owner_token``.
+
+    Explicitly advisory: releasing the last local lease NEVER triggers automatic
+    deletion of a remote Colab VM.
+    """
+    rid = _validate_runtime_id(runtime_id)
+    if not lease_id or not owner_token:
+        return {
+            "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+            "status": "error",
+            "advisory": True,
+            "no_active_local_leases": False,
+            "error": "lease_id and owner_token are required",
+        }
+    ts = float(time.time() if now is None else now)
+    lock_path, state_path = _colab_lease_paths()
+    if _fcntl is None:
+        return {
+            "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+            "status": "error",
+            "advisory": True,
+            "no_active_local_leases": False,
+            "error": "fcntl file locking is unavailable on this platform",
+        }
+    try:
+        with _lease_flock(lock_path):
+            state, err_msg = _load_and_validate_lease_state(state_path)
+            if state is None:
+                return _corrupt_lease_response(err_msg or "Corrupt lease state", state_path)
+            state, pruned = _prune_expired_leases(state, ts)
+            target_idx: Optional[int] = None
+            for idx, entry in enumerate(state["active_leases"]):
+                if entry.get("runtime_id") == rid and entry.get("lease_id") == lease_id:
+                    target_idx = idx
+                    break
+            if target_idx is None:
+                _save_lease_state(state_path, state)
+                return {
+                    "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+                    "status": "not_found",
+                    "advisory": True,
+                    "runtime_id": rid,
+                    "lease_id": lease_id,
+                    "active_lease_count": len(state["active_leases"]),
+                    "expired_leases_pruned": pruned,
+                    "no_active_local_leases": len(state["active_leases"]) == 0,
+                    "error": f"Active lease '{lease_id}' not found for runtime '{rid}'",
+                }
+            entry = state["active_leases"][target_idx]
+            if not hmac.compare_digest(str(entry.get("owner_token", "")), str(owner_token)):
+                return {
+                    "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+                    "status": "unauthorized",
+                    "advisory": True,
+                    "runtime_id": rid,
+                    "lease_id": lease_id,
+                    "active_lease_count": len(state["active_leases"]),
+                    "expired_leases_pruned": pruned,
+                    "no_active_local_leases": False,
+                    "error": "Invalid owner_token for lease",
+                }
+            state["active_leases"].pop(target_idx)
+            _save_lease_state(state_path, state)
+            total_active = len(state["active_leases"])
+            rt_active = sum(1 for e in state["active_leases"] if e.get("runtime_id") == rid)
+            return {
+                "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+                "status": "ok",
+                "advisory": True,
+                "runtime_id": rid,
+                "lease_id": lease_id,
+                "released": True,
+                "active_lease_count": total_active,
+                "runtime_active_lease_count": rt_active,
+                "expired_leases_pruned": pruned,
+                "no_active_local_leases": total_active == 0,
+                "error": None,
+            }
+    except (OSError, ValueError, RuntimeError) as exc:
+        return {
+            "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+            "status": "error",
+            "advisory": True,
+            "no_active_local_leases": False,
+            "error": str(exc),
+        }
+
+
+def get_colab_lease_status(
+    runtime_id: Optional[str] = None,
+    *,
+    now: Optional[float] = None,
+    read_only: bool = False,
+) -> dict[str, Any]:
+    """Return advisory Colab lease status (never leaks ``owner_token``).
+
+    When ``read_only=True``, never creates or modifies ``colab_leases.lock`` or
+    ``colab_leases.json``.
+    """
+    rid = _validate_runtime_id(runtime_id) if runtime_id else None
+    ts = float(time.time() if now is None else now)
+    lock_path, state_path = _colab_lease_paths()
+
+    if read_only:
+        if state_path.is_symlink():
+            return _corrupt_lease_response(f"Refusing to read symlinked lease state: {state_path}", state_path)
+        if not state_path.exists():
+            return {
+                "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+                "status": "ok",
+                "advisory": True,
+                "state_path": str(state_path),
+                "active_leases": [],
+                "active_lease_count": 0,
+                "expired_unverified": [],
+                "expired_leases_pruned": 0,
+                "no_active_local_leases": True,
+                "error": None,
+            }
+
+        def _read_only_inspect() -> dict[str, Any]:
+            state, err_msg = _load_and_validate_lease_state(state_path)
+            if state is None:
+                return _corrupt_lease_response(err_msg or "Corrupt lease state", state_path)
+            state, pruned = _prune_expired_leases(state, ts)
+            active = [_public_lease_view(e) for e in state["active_leases"]]
+            expired = list(state["expired_unverified"])
+            if rid is not None:
+                active = [e for e in active if e.get("runtime_id") == rid]
+                expired = [e for e in expired if e.get("runtime_id") == rid]
+            return {
+                "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+                "status": "ok",
+                "advisory": True,
+                "state_path": str(state_path),
+                "active_leases": active,
+                "active_lease_count": len(active),
+                "expired_unverified": expired,
+                "expired_leases_pruned": pruned,
+                "no_active_local_leases": len(active) == 0,
+                "error": None,
+            }
+
+        try:
+            if _fcntl is not None and lock_path.exists() and not lock_path.is_symlink():
+                with _lease_flock(lock_path):
+                    return _read_only_inspect()
+            return _read_only_inspect()
+        except (OSError, ValueError, RuntimeError) as exc:
+            return _corrupt_lease_response(str(exc), state_path)
+
+    if _fcntl is None:
+        return {
+            "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+            "status": "error",
+            "advisory": True,
+            "no_active_local_leases": False,
+            "error": "fcntl file locking is unavailable on this platform",
+        }
+    try:
+        with _lease_flock(lock_path):
+            state, err_msg = _load_and_validate_lease_state(state_path)
+            if state is None:
+                return _corrupt_lease_response(err_msg or "Corrupt lease state", state_path)
+            state, pruned = _prune_expired_leases(state, ts)
+            if pruned > 0:
+                _save_lease_state(state_path, state)
+            active = [_public_lease_view(e) for e in state["active_leases"]]
+            expired = list(state["expired_unverified"])
+            if rid is not None:
+                active = [e for e in active if e.get("runtime_id") == rid]
+                expired = [e for e in expired if e.get("runtime_id") == rid]
+            return {
+                "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+                "status": "ok",
+                "advisory": True,
+                "state_path": str(state_path),
+                "active_leases": active,
+                "active_lease_count": len(active),
+                "expired_unverified": expired,
+                "expired_leases_pruned": pruned,
+                "no_active_local_leases": len(active) == 0,
+                "error": None,
+            }
+    except (OSError, ValueError, RuntimeError) as exc:
+        return _corrupt_lease_response(str(exc), state_path)
+
+
+def cmd_colab_lease(args) -> int:
+    action = getattr(args, "lease_command", None)
+    json_out = bool(getattr(args, "json_out", False))
+    try:
+        if action == "acquire":
+            res = acquire_colab_lease(
+                args.runtime,
+                ttl=getattr(args, "ttl", DEFAULT_LEASE_TTL_SECONDS),
+                note=getattr(args, "note", None),
+            )
+        elif action == "renew":
+            res = renew_colab_lease(
+                args.runtime,
+                args.lease_id,
+                args.owner_token,
+                ttl=getattr(args, "ttl", DEFAULT_LEASE_TTL_SECONDS),
+            )
+        elif action == "release":
+            res = release_colab_lease(
+                args.runtime,
+                args.lease_id,
+                args.owner_token,
+            )
+        elif action == "status":
+            res = get_colab_lease_status(runtime_id=getattr(args, "runtime", None))
+        else:
+            print(_red("error: expected colab lease {acquire,renew,release,status}"), file=sys.stderr)
+            return 2
+    except ValueError as exc:
+        res = {
+            "schema_version": COLAB_LEASE_SCHEMA_VERSION,
+            "status": "error",
+            "advisory": True,
+            "no_active_local_leases": False,
+            "error": str(exc),
+        }
+
+    ok = res.get("status") == "ok"
+    if json_out:
+        print(json.dumps(res, indent=2))
+        return 0 if ok else 1
+
+    if not ok:
+        print(_red(f"colab lease {action}: {res.get('status')} — {res.get('error')}"), file=sys.stderr)
+        return 1
+
+    if action == "acquire":
+        print(f"Acquired advisory lease for runtime '{res['runtime_id']}'")
+        print(f"  lease_id    : {res['lease_id']}")
+        print(f"  owner_token : {res['owner_token']}")
+        print(f"  expires_at  : {res['expires_at']}")
+        print(f"  active      : {res['active_lease_count']}")
+    elif action == "renew":
+        print(f"Renewed advisory lease '{res['lease_id']}' for runtime '{res['runtime_id']}' (expires_at={res['expires_at']})")
+    elif action == "release":
+        print(
+            f"Released advisory lease '{res['lease_id']}' for runtime '{res['runtime_id']}' "
+            f"(active={res['active_lease_count']}, no_active_local_leases={res['no_active_local_leases']})"
+        )
+        print("  Note: advisory only; releasing a lease never deletes a remote Colab VM automatically.")
+    elif action == "status":
+        print(
+            f"Colab advisory leases: {res['active_lease_count']} active, "
+            f"{len(res['expired_unverified'])} expired_unverified "
+            f"(no_active_local_leases={res['no_active_local_leases']})"
+        )
+        for entry in res["active_leases"]:
+            print(f"  - active  {entry['runtime_id']}  lease_id={entry['lease_id']}  expires_at={entry['expires_at']}")
+        for entry in res["expired_unverified"]:
+            print(f"  - expired {entry.get('runtime_id')}  lease_id={entry.get('lease_id')}  expired_detected_at={entry.get('expired_detected_at')}")
     return 0

@@ -58,7 +58,7 @@ from agy_bridge.core.launchers import (
     resolve_target_executable, verify_launcher,
 )
 from agy_bridge.core.ledger import cmd_ledger, cmd_pro_ledger, get_ledger_health
-from agy_bridge.core.quota import DEFAULT_QUOTA_TIMEOUT, cmd_quota
+from agy_bridge.core.quota import DEFAULT_QUOTA_TIMEOUT, cmd_quota, collect_quota_snapshot
 from agy_bridge.workflows.council import COUNCIL_PRESETS, cmd_council, cmd_diff_review
 from agy_bridge.workflows.mcp_server import cmd_mcp_serve
 from agy_bridge.workflows.search import DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, cmd_search
@@ -526,7 +526,176 @@ def cmd_build(args) -> int:
 
 
 
+def _run_doctor_swarm(args) -> int:
+    """Read-only pre-flight checks for Antigravity `/swarm` sessions."""
+    offline = bool(getattr(args, "offline", False))
+    json_out = bool(getattr(args, "json_out", False))
+    profile_name = getattr(args, "profile", None)
+    cfg = load_config()
+    blocking: list[str] = []
+
+    # 1. Custom model sync (ErrNoMessagesFit guard)
+    target_models: list[str] = []
+    profile_data = None
+    profile_path = None
+    if profile_name:
+        cand = PROFILE_DIR / f"{profile_name}.json"
+        if not cand.is_file():
+            alt = Path(profile_name).expanduser()
+            if alt.is_file():
+                cand = alt
+        if cand.is_file():
+            profile_path = cand
+            try:
+                profile_data = json.loads(cand.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                blocking.append(f"profile_check: invalid JSON in {cand} ({exc})")
+        else:
+            blocking.append(f"profile_check: profile '{profile_name}' not found")
+    if isinstance(profile_data, dict):
+        sel_inc = (profile_data.get("select") or {}).get("include") if isinstance(profile_data.get("select"), dict) else []
+        for mid in list(profile_data.get("include") or []) + list(sel_inc or []):
+            if isinstance(mid, str) and mid and mid not in target_models:
+                target_models.append(mid)
+        for mid in (profile_data.get("tiers") or {}).values():
+            if isinstance(mid, str) and mid and mid not in target_models:
+                target_models.append(mid)
+    elif not profile_name and LAUNCHER_DIR.is_dir():
+        for lf in sorted(LAUNCHER_DIR.glob("nearai-*")):
+            if lf.name == "nearai-agent-runner":
+                continue
+            try:
+                text = lf.read_text(encoding="utf-8", errors="replace")
+                for mid in _extract_models(text):
+                    if mid and mid not in target_models:
+                        target_models.append(mid)
+            except OSError:
+                continue
+
+    missing_custom = validate_custom_models_configured(target_models) if target_models else []
+    custom_models_sync = {
+        "status": "ok" if not missing_custom else "missing_limits",
+        "checked_count": len(target_models),
+        "missing_models": missing_custom,
+    }
+    if missing_custom:
+        blocking.append(f"custom_models_sync: {len(missing_custom)} model(s) missing token limits")
+
+    # 2. Quota telemetry (read-only, bounded 6s)
+    quota = collect_quota_snapshot(include_local=not offline, offline=offline, timeout=6.0)
+
+    # 3. Peer availability (read-only)
+    pro_dir = PRO_PLUGIN_GLOBAL_DIR
+    nearai_plugin_ok = pro_dir.exists() and (pro_dir / "plugin.json").exists()
+    peers: dict[str, dict[str, object]] = {
+        "nearai": {
+            "status": "ok" if nearai_plugin_ok else "missing",
+            "plugin_dir": str(pro_dir),
+            "swarm_skill_installed": (pro_dir / "skills" / "agy-swarm" / "SKILL.md").is_file(),
+        },
+        "colab": {
+            "status": "ok" if shutil.which("colab") else "unavailable",
+        },
+        "grok": {
+            "status": "ok" if (shutil.which("grok") or shutil.which("grok-cli")) else "unavailable",
+        },
+        "codex": {
+            "status": "ok" if shutil.which("codex") else "unavailable",
+        },
+        "claude": {
+            "status": "ok" if shutil.which("claude") else "unavailable",
+        },
+    }
+
+    # 4. Advisory Colab leases (strictly read-only — never mutates state)
+    colab_leases = colab_hf.get_colab_lease_status(read_only=True)
+    if colab_leases.get("status") == "corrupt":
+        blocking.append(f"colab_leases: corrupt state ({colab_leases.get('error')})")
+
+    # 5. Optional profile check
+    profile_check = None
+    if profile_name:
+        if profile_data is None:
+            profile_check = {
+                "profile": profile_name,
+                "status": "missing" if profile_path is None else "invalid",
+                "attestation_required": None,
+                "preflight": None,
+            }
+        else:
+            att_req = bool(profile_data.get("attestation_required"))
+            preflight_res = None
+            p_status = "ok"
+            if att_req:
+                if offline:
+                    p_status = "skipped_offline"
+                    preflight_res = {"status": "skipped_offline"}
+                else:
+                    gw = _validate_gateway_url(cfg.get("gateway_url") or DEFAULT_GATEWAY)
+                    first_model = target_models[0] if target_models else ""
+                    gate = _evaluate_attestation_route(gateway=gw, model=first_model)
+                    preflight_res = gate
+                    if gate.get("failed"):
+                        p_status = "failed"
+                        blocking.append(
+                            f"profile_check: attestation_required preflight failed ({', '.join(gate['failed'])})"
+                        )
+            profile_check = {
+                "profile": profile_name,
+                "path": str(profile_path) if profile_path else None,
+                "status": p_status,
+                "attestation_required": att_req,
+                "preflight": preflight_res,
+            }
+
+    ready = len(blocking) == 0
+    report = {
+        "schema_version": 1,
+        "ready": ready,
+        "offline": offline,
+        "blocking_issues": blocking,
+        "checks": {
+            "custom_models_sync": custom_models_sync,
+            "quota": quota,
+            "peers": peers,
+            "colab_leases": colab_leases,
+            "profile_check": profile_check,
+        },
+    }
+
+    if json_out:
+        print(json.dumps(report, indent=2))
+        return 0 if ready else 1
+
+    print()
+    print(bold("agy-bridge doctor --swarm"))
+    print("  ready       : %s" % (green("yes") if ready else red("no")))
+    print("  custom sync : %s (%d checked, %d missing)" % (
+        green("ok") if not missing_custom else red("missing_limits"),
+        len(target_models), len(missing_custom),
+    ))
+    print("  peers       : %s" % ", ".join(
+        f"{name}={info['status']}" for name, info in peers.items()
+    ))
+    print("  colab leases: %s (active=%s, expired_unverified=%d, no_active_local_leases=%s)" % (
+        colab_leases.get("status"),
+        colab_leases.get("active_lease_count"),
+        len(colab_leases.get("expired_unverified") or []),
+        colab_leases.get("no_active_local_leases"),
+    ))
+    if profile_check is not None:
+        print("  profile     : %s (%s)" % (profile_check["profile"], profile_check["status"]))
+    if blocking:
+        print("  blocking    :")
+        for issue in blocking:
+            print("    - " + red(issue))
+    print()
+    return 0 if ready else 1
+
+
 def cmd_doctor(args) -> int:
+    if getattr(args, "swarm", False):
+        return _run_doctor_swarm(args)
     cfg = load_config()
     print()
     print(bold("nearai_agy %s" % VERSION))
@@ -1103,6 +1272,12 @@ def main(argv=None) -> int:
     p_doctor = sub.add_parser("doctor", parents=[common], help="health check")
     p_doctor.add_argument("--save-cap", action="store_true",
                           help="store the detected model cap in the config")
+    p_doctor.add_argument("--swarm", action="store_true",
+                          help="run read-only pre-flight checks for /swarm sessions")
+    p_doctor.add_argument("--profile", default=None,
+                          help="with --swarm: validate a specific profile and attestation preflight")
+    p_doctor.add_argument("--json", dest="json_out", action="store_true",
+                          help="with --swarm: emit structured JSON report")
     p_doctor.set_defaults(func=cmd_doctor)
 
     p_init = sub.add_parser("init", parents=[common], help="store the API key, seed profiles")
@@ -1158,6 +1333,8 @@ def main(argv=None) -> int:
     p_pro_setup.add_argument("--force", action="store_true", help="overwrite existing files")
     p_pro_setup.add_argument("--dry-run", action="store_true", help="show actions without modifying files")
     p_pro_setup.add_argument("--models", help="additional comma-separated model IDs to register")
+    p_pro_setup.add_argument("--with-swarm", dest="with_swarm", action="store_true",
+                             help="opt-in: install the agy-swarm Coordinator skill")
     p_pro_setup.set_defaults(func=cmd_pro_setup)
 
     p_pro_list = pro_sub.add_parser("list", parents=[common], help="list installed NEAR AI subagents and status")
@@ -1482,6 +1659,36 @@ def main(argv=None) -> int:
     p_colab_serve.add_argument("--output", help="write generated Mode B serving script to a chmod-600 file instead of stdout")
     p_colab_serve.set_defaults(func=colab_hf.cmd_colab_serve)
 
+    p_colab_lease = colab_sub.add_parser("lease", parents=[common], help="advisory multi-process Colab runtime lease manager")
+    colab_lease_sub = p_colab_lease.add_subparsers(dest="lease_command")
+
+    p_cl_acq = colab_lease_sub.add_parser("acquire", parents=[common], help="acquire an advisory local lease on a Colab runtime")
+    p_cl_acq.add_argument("--runtime", required=True, help="Colab runtime identifier")
+    p_cl_acq.add_argument("--ttl", type=int, default=colab_hf.DEFAULT_LEASE_TTL_SECONDS, help="lease TTL in seconds (default: 3600)")
+    p_cl_acq.add_argument("--note", default=None, help="optional short note (redacted & bounded)")
+    p_cl_acq.add_argument("--json", dest="json_out", action="store_true", help="emit lease result as JSON")
+    p_cl_acq.set_defaults(func=colab_hf.cmd_colab_lease)
+
+    p_cl_ren = colab_lease_sub.add_parser("renew", parents=[common], help="renew an existing advisory local lease")
+    p_cl_ren.add_argument("--runtime", required=True, help="Colab runtime identifier")
+    p_cl_ren.add_argument("--lease-id", dest="lease_id", required=True, help="lease ID returned by acquire")
+    p_cl_ren.add_argument("--owner-token", dest="owner_token", required=True, help="owner token returned by acquire")
+    p_cl_ren.add_argument("--ttl", type=int, default=colab_hf.DEFAULT_LEASE_TTL_SECONDS, help="new TTL in seconds from now (default: 3600)")
+    p_cl_ren.add_argument("--json", dest="json_out", action="store_true", help="emit lease result as JSON")
+    p_cl_ren.set_defaults(func=colab_hf.cmd_colab_lease)
+
+    p_cl_rel = colab_lease_sub.add_parser("release", parents=[common], help="release an advisory local lease (never auto-deletes remote VMs)")
+    p_cl_rel.add_argument("--runtime", required=True, help="Colab runtime identifier")
+    p_cl_rel.add_argument("--lease-id", dest="lease_id", required=True, help="lease ID returned by acquire")
+    p_cl_rel.add_argument("--owner-token", dest="owner_token", required=True, help="owner token returned by acquire")
+    p_cl_rel.add_argument("--json", dest="json_out", action="store_true", help="emit lease result as JSON")
+    p_cl_rel.set_defaults(func=colab_hf.cmd_colab_lease)
+
+    p_cl_st = colab_lease_sub.add_parser("status", parents=[common], help="inspect active and expired_unverified advisory leases")
+    p_cl_st.add_argument("--runtime", default=None, help="optional runtime ID filter")
+    p_cl_st.add_argument("--json", dest="json_out", action="store_true", help="emit lease status as JSON")
+    p_cl_st.set_defaults(func=colab_hf.cmd_colab_lease)
+
     p_local = sub.add_parser(
         "local-model",
         parents=[common],
@@ -1622,6 +1829,14 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "colab" and not getattr(args, "colab_command", None):
         p_colab.print_help()
+        return 0
+
+    if (
+        getattr(args, "command", None) == "colab"
+        and getattr(args, "colab_command", None) == "lease"
+        and not getattr(args, "lease_command", None)
+    ):
+        p_colab_lease.print_help()
         return 0
 
     if getattr(args, "command", None) == "local-model" and not getattr(args, "local_command", None):
