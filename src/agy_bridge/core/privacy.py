@@ -114,6 +114,33 @@ def is_fallback_allowed(primary_trust: str, candidate_trust: str) -> bool:
     return c in ("external", "tee", "unknown")
 
 
+def evaluate_router_fallback_allowed(
+    original_trust: str,
+    candidate_trust: str,
+    *,
+    allow_local_to_external: bool = False,
+) -> bool:
+    """Canonical fail-closed fallback trust policy for multi-upstream router mode.
+
+    Evaluated against the *original* request's effective trust tier:
+    - ``tee``      -> ``tee`` only
+    - ``local``    -> ``local`` or ``tee`` (or ``external`` iff ``allow_local_to_external=True``)
+    - ``external`` -> ``external``, ``tee``, or ``local``
+    - ``unknown`` / anything else -> ``False`` (fail closed)
+    """
+    orig = (original_trust or "unknown").strip().lower()
+    cand = (candidate_trust or "unknown").strip().lower()
+    if orig == "tee":
+        return cand == "tee"
+    if orig == "local":
+        if cand in ("local", "tee"):
+            return True
+        return bool(allow_local_to_external) and cand == "external"
+    if orig == "external":
+        return cand in ("external", "tee", "local")
+    return False
+
+
 def filter_fallback_chain(
     primary_model: str,
     candidates: list[str],
