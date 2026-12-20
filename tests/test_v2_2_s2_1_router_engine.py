@@ -235,6 +235,7 @@ class TestStrictParsingAndCredentialBinding:
         assert "***" in rep
 
     def test_upstream_target_repr_hides_secret(self):
+        marker = "very-sensitive-" + "marker-12345"
         t = UpstreamTarget(
             name="nearai",
             preset="nearai",
@@ -242,9 +243,9 @@ class TestStrictParsingAndCredentialBinding:
             peer="nearai",
             transport_class="remote_https",
             api_key_env="NEAR_AI_KEY",
-            api_key="very-sensitive-marker-12345",
+            api_key=marker,
         )
-        assert "very-sensitive-marker-12345" not in repr(t)
+        assert marker not in repr(t)
         assert "***" in repr(t)
 
     def test_rejects_unknown_keys_bool_numbers_negative_price_and_bad_limits(self):

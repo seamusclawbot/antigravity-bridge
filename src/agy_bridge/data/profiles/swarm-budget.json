@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "kind": "router",
+  "description": "Low-cost swarm router combining cheap NEAR AI open-weight TEE models with an optional local Ollama upstream ($2.00 default session spend fuse)",
+  "attestation_required": false,
+  "max_spend_usd": 2.0,
+  "upstreams": {
+    "nearai": {
+      "preset": "nearai",
+      "upstream_timeout": 180
+    },
+    "ollama": {
+      "preset": "ollama",
+      "url": "http://127.0.0.1:11434/v1",
+      "optional": true,
+      "max_concurrency": 1,
+      "upstream_timeout": 180
+    }
+  },
+  "routes": [
+    {
+      "virtual_model_id": "budget/glm-flash",
+      "upstream": "nearai",
+      "physical_model_id": "z-ai/glm-5.3-flash",
+      "policy": "tee_required",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "prompt_price": 0.00000008,
+      "completion_price": 0.0000005,
+      "free": false,
+      "fallback_models": [
+        "budget/qwen-27b"
+      ]
+    },
+    {
+      "virtual_model_id": "budget/qwen-27b",
+      "upstream": "nearai",
+      "physical_model_id": "Qwen/Qwen3.8-27B",
+      "policy": "tee_required",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "prompt_price": 0.00000004,
+      "completion_price": 0.00000135,
+      "free": false,
+      "fallback_models": [
+        "budget/deepseek-v4"
+      ]
+    },
+    {
+      "virtual_model_id": "budget/deepseek-v4",
+      "upstream": "nearai",
+      "physical_model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "policy": "tee_required",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "prompt_price": 0.0000003,
+      "completion_price": 0.0000012,
+      "free": false,
+      "fallback_models": []
+    },
+    {
+      "virtual_model_id": "local/ollama-coder",
+      "upstream": "ollama",
+      "physical_model_id": "qwen2.5-coder:7b",
+      "policy": "local_restricted",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 32768,
+      "max_output_tokens": 8192,
+      "free": true,
+      "fallback_models": [
+        "budget/glm-flash"
+      ]
+    }
+  ],
+  "tiers": {
+    "pro": "budget/qwen-27b",
+    "flash": "budget/deepseek-v4",
+    "flash_lite": "budget/glm-flash"
+  },
+  "launch": {
+    "model": "budget/glm-flash"
+  }
+}

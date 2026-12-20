@@ -262,11 +262,24 @@ def _require_finite_decimal(
     return dec
 
 
+PHYSICAL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:+-]*$")
+
+
 def _validate_model_id(val: Any, field_name: str) -> str:
     if not isinstance(val, str):
         raise ValueError("%s must be a string" % field_name)
     cleaned = val.strip()
     if not cleaned or not ID_RE.match(cleaned) or ".." in cleaned:
+        raise ValueError("Invalid %s: %r" % (field_name, val))
+    return cleaned
+
+
+def _validate_physical_model_id(val: Any, field_name: str) -> str:
+    """Validate an upstream physical model ID, allowing Ollama-style ``:tag`` suffixes."""
+    if not isinstance(val, str):
+        raise ValueError("%s must be a string" % field_name)
+    cleaned = val.strip()
+    if not cleaned or not PHYSICAL_ID_RE.match(cleaned) or ".." in cleaned:
         raise ValueError("Invalid %s: %r" % (field_name, val))
     return cleaned
 
@@ -1010,7 +1023,7 @@ def compile_router_profile(
         if not isinstance(up_name, str) or up_name not in raw_upstreams:
             raise ValueError("%s.upstream %r is not defined in 'upstreams'" % (ctx, up_name))
 
-        _validate_model_id(rspec.get("physical_model_id"), "%s.physical_model_id" % ctx)
+        _validate_physical_model_id(rspec.get("physical_model_id"), "%s.physical_model_id" % ctx)
         if up_name in skipped_set:
             skipped_route_ids.add(vid)
             continue
@@ -1024,7 +1037,7 @@ def compile_router_profile(
     for vid, up_name, rspec in parsed_routes:
         ctx = "route %r" % vid
         target = active_targets[up_name]
-        phys_id = _validate_model_id(rspec["physical_model_id"], "%s.physical_model_id" % ctx)
+        phys_id = _validate_physical_model_id(rspec["physical_model_id"], "%s.physical_model_id" % ctx)
 
         policy = rspec.get("policy", "general")
         if not isinstance(policy, str) or policy not in VALID_POLICIES:

@@ -30,6 +30,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Optional
 
+from agy_bridge.core.config import VERSION
+
 GROK_PLUGIN_NAME = "grok"
 XAI_API_BASE_URL = "https://api.x.ai/v1"
 XAI_API_KEY_ENV = "XAI_API_KEY"
@@ -283,7 +285,7 @@ def detect_grok_auth(
     }
 
 
-def render_grok_plugin_json(version: str = "1.3.2") -> str:
+def render_grok_plugin_json(version: str = VERSION) -> str:
     manifest = {
         "name": GROK_PLUGIN_NAME,
         "displayName": "Grok (xAI) Live Context & Second-Opinion Peer",
@@ -422,7 +424,7 @@ def install_grok_plugin(
     custom_path: Optional[str] = None,
     dry_run: bool = False,
     force: bool = False,
-    version: str = "1.3.2",
+    version: str = VERSION,
 ) -> dict[str, Any]:
     """Install the ``grok`` peer plugin into ``~/.gemini/config/plugins/grok/``."""
     dest = target_dir or default_grok_plugin_dir(workspace=workspace, custom_path=custom_path)
@@ -618,7 +620,7 @@ def cmd_grok_status(args) -> int:
     return 0
 
 
-def cmd_grok_setup(args, version: str = "1.3.2") -> int:
+def cmd_grok_setup(args, version: str = VERSION) -> int:
     dry_run = getattr(args, "dry_run", False)
     force = getattr(args, "force", False)
     workspace = getattr(args, "workspace", False)

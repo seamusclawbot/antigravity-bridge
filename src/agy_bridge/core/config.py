@@ -84,6 +84,54 @@ def is_router_profile(profile: dict) -> bool:
     """Return True when profile declares a v2 multi-upstream router profile."""
     return isinstance(profile, dict) and profile.get("kind") == "router"
 
+
+def load_shipped_profiles() -> dict[str, dict]:
+    """Load bundled shipped profile JSON documents (checkout ``profiles/`` or wheel data)."""
+    from importlib import resources
+
+    shipped: dict[str, dict] = {}
+    checkout_dir = TOOL_DIR / "profiles"
+    if checkout_dir.is_dir():
+        for path in sorted(checkout_dir.glob("*.json")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if isinstance(data, dict):
+                shipped[path.stem] = data
+        if shipped:
+            return shipped
+
+    try:
+        pkg_dir = resources.files("agy_bridge") / "data" / "profiles"
+        for entry in sorted(pkg_dir.iterdir(), key=lambda e: e.name):
+            if not entry.name.endswith(".json"):
+                continue
+            try:
+                data = json.loads(entry.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if isinstance(data, dict):
+                shipped[entry.name[:-5]] = data
+    except Exception:
+        pass
+    return shipped
+
+
+def seed_default_profiles(profile_dir: Path | None = None, *, overwrite: bool = False) -> list[Path]:
+    """Copy any missing shipped profiles into ``profile_dir`` without overwriting user edits."""
+    target_dir = Path(profile_dir) if profile_dir is not None else PROFILE_DIR
+    target_dir.mkdir(parents=True, exist_ok=True)
+    shipped = load_shipped_profiles()
+    written: list[Path] = []
+    for name, data in sorted(shipped.items()):
+        dest = target_dir / (name + ".json")
+        if dest.exists() and not overwrite:
+            continue
+        dest.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+        written.append(dest)
+    return written
+
 # The order agy appends tier models into the pool (verified empirically).
 TIER_APPEND_ORDER = ("flash", "pro", "flash_lite")
 

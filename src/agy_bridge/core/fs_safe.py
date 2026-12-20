@@ -90,6 +90,8 @@ def _validate_safe_destination(
                 if part in ("", "."):
                     continue
                 cur = cur / part
+                if _is_os_level_symlink(cur):
+                    continue
                 try:
                     st = os.lstat(cur)
                 except FileNotFoundError:
@@ -144,7 +146,7 @@ def safe_atomic_write_text(
     )
 
     raw_dest.parent.mkdir(parents=True, exist_ok=True)
-    if raw_dest.parent.is_symlink():
+    if raw_dest.parent.is_symlink() and not _is_os_level_symlink(raw_dest.parent):
         raise ValueError(f"Refusing to write into symlink parent: {raw_dest.parent}")
     if root_real is not None:
         try:

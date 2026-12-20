@@ -89,6 +89,11 @@ jobs:
           agy-bridge vision --help > /dev/null
           agy-bridge search --help > /dev/null
           agy-bridge transcribe --help > /dev/null
+          agy-bridge quota --offline --json | python -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and 'probes' in d"
+          agy-bridge doctor --swarm --offline --json | python -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and 'ready' in d"
+          agy-bridge colab lease status --json | python -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and 'no_active_local_leases' in d"
+          agy-bridge mcp-serve --print-config --enable-swarm-tools --search-root . | python -c "import json,sys; d=json.load(sys.stdin); assert 'mcpServers' in d"
+          agy-bridge pro setup --with-swarm --dry-run > /dev/null
 
       - name: Run offline build dry-run check with seeded catalog cache
         run: |
@@ -100,6 +105,11 @@ jobs:
           cache_dir.mkdir(parents=True, exist_ok=True)
           raw_entries = [
               ({"id": "Qwen/Qwen3.8-27B", "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]}, "supported_features": ["tools"], "context_length": 262144, "pricing": {"prompt": "0.000001", "completion": "0.000002"}}, {"provider_type": "vllm", "verifiable": True, "attestation_supported": True}),
+              ({"id": "Qwen/Qwen3.8-27B-abliterated", "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]}, "supported_features": ["tools"], "context_length": 262144, "pricing": {"prompt": "0.000001", "completion": "0.000002"}}, {"provider_type": "vllm", "verifiable": True, "attestation_supported": True}),
+              ({"id": "deepseek-ai/DeepSeek-V4.1-Flash-1017", "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]}, "supported_features": ["tools"], "context_length": 262144, "pricing": {"prompt": "0.0000003", "completion": "0.0000012"}}, {"provider_type": "vllm", "verifiable": True, "attestation_supported": True}),
+              ({"id": "z-ai/glm-5.3-flash", "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]}, "supported_features": ["tools"], "context_length": 262144, "pricing": {"prompt": "0.00000008", "completion": "0.0000005"}}, {"provider_type": "vllm", "verifiable": True, "attestation_supported": True}),
+              ({"id": "openai/gpt-6.3-astra", "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]}, "supported_features": ["tools"], "context_length": 262144, "pricing": {"prompt": "0.000008", "completion": "0.00004"}}, {"provider_type": "external", "verifiable": False, "attestation_supported": False}),
+              ({"id": "anthropic/claude-sonnet-5-5", "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]}, "supported_features": ["tools"], "context_length": 262144, "pricing": {"prompt": "0.000002", "completion": "0.00001"}}, {"provider_type": "external", "verifiable": False, "attestation_supported": False}),
               ({"id": "anthropic/claude-sonnet-4-5", "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]}, "supported_features": ["tools"], "context_length": 200000, "pricing": {"prompt": "0.000003", "completion": "0.000015"}}, {"provider_type": "external", "verifiable": False, "attestation_supported": False}),
               ({"id": "openai/gpt-5.6-sol", "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]}, "supported_features": ["tools"], "context_length": 1050000, "pricing": {"prompt": "0.000002", "completion": "0.00001"}}, {"provider_type": "external", "verifiable": False, "attestation_supported": False}),
           ]
@@ -109,7 +119,13 @@ jobs:
           probes = {m["id"]: {"ok": True, "code": 200, "error": "", "at": now, "verdict": True} for m in models}
           (cache_dir / "probe.json").write_text(json.dumps(probes), encoding="utf-8")
           PY
-          XDG_CONFIG_HOME="${RUNNER_TEMP}/cfg" XDG_CACHE_HOME="${RUNNER_TEMP}" python nearai_agy.py build --all-profiles --offline --dry-run > /dev/null
+          BUILD_OUT="$(XDG_CONFIG_HOME="${RUNNER_TEMP}/cfg" XDG_CACHE_HOME="${RUNNER_TEMP}" python nearai_agy.py build --all-profiles --all-targets --offline --dry-run)"
+          for p in swarm-tee swarm-budget swarm-hybrid; do
+            for name in "nearai-${p}" "nearai-ide-${p}" "nearai-app-${p}"; do
+              echo "$BUILD_OUT" | grep -q "$name" || { echo "Missing dry-run launcher: $name"; exit 1; }
+              test -x "bin/${name}" || { echo "Missing executable tracked launcher: bin/${name}"; exit 1; }
+            done
+          done
 
   dist-test:
     name: Isolated Wheel Verification
@@ -141,5 +157,34 @@ jobs:
             "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" init < /dev/null > /dev/null
             "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" list-profiles > /dev/null
             "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" doctor > /dev/null
-            "${RUNNER_TEMP}/dist-venv/bin/python" -c "import agy_bridge, agy_bridge.core.catalog, agy_bridge.core.settings_sync, agy_bridge.workflows.council; assert agy_bridge.__version__"
+            "${RUNNER_TEMP}/dist-venv/bin/python" - <<'PY'
+            import json, os, time
+            from pathlib import Path
+            import agy_bridge
+            import agy_bridge.core.catalog as cat
+            import agy_bridge.core.config as cfg
+            import agy_bridge.core.router as rtr
+            import agy_bridge.core.settings_sync
+            import agy_bridge.workflows.council
+
+            assert agy_bridge.__version__
+            expected = {"anthropic", "frontier", "lite", "private", "qwen", "swarm-budget", "swarm-hybrid", "swarm-tee"}
+            shipped = set(cfg.load_shipped_profiles().keys())
+            assert expected.issubset(shipped), f"Missing shipped profiles in wheel: {expected - shipped}"
+            seeded = {p.stem for p in Path(os.environ["XDG_CONFIG_HOME"], "nearai-agy", "profiles").glob("*.json")}
+            assert expected.issubset(seeded), f"Missing seeded profiles after init: {expected - seeded}"
+
+            raw_entries = [
+                ({"id": mid, "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]}, "supported_features": ["tools"], "context_length": 262144, "pricing": {"prompt": "0.0000001", "completion": "0.0000005"}}, {"provider_type": "vllm", "verifiable": True, "attestation_supported": True})
+                for mid in ("Qwen/Qwen3.8-27B", "Qwen/Qwen3.8-27B-abliterated", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "z-ai/glm-5.3-flash")
+            ] + [
+                ({"id": mid, "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]}, "supported_features": ["tools"], "context_length": 262144, "pricing": {"prompt": "0.000002", "completion": "0.00001"}}, {"provider_type": "external", "verifiable": False, "attestation_supported": False})
+                for mid in ("openai/gpt-6.3-astra", "anthropic/claude-sonnet-5-5")
+            ]
+            catalog = {"models": [cat._normalize_model(e, p) for e, p in raw_entries]}
+            for rname in ("swarm-tee", "swarm-budget", "swarm-hybrid"):
+                prof = json.loads((Path(os.environ["XDG_CONFIG_HOME"]) / "nearai-agy" / "profiles" / f"{rname}.json").read_text(encoding="utf-8"))
+                compiled = rtr.compile_router_profile(prof, catalog=catalog, env={}, allow_lan=False)
+                assert compiled.route_table.active_routes
+            PY
           )

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Any, Optional
 
+from agy_bridge.core.config import VERSION
 from agy_bridge.peers.base import (
     CANONICAL_PLUGIN_TOOLS,
     bold,
@@ -67,7 +68,7 @@ def detect_claude_auth(
     )
 
 
-def render_claude_plugin_json(version: str = "2.1.0") -> str:
+def render_claude_plugin_json(version: str = VERSION) -> str:
     manifest = {
         "name": CLAUDE_PLUGIN_NAME,
         "displayName": "Claude Code & Anthropic Peer",
@@ -158,7 +159,7 @@ def install_claude_plugin(
     custom_path: Optional[str] = None,
     dry_run: bool = False,
     force: bool = False,
-    version: str = "2.0.0",
+    version: str = VERSION,
 ) -> dict[str, Any]:
     dest = target_dir or default_claude_plugin_dir(workspace=workspace, custom_path=custom_path)
     files: dict[Path, str] = {
@@ -251,7 +252,7 @@ def cmd_claude_status(args) -> int:
     return 0
 
 
-def cmd_claude_setup(args, version: str = "2.0.0") -> int:
+def cmd_claude_setup(args, version: str = VERSION) -> int:
     res = install_claude_plugin(
         workspace=bool(getattr(args, "workspace", False)),
         custom_path=getattr(args, "path", None),

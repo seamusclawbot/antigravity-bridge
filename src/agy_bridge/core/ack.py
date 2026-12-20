@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from agy_bridge.attestation.evidence import redact_secrets
-from agy_bridge.core.fs_safe import _validate_safe_destination
+from agy_bridge.core.fs_safe import _is_os_level_symlink, _validate_safe_destination
 from agy_bridge.core.ledger import _detect_process_worktree
 from agy_bridge.core.privacy import redact_text_secrets
 
@@ -128,7 +128,7 @@ class ArtifactSink:
             overwrite=self.overwrite,
         )
         raw_dest.parent.mkdir(parents=True, exist_ok=True)
-        if raw_dest.parent.is_symlink():
+        if raw_dest.parent.is_symlink() and not _is_os_level_symlink(raw_dest.parent):
             raise ValueError(f"Refusing to write into symlink parent: {raw_dest.parent}")
         if root_real is not None:
             try:

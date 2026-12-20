@@ -35,6 +35,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Optional
 
+from agy_bridge.core.config import VERSION
+
 try:
     import fcntl as _fcntl
 except ImportError:  # Windows
@@ -412,7 +414,7 @@ def search_hf_models(
     base = base_url.rstrip("/")
     url = f"{base}/api/models?{urllib.parse.urlencode(params)}"
     headers = {
-        "User-Agent": "antigravity-bridge/2.1.0",
+        "User-Agent": f"antigravity-bridge/{VERSION}",
         "Accept": "application/json",
     }
     token = hf_token or os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
@@ -2331,7 +2333,7 @@ def unregister_colab_mcp(
         }
 
 
-def render_colab_plugin_json(version: str = "1.3.2") -> str:
+def render_colab_plugin_json(version: str = VERSION) -> str:
     manifest = {
         "name": COLAB_PLUGIN_NAME,
         "displayName": "Colab GPU & Hugging Face Model Lab",
@@ -2413,7 +2415,7 @@ def render_colab_gpu_agent() -> str:
         "private credentials, or confidential/regulated code to Google Colab. Refuse and instruct the "
         "orchestrator to route confidential tasks to `nearai-private`.\n"
         "2. **Compute-Unit Hygiene:**\n"
-        "   - Check for an existing runtime before allocating a new one.\n"
+        "   - Check for an existing runtime before allocating a new one. When multiple workers share a Colab GPU, acquire an advisory `agy-bridge colab lease acquire --runtime <id> --ttl 3600 --json` (advisory only — never auto-deletes remote VMs).\n"
         "   - Verify GPU availability first with a fast smoke check (`nvidia-smi` and "
         "`python3 -c \"import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'cpu')\"`).\n"
         "   - Use explicit timeouts on remote cells/commands.\n"
@@ -2439,6 +2441,7 @@ def render_colab_runtime_skill() -> str:
         "```bash\n"
         "./nearai_agy.py colab status\n"
         "```\n\n"
+        "When coordinating a shared GPU across multiple `/swarm` workers, reserve it with an advisory lease (`agy-bridge colab lease acquire --runtime <id> --ttl 3600 --json` and `release` when done; advisory only — never auto-deletes remote VMs).\n\n"
         "- **Path A (`colab-mcp` via `uvx`):** Best for interactive sessions linked to an open, signed-in "
         "Google Colab tab in your browser (zero API keys or tunnels).\n"
         "- **Path B (`google-colab-cli`):** Best for headless CLI workflows, file sync, and scripted runtime control.\n\n"
@@ -2641,7 +2644,7 @@ def install_colab_plugin(
     custom_path: Optional[str] = None,
     dry_run: bool = False,
     force: bool = False,
-    version: str = "1.3.2",
+    version: str = VERSION,
 ) -> dict[str, Any]:
     """Install the colab-hf peer plugin into ~/.gemini/config/plugins/colab-hf/."""
     dest = target_dir or default_colab_plugin_dir(workspace=workspace, custom_path=custom_path)
@@ -2878,7 +2881,7 @@ def cmd_colab_status(args) -> int:
     return 0
 
 
-def cmd_colab_setup(args, version: str = "1.3.2") -> int:
+def cmd_colab_setup(args, version: str = VERSION) -> int:
     do_mcp = getattr(args, "mcp", False)
     do_cli = getattr(args, "cli", False)
     do_plugin = getattr(args, "plugin", False)

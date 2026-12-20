@@ -59,13 +59,13 @@ R1 (Code / Packaging / Doctor / Skills / CI)
 **Goal:** Resolve every outstanding code bug, test failure, packaging gap, router-aware `doctor` bug, version-drift defect, prompt-first skill gap, and CI risk before updating docs or producing videos.
 
 #### Checklist
-- [ ] **R1.1 — Secret Hygiene Test Fix & `.gitignore` Policy:**
+- [x] **R1.1 — Secret Hygiene Test Fix & `.gitignore` Policy:**
   - Fix the 2 synthetic test placeholders flagged by `tests/test_secret_hygiene.py`:
     - `tests/test_v2_2_s1_2_ack_contract.py:177` (preserve runtime redaction assertion fidelity at line 199).
     - `tests/test_v2_2_s2_1_router_engine.py:245` (preserve runtime representation assertion fidelity at line 247).
   - Construct synthetic strings dynamically (e.g., concatenation) **without** weakening `tests/test_secret_hygiene.py:15-35`.
   - Add `docs/youtube-series/published_urls.json` to `.gitignore` (currently untracked and NOT ignored by `.gitignore:26-29`) so local URL registries stay clean without risking stray commits.
-- [ ] **R1.2 — `fs_safe.py` & `ack.py` macOS OS-Level `/tmp` Symlink Fix:**
+- [x] **R1.2 — `fs_safe.py` & `ack.py` macOS OS-Level `/tmp` Symlink Fix:**
   - Update **all three** symlink-check sites so macOS OS-level symlinks (`/tmp`, `/var`, `/etc`) work consistently whether `allowed_root` is `None`, `/tmp`, `/private/tmp`, or `/`:
     1. Lexical walk inside `allowed_root` in `src/agy_bridge/core/fs_safe.py:87-100` (must consult `_is_os_level_symlink(cur)`).
     2. Post-`mkdir()` check in `src/agy_bridge/core/fs_safe.py:147` (`if raw_dest.parent.is_symlink() and not _is_os_level_symlink(raw_dest.parent):`).
@@ -73,19 +73,19 @@ R1 (Code / Packaging / Doctor / Skills / CI)
   - Explicitly define policy for symlink-valued `allowed_root` and keep strict rejection for user-created symlink dirs (including `/tmp/<link>/file`), symlink destinations, and `..` root escapes.
   - Note affected callers verified in source: `core/quota.py:1008`, `peers/colab.py:3908`, `peers/nearai.py:2386`, `workflows/council.py:997-1007,1149`.
   - Add regression tests using real symlinks / filesystem operations (not merely mocking `sys.platform`) covering `/tmp/file` with `allowed_root` in `{None, "/tmp", "/private/tmp", "/"}`, symlink dirs/files, symlink roots, and `..` escapes for **both** `safe_atomic_write_text` and `ArtifactSink`.
-- [ ] **R1.3 — Allow Ollama `:` Tags in `physical_model_id`:**
+- [x] **R1.3 — Allow Ollama `:` Tags in `physical_model_id`:**
   - In `src/agy_bridge/core/router.py`, add `PHYSICAL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:+-]*$")` and `_validate_physical_model_id()` (explicitly preserving `if not cleaned or not PHYSICAL_ID_RE.match(cleaned) or ".." in cleaned:` from line 269).
   - Apply `_validate_physical_model_id()` at **both** physical-ID validation sites (`src/agy_bridge/core/router.py:1013` and `1027`). Keep `virtual_model_id` validated strictly against `ID_RE` (`core/config.py:46`).
   - Update `profiles/swarm-budget.json` and `profiles/swarm-hybrid.json` `local/ollama-coder` `physical_model_id` from `qwen2.5-coder-7b` → `qwen2.5-coder:7b`.
   - Add unit + E2E proxy test proving `qwen2.5-coder:7b` passes for `physical_model_id`, fails for `virtual_model_id`, rejects `..` / `;` / spaces / leading `:`, and reaches the upstream request and ledger intact while launcher/settings IDs remain virtual.
-- [ ] **R1.4 — Unify ALL Hardcoded Version Strings Across Peers:**
+- [x] **R1.4 — Unify ALL Hardcoded Version Strings Across Peers:**
   - Import `VERSION` from `agy_bridge.core.config` (leaving `VERSION = "2.1.0"` until Gate R5) and replace **all** stale hardcoded defaults:
     - `src/agy_bridge/peers/codex.py:70,169,262` (`"2.1.0"` / `"2.0.0"`)
     - `src/agy_bridge/peers/claude.py:70,161,254` (`"2.1.0"` / `"2.0.0"`)
     - `src/agy_bridge/peers/colab.py:415` (`"User-Agent"` `"2.1.0"`) **and** `2334,2644,2881` (`"1.3.2"`)
     - `src/agy_bridge/peers/grok.py:286,425,621` (`"1.3.2"`)
   - Add a version-consistency unit test verifying direct plugin renderers, package metadata (`pyproject.toml`, `agy_bridge.__version__`, `config.VERSION`), and `User-Agent` all stay aligned. *(Note: `generate_branding_assets.py:246` `"v2.1.0"` badge is updated in Gate R3b.)*
-- [ ] **R1.5 — Prompt-First Skill Ergonomics (Preserving S1.4 Zero-Overhead Default Invariant):**
+- [x] **R1.5 — Prompt-First Skill Ergonomics (Preserving S1.4 Zero-Overhead Default Invariant):**
   - Upgrade `render_swarm_skill()` (`src/agy_bridge/peers/nearai.py:1466-1515`):
     - Trigger `description` phrased around what users actually ask (*quotas & spend*, *hard session cap*, *swarm readiness*, *save report with short summary*, *Colab GPU lease*, *multi-provider AI team*).
     - Explicit **User Prompt → Action** recipes for Mode B & Mode A (including custom `kind: "router"` profile placement, offline catalog prerequisite, `build <name> --offline --dry-run` validation, and `/swarm` virtual-model pinning).
@@ -98,12 +98,12 @@ R1 (Code / Packaging / Doctor / Skills / CI)
     - `colab-gpu` & `colab-runtime` (`src/agy_bridge/peers/colab.py:2395,2426`): mention advisory `colab lease` for multi-worker GPU sharing (never auto-deletes remote VMs).
     - Explicitly out of scope: `codex` (`peers/codex.py:85,108`) and `claude-code` (`peers/claude.py:85,108`) external peer prompts, and `render_agents_rules()` (`peers/nearai.py:1043,1101`).
   - Leave `test_s01_default_pro_setup_unchanged_vs_with_swarm` (`tests/test_v2_2_s1_4_swarm_preflight_lease_skill.py:32-68`) untouched and add focused unit tests verifying prompt recipes, parser-valid commands (incl. required args), trust/spend boundaries, and an **independent baseline assertion** for `render_agents_rules()`.
-- [ ] **R1.6 — Router-Aware `doctor`, Wheel Profile Delivery & `bin/` Launchers:**
+- [x] **R1.6 — Router-Aware `doctor`, Wheel Profile Delivery & `bin/` Launchers:**
   - **Fix `doctor` for router launchers (`src/agy_bridge/cli/main.py:1188-1220`):** Currently `doctor` compares `_extract_models(text)` against the physical NEAR AI catalog, falsely reporting virtual IDs like `tee/qwen-27b` as stale (or unchecked). Add router-aware validation that detects `kind: "router"` profiles and validates their virtual IDs against the compiled router profile. Add regression tests for CLI, IDE, and App router forwarders.
   - **Deliver all 8 profiles inside installed wheels (`pyproject.toml:61-65`, `src/agy_bridge/core/config.py:51-62`, `src/agy_bridge/core/launchers.py:899-931`, `src/agy_bridge/cli/main.py:1374-1379`):** Package the 8 shipped `profiles/*.json` (`anthropic`, `frontier`, `lite`, `private`, `qwen`, `swarm-tee`, `swarm-budget`, `swarm-hybrid`) under `src/agy_bridge/` package data (or bundled loader), and implement upgrade-safe seeding in `cmd_init` / config helper that copies any **missing** shipped profile without overwriting user-customized profiles.
   - **Generate router `bin/` launchers:** Run `./.venv/bin/agy-bridge build --all-profiles --all-targets` to generate all 9 router forwarders (`nearai-{swarm-tee,swarm-budget,swarm-hybrid}`, `nearai-ide-swarm-*`, `nearai-app-swarm-*`) bringing git-tracked `bin/` scripts from **`24` → `33`** (all executable mode `100755`).
   - **Settings side-effect check:** Non-dry-run builds call `sync_custom_models()` (`launchers.py:603-645`) and turn exceptions into warnings; verify custom-model settings synchronization explicitly after running `build` (do not assume exit `0` proves settings sync succeeded). Note `launchers.py:305` embeds a generation timestamp, so rebuilds are not byte-for-byte reproducible.
-- [ ] **R1.7 — Harden `.github/workflows/ci.yml`:**
+- [x] **R1.7 — Harden `.github/workflows/ci.yml`:**
   - Expand the seeded offline catalog fixture (`ci.yml:93-112`) preserving existing legacy entries and adding all 6 NEAR AI models referenced by `swarm-tee.json`, `swarm-budget.json`, and `swarm-hybrid.json`:
     - TEE (`provider_type: "vllm"`, `verifiable: true`, `attestation_supported: true`): `Qwen/Qwen3.8-27B`, `Qwen/Qwen3.8-27B-abliterated`, `deepseek-ai/DeepSeek-V4.1-Flash-1017`, `z-ai/glm-5.3-flash`
     - Partner (`provider_type: "external"`): `openai/gpt-6.3-astra`, `anthropic/claude-sonnet-5-5`

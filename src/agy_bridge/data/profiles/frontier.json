@@ -1,0 +1,30 @@
+{
+  "description": "Most capable agy-verified models first, including Claude via local shim (includes external non-TEE providers)",
+  "select": {
+    "tools_only": true
+  },
+  "take": {
+    "first": 32
+  },
+  "tiers": {
+    "pro": "latest:openai/gpt-*-astra|openai/gpt-6.3-astra",
+    "flash": "latest:anthropic/claude-fable-*|anthropic/claude-sonnet-5-5",
+    "flash_lite": "google/gemini-3.8-flash"
+  },
+  "launch": {
+    "model": "latest:openai/gpt-*-astra|openai/gpt-6.3-astra",
+    "strip_effort": true
+  },
+  "probe": {
+    "drop_failures": true
+  },
+  "sort": "expensive",
+  "include": [
+    "latest:openai/gpt-*-astra|openai/gpt-6.3-astra",
+    "latest:anthropic/claude-fable-*",
+    "anthropic/claude-sonnet-5-5",
+    "openai/gpt-6.2-sol",
+    "latest:z-ai/glm-*",
+    "google/gemini-3.8-flash"
+  ]
+}

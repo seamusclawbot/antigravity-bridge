@@ -174,7 +174,7 @@ class TestArtifactSinkS03(unittest.TestCase):
 
 class TestTinyAckContract(unittest.TestCase):
     def test_build_tiny_ack_redacts_truncates_and_filters_scalars(self) -> None:
-        secret = "sk-ant-api03-SECRETTOKEN1234567890"
+        secret = "sk-ant-" + "api03-" + "SECRETTOKEN1234567890"
         aws_key = "AKIA" + "IOSFODNN7EXAMPLE"
         ack = build_tiny_ack(
             status="ok",
@@ -297,9 +297,10 @@ class TestProExecAckS04(unittest.TestCase):
             self.assertNotIn("SECRET_PROMPT_MARKER", stdout_buf.getvalue())
 
     def test_pro_exec_stream_error_aborts_artifact_and_emits_error_ack(self) -> None:
+        fake_secret = "sk-" + "testsecret" + "value123456"
         bad_lines = [
             b'data: {"choices":[{"delta":{"content":"PARTIAL_BODY"}}]}\n',
-            b'data: {"error":{"message":"failed with sk-testsecretvalue123456"}}\n',
+            f'data: {{"error":{{"message":"failed with {fake_secret}"}}}}\n'.encode("utf-8"),
         ]
         with tempfile.TemporaryDirectory() as td:
             out_file = Path(td) / "fail.md"
@@ -320,7 +321,7 @@ class TestProExecAckS04(unittest.TestCase):
             ack = _parse_single_ack(stdout_buf.getvalue())
             self.assertEqual(ack["status"], "error")
             self.assertIsNone(ack["artifact"])
-            self.assertNotIn("sk-testsecretvalue123456", ack["summary"])
+            self.assertNotIn(fake_secret, ack["summary"])
 
     def test_pro_exec_out_symlink_rejected_with_error_ack_before_http(self) -> None:
         with tempfile.TemporaryDirectory() as td:

@@ -70,7 +70,7 @@
     {
       "virtual_model_id": "local/ollama-coder",
       "upstream": "ollama",
-      "physical_model_id": "qwen2.5-coder-7b",
+      "physical_model_id": "qwen2.5-coder:7b",
       "policy": "local_restricted",
       "e2ee": false,
       "tools": true,

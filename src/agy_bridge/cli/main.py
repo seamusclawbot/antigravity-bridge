@@ -43,7 +43,8 @@ from agy_bridge.core.config import (
     DEFAULT_GATEWAY, DEFAULT_TTL, LAUNCHER_DIR, LEDGER_PATH, PROFILE_DIR,
     TOOL_DIR, VERSION, _atomic_write_text, _validate_api_key,
     _validate_gateway_url, bold, cyan, die, dim, err, green, info,
-    is_router_profile, load_config, red, resolve_api_key, save_config, warn, yellow,
+    is_router_profile, load_config, red, resolve_api_key, save_config,
+    seed_default_profiles, warn, yellow,
 )
 from agy_bridge.core.catalog import (
     SORT_KEYS, _extract_models, _probe_models, apply_filters, cmd_refresh_frontiers,
@@ -1191,11 +1192,13 @@ def cmd_doctor(args) -> int:
         print(dim("  (none yet - run `./nearai_agy.py build <profile>`)"))
     else:
         live = {}
+        catalog_obj = {}
         if key:
             try:
-                catalog = load_catalog(cfg, offline=args.offline)
-                live = {m["id"]: m for m in catalog["models"]}
+                catalog_obj = load_catalog(cfg, offline=args.offline)
+                live = {m["id"]: m for m in catalog_obj["models"]}
             except SystemExit:
+                catalog_obj = {}
                 live = {}
         for path in launchers:
             text = path.read_text(encoding="utf-8", errors="replace")
@@ -1205,14 +1208,45 @@ def cmd_doctor(args) -> int:
                     built = line.split(" on ", 1)[1].strip()
                     break
             ids = _extract_models(text)
-            if not live:
+            profile_name = path.name
+            for prefix in ("nearai-ide-", "nearai-app-", "nearai-"):
+                if profile_name.startswith(prefix):
+                    profile_name = profile_name[len(prefix):]
+                    break
+            profile_path = PROFILE_DIR / ("%s.json" % profile_name)
+            router_profile = None
+            if profile_path.is_file():
+                try:
+                    loaded_prof = json.loads(profile_path.read_text(encoding="utf-8"))
+                    if is_router_profile(loaded_prof):
+                        router_profile = loaded_prof
+                except Exception:
+                    router_profile = None
+
+            dead = []
+            if router_profile is not None:
+                try:
+                    compiled = compile_router_profile(
+                        router_profile,
+                        catalog=catalog_obj,
+                        env=os.environ,
+                        allow_lan=False,
+                        cfg=cfg,
+                    )
+                    valid_ids = set(compiled.route_table.active_routes.keys())
+                    dead = [m for m in ids if m not in valid_ids]
+                    status = green("ok (router)") if not dead else yellow("%d stale (router)" % len(dead))
+                except Exception as exc:
+                    dead = []
+                    status = yellow("router error: %s" % exc)
+            elif not live:
                 status = dim("unchecked (no catalog)")
             else:
                 dead = [m for m in ids if m not in live]
                 status = green("ok") if not dead else yellow("%d stale" % len(dead))
             print("  %-28s %2d models  built %s  %s"
                   % (path.name, len(ids), built, status))
-            if live:
+            if dead:
                 for mid in dead[:5]:
                     print(dim("      - %s" % mid))
         all_launcher_models = []
@@ -1371,11 +1405,9 @@ def cmd_init(args) -> int:
     if not cfg.get("api_key"):
         warn("config has no api_key; launchers will need NEAR_AI_KEY in the environment")
 
-    if not list(PROFILE_DIR.glob("*.json")):
-        for name, data in SAMPLE_PROFILES.items():
-            path = PROFILE_DIR / (name + ".json")
-            path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-            print("  wrote %s" % path)
+    seeded = seed_default_profiles(PROFILE_DIR, overwrite=False)
+    for path in seeded:
+        print("  wrote %s" % path)
 
     print()
     print("  config : %s" % CONFIG_PATH)
