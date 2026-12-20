@@ -1,4 +1,9 @@
-"""Install only the launcher and manifests for the opt-in MCP App."""
+"""Install the opt-in MCP App.
+
+The wrapper pins sys.executable. After moving or removing the interpreter
+or venv, run 'agy-bridge ui setup --force'.
+"""
+import importlib.resources
 import json
 import os
 import shlex
@@ -11,13 +16,20 @@ from .base import check_peer_plugin_installed
 
 NAME = "agy-bridge-ui"
 SERVER = "bin/agy-bridge-ui-server"
-FILES = ("plugin.json", "mcp_config.json", SERVER)
+LOGO = "assets/logo.svg"
+FILES = ("plugin.json", "mcp_config.json", SERVER, LOGO)
+
+
+def _load_packaged_logo() -> str:
+    return importlib.resources.files("agy_bridge.resources").joinpath(
+        "assets", "logo.svg"
+    ).read_text(encoding="utf-8")
 
 
 def _root(plugin_dir):
     root = Path(plugin_dir or os.environ.get("AGY_BRIDGE_UI_PLUGIN_DIR")
                 or Path.home() / ".gemini/config/plugins" / NAME).expanduser()
-    if root.is_symlink() or (root / "bin").is_symlink():
+    if any(d.is_symlink() for d in (root, root / "bin", root / "assets")):
         raise ValueError("Unsafe plugin directory")
     return root
 
@@ -29,12 +41,17 @@ def get_ui_plugin_status(plugin_dir=None):
 def install_ui_plugin(plugin_dir=None, force=False, dry_run=False):
     root = _root(plugin_dir)
     python = shlex.quote(os.path.abspath(sys.executable))
-    manifest = dict(name=NAME, version=VERSION, description="Antigravity Bridge Assistant")
+    manifest = dict(name=NAME, version=VERSION, description="Antigravity Bridge Assistant", logo=LOGO)
     server = dict(command="bash", args=["${PLUGIN_ROOT}/" + SERVER])
     files = {
         FILES[0]: json.dumps(manifest, indent=2) + "\n",
         FILES[1]: json.dumps({"mcpServers": {"assistant": server}}, indent=2) + "\n",
-        SERVER: f'#!/usr/bin/env bash\nexec {python} -m agy_bridge.cli.main mcp-serve --enable-ui "$@"\n',
+        SERVER: (
+            "#!/usr/bin/env bash\n"
+            "# Pinned interpreter. If moved or removed, run 'agy-bridge ui setup --force'.\n"
+            f'exec {python} -m agy_bridge.cli.main mcp-serve --enable-ui "$@"\n'
+        ),
+        LOGO: _load_packaged_logo(),
     }
     written, skipped = [], []
     for name, content in files.items():
@@ -52,15 +69,27 @@ def install_ui_plugin(plugin_dir=None, force=False, dry_run=False):
 def uninstall_ui_plugin(plugin_dir=None, dry_run=False):
     root = _root(plugin_dir)
     manifest = root / "plugin.json"
+    if manifest.is_symlink():
+        raise ValueError("Unrecognized plugin manifest")
     exists = manifest.is_file()
+    if not exists and manifest.exists():
+        raise ValueError("Refusing to remove non-file plugin entry")
     if exists:
-        if manifest.is_symlink() or json.loads(manifest.read_text()).get("name") != NAME:
+        try:
+            metadata = json.loads(manifest.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise ValueError("Unrecognized plugin manifest") from exc
+        if not isinstance(metadata, dict) or metadata.get("name") != NAME:
             raise ValueError("Unrecognized plugin manifest")
         if not dry_run:
             for name in reversed(FILES):
-                (root / name).unlink(missing_ok=True)
-            for directory in (root / "bin", root):
-                if directory.is_dir() and not any(directory.iterdir()):
+                path = root / name
+                if path.is_symlink() or path.is_file():
+                    path.unlink()
+                elif path.exists():
+                    raise ValueError("Refusing to remove non-file plugin entry")
+            for directory in (root / "assets", root / "bin", root):
+                if directory.is_dir() and not directory.is_symlink() and not any(directory.iterdir()):
                     directory.rmdir()
     return dict(target_dir=str(root), removed=exists, dry_run=dry_run)
 

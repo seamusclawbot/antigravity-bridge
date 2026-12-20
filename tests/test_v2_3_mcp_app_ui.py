@@ -1,5 +1,8 @@
 """Offline contracts for the assistant side pane."""
+import io
 import json
+import stat
+import xml.etree.ElementTree as ET
 import os
 import shlex
 import sys
@@ -56,9 +59,10 @@ def test_reject_preferences(tmp_path, mode, changes):
     assert not path.exists()
 
 
-def test_corrupt_schema_preserved(tmp_path):
+@pytest.mark.parametrize("changes", [{"unexpected": SECRET}, {"schema_version": 2}])
+def test_corrupt_schema_preserved(tmp_path, changes):
     path = tmp_path / "state"
-    raw = json.dumps(dict(ui_state.DEFAULT_UI_STATE, unexpected=SECRET))
+    raw = json.dumps(dict(ui_state.DEFAULT_UI_STATE, **changes))
     path.write_text(raw)
     state = ui_state.load_ui_state(path)
     assert state["corrupt"] and state["error"] and SECRET not in json.dumps(state)
@@ -245,12 +249,39 @@ def test_plugin_files_and_removal_preview(tmp_path):
     wrapper = root / "bin/agy-bridge-ui-server"
     assert os.access(wrapper, os.X_OK)
     python = shlex.quote(os.path.abspath(sys.executable))
-    assert wrapper.read_text().splitlines() == [
-        "#!/usr/bin/env bash", f'exec {python} -m agy_bridge.cli.main mcp-serve --enable-ui "$@"']
+    lines = wrapper.read_text().splitlines()
+    assert lines[0] == "#!/usr/bin/env bash"
+    assert "agy-bridge ui setup --force" in wrapper.read_text()
+    assert lines[-1] == f'exec {python} -m agy_bridge.cli.main mcp-serve --enable-ui "$@"'
+    assert manifest["logo"] == "assets/logo.svg"
+    logo = root / manifest["logo"]
+    assert logo.stat().st_size > 0
+    svg = ET.parse(logo).getroot()
+    assert svg.tag.split("}")[-1] == "svg" and svg.get("viewBox") == "0 0 128 128"
+    for node in svg.iter():
+        assert node.tag.split("}")[-1] not in {"script", "foreignObject"}
+        for key, value in node.attrib.items():
+            if key.split("}")[-1] == "href":
+                assert value.startswith("#")
+    owned = [root / "plugin.json", root / "mcp_config.json", logo, wrapper]
+    for path in owned:
+        assert stat.S_IMODE(path.stat().st_mode) == (0o755 if path == wrapper else 0o644)
+    assert sorted(preview["written"]) == sorted(map(str, owned))
+    repeat = ui_plugin.install_ui_plugin(root)
+    assert repeat["written"] == [] and sorted(repeat["skipped"]) == sorted(map(str, owned))
+    logo.unlink()
+    status = ui_plugin.get_ui_plugin_status(root)
+    assert status["installed"] is False
+    assert "assets/logo.svg" in status.get("missing_files", status.get("missing", []))
+    assert ui_plugin.install_ui_plugin(root)["written"] == [str(logo)]
     ui_plugin.uninstall_ui_plugin(root, dry_run=True)
     assert ui_plugin.get_ui_plugin_status(root)["installed"]
-    ui_plugin.uninstall_ui_plugin(root)
+    assert ui_plugin.uninstall_ui_plugin(root)["removed"] is True
+    assert not root.exists()
+    assert ui_plugin.uninstall_ui_plugin(root)["removed"] is False
     assert not ui_plugin.get_ui_plugin_status(root)["installed"]
+    assert ui_plugin.install_ui_plugin(root)["written"] == preview["written"]
+    assert ui_plugin.get_ui_plugin_status(root)["installed"]
 
 
 def test_self_contained_packaged_html():
@@ -335,3 +366,129 @@ def test_peer_ids():
         assert ui_state.valid_id(mid)
     for mid in ("local:", "codex:a..b", "local:a//b", "grok:a b", "claude:a\n", "local:" + SECRET):
         assert not ui_state.valid_id(mid)
+
+
+def test_force_upgrade_and_repin(tmp_path, monkeypatch):
+    root = tmp_path / "plugin"
+    ui_plugin.install_ui_plugin(root)
+    manifest = root / "plugin.json"
+    old = json.loads(manifest.read_text())
+    del old["logo"]
+    manifest.write_text(json.dumps(old))
+    logo = root / "assets/logo.svg"
+    logo.unlink()
+    interpreter = str(tmp_path / "new venv/bin/python")
+    monkeypatch.setattr(sys, "executable", interpreter)
+    ui_plugin.install_ui_plugin(root, force=True)
+    assert json.loads(manifest.read_text())["logo"] == "assets/logo.svg"
+    assert logo.is_file()
+    wrapper = (root / "bin/agy-bridge-ui-server").read_text()
+    assert f"exec {shlex.quote(interpreter)} -m agy_bridge.cli.main " in wrapper
+
+
+@pytest.mark.parametrize("data", [b"{", b"[]", b"\xff", b'{"name":"other"}', None])
+def test_unrecognized_manifest(tmp_path, data):
+    root = tmp_path / "plugin"
+    ui_plugin.install_ui_plugin(root)
+    manifest = root / "plugin.json"
+    if data is None:
+        manifest.symlink_to(manifest.rename(tmp_path / "original"))
+    else:
+        manifest.write_bytes(data)
+    with pytest.raises(ValueError, match="^Unrecognized plugin manifest$"):
+        ui_plugin.uninstall_ui_plugin(root)
+    assert manifest.exists() and (root / "assets/logo.svg").exists()
+
+
+@pytest.mark.parametrize("directory", [".", "bin", "assets"])
+def test_unsafe_plugin_directory(tmp_path, directory):
+    root = tmp_path / "plugin"
+    target = tmp_path / "target"
+    target.mkdir()
+    link = root / directory
+    link.parent.mkdir(exist_ok=True)
+    link.symlink_to(target, target_is_directory=True)
+    for operation in (ui_plugin.install_ui_plugin, ui_plugin.get_ui_plugin_status,
+                      ui_plugin.uninstall_ui_plugin):
+        with pytest.raises(ValueError, match="^Unsafe plugin directory$"):
+            operation(root)
+    assert not list(target.iterdir())
+
+
+def test_uninstall_preserves_unrelated_files(tmp_path):
+    root = tmp_path / "plugin"
+    ui_plugin.install_ui_plugin(root)
+    keep = {root / name for name in ("assets/custom.png", "bin/keep.sh", "notes.txt")}
+    for path in keep:
+        path.write_bytes(b"keep")
+    ui_plugin.uninstall_ui_plugin(root)
+    assert set(root.rglob("*")) == keep | {root / "bin", root / "assets"}
+    assert all(path.read_bytes() == b"keep" for path in keep)
+
+
+def test_html_precedence(tmp_path, monkeypatch):
+    def read(path=None):
+        server = mcp_server.McpServer(enable_ui=True, ui_html_path=path)
+        return rpc(server, "resources/read", uri=URI)["result"]["contents"][0]["text"]
+
+    monkeypatch.delenv("AGY_BRIDGE_UI_HTML", raising=False)
+    assert read() == files("agy_bridge.resources").joinpath("assistant.html").read_bytes().decode()
+    env, flag = tmp_path / "env", tmp_path / "flag"
+    env.write_text("environment")
+    flag.write_text("explicit")
+    monkeypatch.setenv("AGY_BRIDGE_UI_HTML", str(env))
+    assert read() == "environment"
+    assert read(str(flag)) == "explicit"
+
+
+@pytest.mark.parametrize("case,reason", [
+    ("missing", "Missing assistant.html"), ("link", "non-symlink"),
+    ("invalid", "invalid UTF-8"), ("empty", "empty"), ("blank", "empty"),
+    ("large", "exceeds 10 MiB"),
+])
+def test_html_errors_on_stdio(tmp_path, case, reason):
+    path = tmp_path / (SECRET + ".html")
+    if case == "link":
+        target = tmp_path / "target"
+        target.write_text(SECRET)
+        path.symlink_to(target)
+    elif case == "large":
+        with path.open("wb") as stream:
+            stream.truncate(10 * 1024**2 + 1)
+    elif case != "missing":
+        path.write_bytes({"invalid": b"\xff\xfe", "empty": b"", "blank": b" \n\t"}[case])
+    request = dict(jsonrpc="2.0", id=1, method="resources/read", params=dict(uri=URI))
+    stdout = io.StringIO()
+    server = mcp_server.McpServer(enable_ui=True, ui_html_path=str(path),
+                                  stdin=io.StringIO(json.dumps(request) + "\n"), stdout=stdout)
+    response = server.handle_request(request)
+    assert response["jsonrpc"] == "2.0" and response["id"] == 1
+    assert response["error"]["code"] == -32603
+    message = response["error"]["message"]
+    assert reason in message and "--ui-html" in message
+    assert server.serve() == 0
+    raw = stdout.getvalue()
+    assert SECRET not in raw and str(tmp_path) not in raw
+    assert [json.loads(line) for line in raw.splitlines()] == [response]
+
+
+@pytest.mark.parametrize("options,extra", [
+    ({}, []),
+    (dict(ui_html="/custom/pane.html"), ["--ui-html", "/custom/pane.html"]),
+    (dict(enable_swarm_tools=True, search_root="."), ["--enable-swarm-tools", "--search-root", "."]),
+])
+def test_ui_print_config(options, extra, capsys):
+    config = mcp_server.format_mcp_client_config(enable_ui=True, **options)
+    assert config["mcpServers"]["agy-bridge"]["args"] == ["mcp-serve", "--enable-ui", *extra]
+    args = Namespace(print_config=True, enable_ui=True, **options)
+    assert mcp_server.cmd_mcp_serve(args) == 0
+    assert json.loads(capsys.readouterr().out) == config
+
+
+def test_independent_mode_defaults(tmp_path):
+    path = tmp_path / "state"
+    defaults = ui_state.load_ui_state(path)["defaults"]
+    for mode, panel in (("swarm", ["local:a"]), ("council", ["local:b", "local:c"])):
+        defaults[mode] = dict(defaults[mode], panel=panel)
+        ui_state.save_ui_mode_default(mode, defaults[mode], path=path)
+        assert ui_state.load_ui_state(path)["defaults"] == defaults

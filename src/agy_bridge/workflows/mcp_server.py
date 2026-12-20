@@ -1077,7 +1077,7 @@ class McpServer:
             return {"jsonrpc": "2.0", "id": req_id, "result": {}}
 
         if self.enable_ui and method in ("resources/list", "resources/read"):
-            from .mcp_app import UI_RESOURCE_URI, UI_RESOURCE_MIME, load_ui_html
+            from .mcp_app import UI_RESOURCE_URI, UI_RESOURCE_MIME, UIHtmlError, load_ui_html
             resource = {"uri": UI_RESOURCE_URI, "mimeType": UI_RESOURCE_MIME,
                         "_meta": {"ui": {"prefersBorder": False}}}
             if method == "resources/list":
@@ -1088,8 +1088,17 @@ class McpServer:
                     return self._error_response(req_id, _ERR_INVALID_PARAMS, "Unknown UI resource")
                 try:
                     resource["text"] = load_ui_html(self.ui_html_path)
-                except (OSError, ValueError, ImportError):
-                    return self._error_response(req_id, _ERR_INTERNAL, "Cannot load Assistant HTML")
+                except (OSError, ValueError, ImportError) as exc:
+                    reason = "Cannot read Assistant HTML"
+                    if isinstance(exc, FileNotFoundError):
+                        reason = "Missing assistant.html bundle"
+                    elif isinstance(exc, UnicodeDecodeError):
+                        reason = "Assistant HTML contains invalid UTF-8"
+                    elif isinstance(exc, UIHtmlError):
+                        reason = str(exc)
+                    return self._error_response(
+                        req_id, _ERR_INTERNAL, f"{reason}. Rebuild the UI or pass a valid file via --ui-html."
+                    )
                 result = {"contents": [resource]}
             return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
@@ -1165,12 +1174,15 @@ def format_mcp_client_config(
     *,
     enable_swarm_tools: bool = False,
     enable_ui: bool = False,
+    ui_html: str | None = None,
     search_root: str | None = None,
 ) -> dict[str, Any]:
     """Return a ready-to-paste MCP server configuration snippet."""
     args = ["mcp-serve"]
     if enable_ui:
         args.append("--enable-ui")
+        if ui_html:
+            args.extend(["--ui-html", str(ui_html)])
     if enable_swarm_tools:
         args.append("--enable-swarm-tools")
         if search_root:
@@ -1197,6 +1209,7 @@ def cmd_mcp_serve(args) -> int:
                 format_mcp_client_config(
                     enable_swarm_tools=enable_swarm_tools,
                     enable_ui=getattr(args, "enable_ui", False),
+                    ui_html=getattr(args, "ui_html", None),
                     search_root=search_root_str,
                 ),
                 indent=2,

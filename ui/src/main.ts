@@ -188,7 +188,7 @@ function models() {
     if (m) {
       const badges = node("span", "", "badges");
       const host = node("b", m.host_label, m.tee_eligible ? "success" : "badge");
-      if (m.tee_eligible) host.title = "Hosted on NEAR AI confidential compute; verify attestation in Checks tab";
+      if (m.tee_eligible) host.title = "Hosted on NEAR AI confidential compute; run gateway preflight in Checks tab";
       badges.append(host);
       if (m.auth_ready === false) {
         const auth = node("b", "Auth needed", "badge");
@@ -351,15 +351,16 @@ action("recheck", async () => {
 });
 action("verify", async () => {
   const out = el("evidence");
-  out.textContent = "Attestation: Checking…";
+  out.textContent = "Gateway attestation: Checking…";
   try {
     const data = await call<Evidence>("ui_attestation_check", { verify_crypto: input("crypto").checked });
-    out.replaceChildren(line(data.verify_crypto ? "Attestation (full crypto)" : "Attestation (basic)",
-      data.ok ? "Verified" : "Failed", data.ok ? "success" : "danger"));
+    out.replaceChildren(line(data.verify_crypto ? "Gateway attestation (full crypto)" : "Gateway attestation (basic)",
+      data.ok ? (data.verify_crypto ? "Verified (gateway)" : "Evidence valid (gateway)") : "Failed", data.ok ? "success" : "danger"));
     for (const key of ["overall", "request_binding", "tls_binding", "gateway_quote", "model_execution"])
       out.append(line(title(key), String(data.verification_summary[key] ?? "Unavailable")));
+    out.append(node("small", "Scope: NEAR AI gateway/default preflight (not per-model verification)."));
   } catch (error) {
-    out.textContent = "Attestation: Unavailable";
+    out.textContent = "Gateway attestation: Unavailable";
     throw error;
   }
 });

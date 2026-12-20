@@ -7,11 +7,17 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 
-const executablePath = [process.env.CHROME_EXECUTABLE_PATH,
+const requireBrowser = process.argv.includes("--require-browser") || process.env.AGY_REQUIRE_BROWSER === "1";
+const candidates = process.env.CHROME_EXECUTABLE_PATH !== undefined ? [process.env.CHROME_EXECUTABLE_PATH] : [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"
-].find(p => p && fs.existsSync(p));
+];
+const executablePath = candidates.find(p => p && fs.existsSync(p));
 if (!executablePath) {
+  if (requireBrowser) {
+    console.error("FAIL AT-1 through AT-7 — Chrome or Chromium required. Set CHROME_EXECUTABLE_PATH.");
+    process.exit(1);
+  }
   console.log("SKIP AT-1 through AT-7 — Chrome or Chromium missing. Set CHROME_EXECUTABLE_PATH.");
   process.exit(0);
 }
@@ -305,8 +311,10 @@ try {
     await visible("#policy", /TEE-hosted.*1 \/ 1 eligible/);
     await visible("#evidence", "Attestation: Unchecked");
     assert.ok(!(await calls()).includes("ui_attestation_check"));
+    await visible("#attest-scope", /gateway\/default.*does not verify every selected model individually/);
     await click("verify");
     await visible("#evidence", /Failed.*Model executionunchecked/);
+    await visible("#evidence", /gateway\/default preflight .*not per-model verification/);
     assert.doesNotMatch(await find("#evidence").textContent(), /Verified/);
   });
   await check(7, async () => {

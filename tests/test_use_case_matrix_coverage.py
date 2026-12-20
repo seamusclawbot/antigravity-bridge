@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -103,26 +104,46 @@ class TestUseCaseMatrixCoverage(unittest.TestCase):
         missing_profiles = [p for p in live_profiles if f"`{p}`" not in section]
         self.assertEqual(missing_profiles, [], f"Undocumented profiles: {missing_profiles}")
 
-        resp = McpServer().handle_request(
-            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
-        )
-        live_tools = [t["name"] for t in resp["result"]["tools"]]
-        missing_tools = [t for t in live_tools if f"`{t}`" not in section]
-        self.assertEqual(missing_tools, [], f"Undocumented MCP tools: {missing_tools}")
-
-    def test_all_enabled_swarm_mcp_tools_documented(self) -> None:
+    def test_mcp_combinations_documented(self) -> None:
         section = _extract_section(self.matrix_text, "3.3 Profiles")
-        resp = McpServer(enable_swarm_tools=True).handle_request(
-            {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
-        )
-        enabled_tools = [t["name"] for t in resp["result"]["tools"]]
-        self.assertGreaterEqual(len(enabled_tools), 5)
-        missing_tools = [t for t in enabled_tools if f"`{t}`" not in section]
-        self.assertEqual(
-            missing_tools,
-            [],
-            f"Undocumented swarm-enabled MCP tools: {missing_tools}",
-        )
+        base = {"tee_attestation_preflight", "privacy_filter", "council_review"}
+        swarm_tools = {"quota_status", "semantic_search"}
+        pane = {"open_agy_bridge_assistant", "ui_team_state", "ui_team_validate",
+                "ui_team_save", "ui_usage_summary", "ui_quota_refresh", "ui_readiness",
+                "ui_attestation_check"}
+        uri = "ui://agy-bridge/assistant.html"
+
+        def rpc(server, method, **params):
+            return server.handle_request(dict(jsonrpc="2.0", id=1, method=method, params=params))
+
+        for ui, swarm in [(False, False), (False, True), (True, False), (True, True)]:
+            with self.subTest(ui=ui, swarm=swarm):
+                server = McpServer(enable_ui=ui, enable_swarm_tools=swarm)
+                caps = rpc(server, "initialize")["result"]["capabilities"]
+                self.assertEqual("resources" in caps, ui)
+                tools = rpc(server, "tools/list")["result"]["tools"]
+                expected = base | (pane if ui else set()) | (swarm_tools if swarm else set())
+                self.assertCountEqual([t["name"] for t in tools], expected)
+                for name in expected:
+                    self.assertIn(f"`{name}`", section)
+                listing = rpc(server, "resources/list")
+                read = rpc(server, "resources/read", uri=uri)
+                if not ui:
+                    for response in (listing, read):
+                        self.assertEqual(response["error"]["code"], -32601)
+                    continue
+                self.assertIn(f"`{uri}`", section)
+                self.assertEqual([r["uri"] for r in listing["result"]["resources"]], [uri])
+                content, = read["result"]["contents"]
+                self.assertEqual(content["uri"], uri)
+                self.assertTrue(content["text"].strip())
+                unknown = rpc(server, "resources/read", uri=uri + ".unknown")
+                self.assertEqual(unknown["error"]["code"], -32602)
+                with tempfile.TemporaryDirectory() as directory:
+                    missing = McpServer(enable_ui=True, enable_swarm_tools=swarm,
+                                        ui_html_path=str(Path(directory) / "missing.html"))
+                    error = rpc(missing, "resources/read", uri=uri)["error"]
+                    self.assertEqual(error["code"], -32603)
 
     def test_all_use_case_playbooks_linked_and_present(self) -> None:
         on_disk = sorted(p.name for p in USE_CASES_DIR.glob("*.md"))

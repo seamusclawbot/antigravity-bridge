@@ -94,6 +94,38 @@ jobs:
           agy-bridge colab lease status --json | python -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and 'no_active_local_leases' in d"
           agy-bridge mcp-serve --print-config --enable-swarm-tools --search-root . | python -c "import json,sys; d=json.load(sys.stdin); assert 'mcpServers' in d"
           agy-bridge pro setup --with-swarm --dry-run > /dev/null
+          python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "ci-ui-plugin"
+
+          def ui(action, *flags):
+              return json.loads(subprocess.check_output(
+                  ["agy-bridge", "ui", action, "--plugin-dir", root, *flags, "--json"]))
+
+          assert ui("setup", "--dry-run")["dry_run"] is True
+          assert not root.exists()
+          assert ui("setup")["written"]
+          assert ui("status")["installed"] is True
+          manifest = root / "plugin.json"
+          assert (root / "assets/logo.svg").stat().st_size > 0
+          assert json.loads(manifest.read_text())["logo"] == "assets/logo.svg"
+          assert json.loads((root / "mcp_config.json").read_text())["mcpServers"]["assistant"]
+          assert "--enable-ui" in (root / "bin/agy-bridge-ui-server").read_text()
+          for path in root.rglob("*"):
+              if path.is_file():
+                  assert b"--enable-swarm-tools" not in path.read_bytes()
+          assert ui("setup", "--force")["written"]
+          assert ui("uninstall", "--dry-run")["dry_run"] is True
+          assert manifest.is_file()
+          assert ui("uninstall")["removed"]
+          assert not manifest.exists()
+          config = json.loads(subprocess.check_output(
+              ["agy-bridge", "mcp-serve", "--print-config", "--enable-ui"]))
+          args = config["mcpServers"]["agy-bridge"]["args"]
+          assert "--enable-ui" in args and "--enable-swarm-tools" not in args
+          PY
 
       - name: Run offline build dry-run check with seeded catalog cache
         run: |
@@ -149,6 +181,7 @@ jobs:
           python -m venv "${RUNNER_TEMP}/dist-venv"
           "${RUNNER_TEMP}/dist-venv/bin/pip" install --no-deps "${RUNNER_TEMP}"/dist/*.whl
           cd "${RUNNER_TEMP}"
+          unset PYTHONPATH
           export XDG_CONFIG_HOME="${RUNNER_TEMP}/dist-cfg"
           export XDG_CACHE_HOME="${RUNNER_TEMP}/dist-cache"
           "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" --version
@@ -185,4 +218,109 @@ jobs:
               prof = json.loads((Path(os.environ["XDG_CONFIG_HOME"]) / "nearai-agy" / "profiles" / f"{rname}.json").read_text(encoding="utf-8"))
               compiled = rtr.compile_router_profile(prof, catalog=catalog, env={}, allow_lan=False)
               assert compiled.route_table.active_routes
+
+          import re, subprocess
+          import xml.etree.ElementTree as ET
+          from importlib.resources import files
+
+          resources = files("agy_bridge.resources")
+          bundle = resources.joinpath("assistant.html")
+          logo = resources.joinpath("assets", "logo.svg")
+          assert bundle.is_file() and logo.is_file()
+          data = bundle.read_bytes()
+          assert 0 < len(data) <= 10 * 1024 * 1024
+          html = data.decode("utf-8")
+          svg = logo.read_bytes().decode("utf-8")
+          tree = ET.fromstring(svg)
+          assert tree.tag.split("}")[-1] == "svg"
+          assert "<script" not in svg.lower()
+          for node in tree.iter():
+              assert node.tag.split("}")[-1].lower() != "script"
+              for key, value in node.attrib.items():
+                  if key.split("}")[-1].lower() == "href":
+                      assert value.strip().startswith("#")
+          assert not re.search(r"""url\(\s*['"]?(?:[a-z]+:|//)""", svg, re.I)
+
+          temp = Path(os.environ["RUNNER_TEMP"])
+          cli = temp / "dist-venv/bin/agy-bridge"
+          uri = "ui://agy-bridge/assistant.html"
+          requests = [
+              dict(id=1, method="initialize", params=dict(protocolVersion="2025-06-18",
+                   capabilities={}, clientInfo=dict(name="wheel-test", version="1"))),
+              dict(method="notifications/initialized", params={}),
+              dict(id=2, method="resources/list", params={}),
+              dict(id=3, method="resources/read", params=dict(uri=uri)),
+          ]
+          payload = "".join(json.dumps(dict(jsonrpc="2.0", **req)) + "\n" for req in requests)
+          result = subprocess.run([cli, "mcp-serve", "--enable-ui"], cwd=temp,
+                                  input=payload.encode(), stdout=subprocess.PIPE, timeout=30)
+          assert result.returncode == 0
+          replies = [json.loads(line) for line in result.stdout.splitlines()]
+          assert [r["id"] for r in replies] == [1, 2, 3]
+          assert all(r["jsonrpc"] == "2.0" for r in replies)
+          assert "resources" in replies[0]["result"]["capabilities"]
+          resource, = replies[1]["result"]["resources"]
+          content, = replies[2]["result"]["contents"]
+          assert resource["uri"] == content["uri"] == uri
+          assert content["text"] == html
+
+          root = temp / "dist-ui"
+          def ui(action):
+              return json.loads(subprocess.check_output(
+                  [cli, "ui", action, "--plugin-dir", root, "--json"]))
+
+          assert ui("setup")["written"]
+          assert ui("status")["installed"] is True
+          assert (root / "assets/logo.svg").read_bytes() == logo.read_bytes()
+          assert ui("uninstall")["removed"]
+          assert not root.exists()
           PY
+
+  frontend:
+    name: Frontend Build, Drift & Strict Browser E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Build and check packaged HTML for drift
+        run: |
+          (cd ui && npm ci && npm run typecheck && npm run build)
+          git diff --exit-code -- src/agy_bridge/resources/assistant.html
+
+      - name: Locate or install Chromium
+        working-directory: ui
+        run: |
+          for browser in /usr/bin/google-chrome /usr/bin/chromium /usr/bin/chromium-browser; do
+            if [[ -x "$browser" ]]; then
+              echo "CHROME_EXECUTABLE_PATH=$browser" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          npx playwright-core install --with-deps chromium
+          browser=$(node -e 'console.log(require("playwright-core").chromium.executablePath())')
+          test -x "$browser"
+          echo "CHROME_EXECUTABLE_PATH=$browser" >> "$GITHUB_ENV"
+
+      - name: Verify strict failure and optional skip without a browser
+        working-directory: ui
+        run: |
+          if CHROME_EXECUTABLE_PATH=/nonexistent npm run test:e2e -- --require-browser; then
+            echo "Strict E2E unexpectedly succeeded without a browser"
+            exit 1
+          fi
+          CHROME_EXECUTABLE_PATH=/nonexistent npm run test:e2e | grep 'SKIP'
+
+      - name: Run strict browser E2E
+        run: |
+          (cd ui && AGY_PYTHON="$(command -v python3)" npm run test:e2e -- --require-browser)

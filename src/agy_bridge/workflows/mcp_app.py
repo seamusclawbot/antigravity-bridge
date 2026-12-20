@@ -37,26 +37,31 @@ NOTE = "Budget is an advisory target, not a guaranteed proxy spend cap."
 OPEN = "open_agy_bridge_assistant"
 
 
+class UIHtmlError(ValueError):
+    """Static bundle validation messages safe to return to the client."""
+
+
 def load_ui_html(override_path: str | None = None) -> str:
     override = override_path or os.environ.get("AGY_BRIDGE_UI_HTML")
-    if override:
-        source = Path(override)
-        if source.is_symlink() or not source.is_file():
-            raise ValueError("Assistant HTML must be a regular non-symlink file")
-        if source.stat().st_size > MAX_UI_HTML_BYTES:
-            raise ValueError("Assistant HTML exceeds 10 MiB")
-    else:
-        source = resources.files("agy_bridge.resources").joinpath("assistant.html")
+    source = Path(override) if override else resources.files("agy_bridge.resources").joinpath("assistant.html")
     try:
+        if isinstance(source, Path):
+            if source.is_symlink():
+                raise UIHtmlError("Assistant HTML must be a regular non-symlink file")
+            size = source.stat().st_size
+            if not source.is_file():
+                raise UIHtmlError("Assistant HTML must be a regular non-symlink file")
+            if size > MAX_UI_HTML_BYTES:
+                raise UIHtmlError("Assistant HTML exceeds 10 MiB")
         with source.open("rb") as stream:
             data = stream.read(MAX_UI_HTML_BYTES + 1)
     except FileNotFoundError as exc:
         raise FileNotFoundError("Missing assistant.html bundle. Build UI or use --ui-html.") from exc
     if len(data) > MAX_UI_HTML_BYTES:
-        raise ValueError("Assistant HTML exceeds 10 MiB")
+        raise UIHtmlError("Assistant HTML exceeds 10 MiB")
     html = data.decode("utf-8")
     if not html.strip():
-        raise ValueError("Assistant HTML is empty")
+        raise UIHtmlError("Assistant HTML is empty")
     return html
 
 
