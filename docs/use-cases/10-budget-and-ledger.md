@@ -103,4 +103,4 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 | Episode | Topic | Status |
 |---|---|---|
 | 15 | Spend Less on AI and Understand Your Usage Ledger | [Watch Ep 15](https://youtu.be/X6dFob7Fso8) |
-| 23 | Check All Your Quotas & Put a Hard Spending Cap on Any Session | Planned |
+| 23 | Check All Your Quotas & Put a Hard Spending Cap on Any Session | [Watch Ep 23](https://youtu.be/Bqh-hRteHR4) |

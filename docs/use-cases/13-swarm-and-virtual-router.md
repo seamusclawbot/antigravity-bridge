@@ -149,5 +149,5 @@ Complete [initial setup](11-onboarding-and-diagnostics.md). Router profiles requ
 
 | Episode | Topic | Status |
 |---|---|---|
-| 24 | Keep Multi-Agent `/swarm` Runs Clean and Collision-Free | Planned |
-| 25 | Build a Custom Multi-Provider AI Team in One Session | Planned |
+| 24 | Keep Multi-Agent `/swarm` Runs Clean and Collision-Free | [Watch Ep 24](https://youtu.be/wcwPQrf-7P0) |
+| 25 | Build a Custom Multi-Provider AI Team in One Session | [Watch Ep 25](https://youtu.be/mKnWTbjLbBc) |

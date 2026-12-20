@@ -214,16 +214,16 @@ git ls-files bin/ | wc -l   # Expected: 33
 
 - [x] **R4.1 — Independently verify the 3 new MP4s** (do NOT rely only on `render_pending.sh --dry-run` skip counts):
   - Confirm `docs/youtube-series/renders/ep23-*.mp4`, `ep24-*.mp4`, and `ep25-*.mp4` exist, are playable, have both video & audio streams, and match their `render_manifest.json` durations (via `ffprobe` if installed or QuickTime/`mdls`/`afinfo` + quick visual spot-check). *(Verified 2026-12-20 via `mdls`: all 3 `1920×1080` `H.264` + `MPEG-4 AAC`; `ep23` `8.3M`/`141.01s`, `ep24` `8.6M`/`143.47s`, `ep25` `9.0M`/`149.65s`; `Rendered=3 | Skipped=0 | Failed=0` in `967s`.)*
-- [ ] **R4.2 — Upload as `Unlisted` in YouTube Studio (`@antigravity-bridge`, `UCyFxxVD-p82WPIpWLJ_de_w`):**
-  - Confirm `Ep 19` (`https://youtu.be/LY5-RQmBxCs`) is `Public` (not stuck in `Pending`).
-  - Upload `Ep 23`, `Ep 24`, and `Ep 25` as **`Unlisted`** (flipped to `Public` in R5 after `main` is pushed so `/blob/main/...` links never 404!).
-  - Attach thumbnails, titles, descriptions, exact `MM:SS` chapters, tags, pinned comments, and playlists (`PLJzVZZT1DsoQ` renamed/updated for 26 episodes + relevant thematic playlists).
+- [x] **R4.2 — Upload as `Unlisted` in YouTube Studio (`@antigravity-bridge`, `UCyFxxVD-p82WPIpWLJ_de_w`):**
+  - Confirm `Ep 19` (`https://youtu.be/LY5-RQmBxCs`) is `Public` (not stuck in `Pending`). *(Confirmed `Public`, Published Dec 18, 2026.)*
+  - Upload `Ep 23`, `Ep 24`, and `Ep 25` as **`Unlisted`** (flipped to `Public` in R5 after `main` is pushed so `/blob/main/...` links never 404!). *(Done: `Ep 23` `https://youtu.be/Bqh-hRteHR4`, `Ep 24` `https://youtu.be/wcwPQrf-7P0`, `Ep 25` `https://youtu.be/mKnWTbjLbBc`; all checks complete with zero issues. Note: custom thumbnails, pinned comments, and optional refreshed banner can be attached manually in Studio.)*
+  - Attach thumbnails, titles, descriptions, exact `MM:SS` chapters, tags, pinned comments, and playlists (`PLJzVZZT1DsoQ` renamed/updated for 26 episodes + relevant thematic playlists). *(Titles, descriptions, chapters, tags, and playlists done; `PLJzVZZT1DsoQ` renamed to `Antigravity Bridge — Complete 26-Episode Guide` with `26` videos.)*
   - Optionally upload refreshed `docs/youtube-series/renders/branding/channel-banner-2560x1440.png`.
-  - Record permanent `youtu.be/...` URLs in gitignored `docs/youtube-series/published_urls.json`.
-- [ ] **R4.3 — Two-Way URL Sync & Idempotence Check:**
-  - Run `python3 docs/youtube-series/scripts/sync_youtube_urls.py --urls docs/youtube-series/published_urls.json` **twice**; confirm second run makes zero additional diffs.
-  - Confirm `README.md`, `UserGuide.md`, `docs/USE_CASE_MATRIX.md`, `docs/use-cases/10-budget-and-ledger.md`, and `docs/use-cases/13-swarm-and-virtual-router.md` all have live `Ep 23`–`Ep 25` links and `26-Episode` wording.
-  - Run `./.venv/bin/pytest tests/test_use_case_matrix_coverage.py tests/test_secret_hygiene.py -v` and commit synced docs on `main`.
+  - Record permanent `youtu.be/...` URLs in gitignored `docs/youtube-series/published_urls.json`. *(Done.)*
+- [x] **R4.3 — Two-Way URL Sync & Idempotence Check:**
+  - Run `python3 docs/youtube-series/scripts/sync_youtube_urls.py --urls docs/youtube-series/published_urls.json` **twice**; confirm second run makes zero additional diffs. *(Verified: pass 1 synced 3 files, pass 2 produced zero changes.)*
+  - Confirm `README.md`, `UserGuide.md`, `docs/USE_CASE_MATRIX.md`, `docs/use-cases/10-budget-and-ledger.md`, and `docs/use-cases/13-swarm-and-virtual-router.md` all have live `Ep 23`–`Ep 25` links and `26-Episode` wording. *(Verified.)*
+  - Run `./.venv/bin/pytest tests/test_use_case_matrix_coverage.py tests/test_secret_hygiene.py -v` and commit synced docs on `main`. *(Verified: `9/9` passed.)*
 
 ---
 
