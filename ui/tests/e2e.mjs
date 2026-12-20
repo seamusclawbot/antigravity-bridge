@@ -8,12 +8,13 @@ import { createInterface } from "node:readline";
 import { once } from "node:events";
 
 const requireBrowser = process.argv.includes("--require-browser") || process.env.AGY_REQUIRE_BROWSER === "1";
+const usePlaywrightBrowser = process.env.CHROME_EXECUTABLE_PATH === "playwright";
 const candidates = process.env.CHROME_EXECUTABLE_PATH !== undefined ? [process.env.CHROME_EXECUTABLE_PATH] : [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"
 ];
-const executablePath = candidates.find(p => p && fs.existsSync(p));
-if (!executablePath) {
+const executablePath = usePlaywrightBrowser ? undefined : candidates.find(p => p && fs.existsSync(p));
+if (!usePlaywrightBrowser && !executablePath) {
   if (requireBrowser) {
     console.error("FAIL AT-1 through AT-7 — Chrome or Chromium required. Set CHROME_EXECUTABLE_PATH.");
     process.exit(1);
@@ -148,7 +149,7 @@ try {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   browser = await chromium.launch({
-    executablePath,
+    ...(usePlaywrightBrowser ? {} : { executablePath }),
     headless: true,
     chromiumSandbox: process.platform !== "linux",
     args: process.platform === "linux" ? ["--disable-dev-shm-usage"] : [],
@@ -333,7 +334,7 @@ try {
 } catch (error) {
   if (current) results[current - 1] = "FAIL";
   if (error.code === "ERR_MODULE_NOT_FOUND") console.error("Missing playwright-core in ui/node_modules");
-  const summary = (error.message ?? "").replaceAll(root, "<tmp>").split("\n").slice(0, 5).join("\n");
+  const summary = (error.message ?? "").replaceAll(root, "<tmp>").split("\n").slice(0, 20).join("\n");
   console.error(current ? "AT-" + current : "Setup", error.code ?? error.name,
     error.stack?.split("\n").find(line => line.includes("e2e.mjs:"))?.trim() ?? "", summary, errors);
   process.exitCode = 1;

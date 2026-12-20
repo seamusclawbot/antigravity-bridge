@@ -302,9 +302,8 @@ jobs:
         working-directory: ui
         run: |
           npx playwright-core install --with-deps chromium
-          browser=$(node --input-type=module -e 'import { chromium } from "playwright-core"; console.log(chromium.executablePath())')
-          test -x "$browser"
-          echo "CHROME_EXECUTABLE_PATH=$browser" >> "$GITHUB_ENV"
+          node --input-type=module -e 'import { chromium } from "playwright-core"; import fs from "node:fs"; if (!fs.existsSync(chromium.executablePath())) process.exit(1);'
+          echo "CHROME_EXECUTABLE_PATH=playwright" >> "$GITHUB_ENV"
 
       - name: Verify strict failure and optional skip without a browser
         working-directory: ui

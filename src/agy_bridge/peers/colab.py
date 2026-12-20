@@ -3947,8 +3947,8 @@ def acquire_colab_lease(
             if state is None:
                 return _corrupt_lease_response(err_msg or "Corrupt lease state", state_path)
             state, pruned = _prune_expired_leases(state, ts)
-            lease_id = secrets.token_urlsafe(16)
-            owner_token = secrets.token_urlsafe(24)
+            lease_id = secrets.token_hex(16)
+            owner_token = secrets.token_hex(24)
             entry: dict[str, Any] = {
                 "runtime_id": rid,
                 "lease_id": lease_id,
