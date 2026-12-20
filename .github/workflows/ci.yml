@@ -89,7 +89,7 @@ jobs:
           agy-bridge vision --help > /dev/null
           agy-bridge search --help > /dev/null
           agy-bridge transcribe --help > /dev/null
-          agy-bridge quota --offline --json | python -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and 'probes' in d"
+          agy-bridge quota --offline --json | python -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and {'schema_version','antigravity','colab','grok','ledger_24h','ledger_30d'}.issubset(d)"
           agy-bridge doctor --swarm --offline --json | python -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and 'ready' in d"
           agy-bridge colab lease status --json | python -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and 'no_active_local_leases' in d"
           agy-bridge mcp-serve --print-config --enable-swarm-tools --search-root . | python -c "import json,sys; d=json.load(sys.stdin); assert 'mcpServers' in d"
@@ -148,43 +148,41 @@ jobs:
           python -m pip wheel --no-deps -w "${RUNNER_TEMP}/dist" .
           python -m venv "${RUNNER_TEMP}/dist-venv"
           "${RUNNER_TEMP}/dist-venv/bin/pip" install --no-deps "${RUNNER_TEMP}"/dist/*.whl
-          (
-            cd "${RUNNER_TEMP}"
-            export XDG_CONFIG_HOME="${RUNNER_TEMP}/dist-cfg"
-            export XDG_CACHE_HOME="${RUNNER_TEMP}/dist-cache"
-            "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" --version
-            "${RUNNER_TEMP}/dist-venv/bin/nearai-agy" --version
-            "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" init < /dev/null > /dev/null
-            "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" list-profiles > /dev/null
-            "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" doctor > /dev/null
-            "${RUNNER_TEMP}/dist-venv/bin/python" - <<'PY'
-            import json, os, time
-            from pathlib import Path
-            import agy_bridge
-            import agy_bridge.core.catalog as cat
-            import agy_bridge.core.config as cfg
-            import agy_bridge.core.router as rtr
-            import agy_bridge.core.settings_sync
-            import agy_bridge.workflows.council
+          cd "${RUNNER_TEMP}"
+          export XDG_CONFIG_HOME="${RUNNER_TEMP}/dist-cfg"
+          export XDG_CACHE_HOME="${RUNNER_TEMP}/dist-cache"
+          "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" --version
+          "${RUNNER_TEMP}/dist-venv/bin/nearai-agy" --version
+          "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" init < /dev/null > /dev/null
+          "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" list-profiles > /dev/null
+          "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" doctor > /dev/null
+          "${RUNNER_TEMP}/dist-venv/bin/python" - <<'PY'
+          import json, os, time
+          from pathlib import Path
+          import agy_bridge
+          import agy_bridge.core.catalog as cat
+          import agy_bridge.core.config as cfg
+          import agy_bridge.core.router as rtr
+          import agy_bridge.core.settings_sync
+          import agy_bridge.workflows.council
 
-            assert agy_bridge.__version__
-            expected = {"anthropic", "frontier", "lite", "private", "qwen", "swarm-budget", "swarm-hybrid", "swarm-tee"}
-            shipped = set(cfg.load_shipped_profiles().keys())
-            assert expected.issubset(shipped), f"Missing shipped profiles in wheel: {expected - shipped}"
-            seeded = {p.stem for p in Path(os.environ["XDG_CONFIG_HOME"], "nearai-agy", "profiles").glob("*.json")}
-            assert expected.issubset(seeded), f"Missing seeded profiles after init: {expected - seeded}"
+          assert agy_bridge.__version__
+          expected = {"anthropic", "frontier", "lite", "private", "qwen", "swarm-budget", "swarm-hybrid", "swarm-tee"}
+          shipped = set(cfg.load_shipped_profiles().keys())
+          assert expected.issubset(shipped), f"Missing shipped profiles in wheel: {expected - shipped}"
+          seeded = {p.stem for p in Path(os.environ["XDG_CONFIG_HOME"], "nearai-agy", "profiles").glob("*.json")}
+          assert expected.issubset(seeded), f"Missing seeded profiles after init: {expected - seeded}"
 
-            raw_entries = [
-                ({"id": mid, "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]}, "supported_features": ["tools"], "context_length": 262144, "pricing": {"prompt": "0.0000001", "completion": "0.0000005"}}, {"provider_type": "vllm", "verifiable": True, "attestation_supported": True})
-                for mid in ("Qwen/Qwen3.8-27B", "Qwen/Qwen3.8-27B-abliterated", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "z-ai/glm-5.3-flash")
-            ] + [
-                ({"id": mid, "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]}, "supported_features": ["tools"], "context_length": 262144, "pricing": {"prompt": "0.000002", "completion": "0.00001"}}, {"provider_type": "external", "verifiable": False, "attestation_supported": False})
-                for mid in ("openai/gpt-6.3-astra", "anthropic/claude-sonnet-5-5")
-            ]
-            catalog = {"models": [cat._normalize_model(e, p) for e, p in raw_entries]}
-            for rname in ("swarm-tee", "swarm-budget", "swarm-hybrid"):
-                prof = json.loads((Path(os.environ["XDG_CONFIG_HOME"]) / "nearai-agy" / "profiles" / f"{rname}.json").read_text(encoding="utf-8"))
-                compiled = rtr.compile_router_profile(prof, catalog=catalog, env={}, allow_lan=False)
-                assert compiled.route_table.active_routes
-            PY
-          )
+          raw_entries = [
+              ({"id": mid, "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]}, "supported_features": ["tools"], "context_length": 262144, "pricing": {"prompt": "0.0000001", "completion": "0.0000005"}}, {"provider_type": "vllm", "verifiable": True, "attestation_supported": True})
+              for mid in ("Qwen/Qwen3.8-27B", "Qwen/Qwen3.8-27B-abliterated", "deepseek-ai/DeepSeek-V4.1-Flash-1017", "z-ai/glm-5.3-flash")
+          ] + [
+              ({"id": mid, "architecture": {"inputModalities": ["text"], "outputModalities": ["text"]}, "supported_features": ["tools"], "context_length": 262144, "pricing": {"prompt": "0.000002", "completion": "0.00001"}}, {"provider_type": "external", "verifiable": False, "attestation_supported": False})
+              for mid in ("openai/gpt-6.3-astra", "anthropic/claude-sonnet-5-5")
+          ]
+          catalog = {"models": [cat._normalize_model(e, p) for e, p in raw_entries]}
+          for rname in ("swarm-tee", "swarm-budget", "swarm-hybrid"):
+              prof = json.loads((Path(os.environ["XDG_CONFIG_HOME"]) / "nearai-agy" / "profiles" / f"{rname}.json").read_text(encoding="utf-8"))
+              compiled = rtr.compile_router_profile(prof, catalog=catalog, env={}, allow_lan=False)
+              assert compiled.route_table.active_routes
+          PY
