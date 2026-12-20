@@ -278,7 +278,7 @@ jobs:
 
   frontend:
     name: Frontend Build, Drift & Strict Browser E2E
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
