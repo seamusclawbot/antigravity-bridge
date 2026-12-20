@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate YouTube channel branding, GitHub social card, and 23 episode thumbnails.
+"""Generate YouTube channel branding, GitHub social card, and 26 episode thumbnails.
 
 Uses stdlib Python + local Google Chrome headless screenshots to render crisp,
 theme-matched PNGs into gitignored `docs/youtube-series/renders/branding/` and
@@ -51,6 +51,9 @@ EPISODE_THEME: dict[str, tuple[str, str]] = {
     "20": ("COLAB GPU · COMPUTE", "#e0af68"),
     "21": ("OUTBOUND MCP SERVER", "#7dcfff"),
     "22": ("PROBES & TESTS", "#7aa2f7"),
+    "23": ("QUOTAS & SPEND CAP", "#9ece6a"),
+    "24": ("SWARM COLLABORATION", "#bb9af7"),
+    "25": ("VIRTUAL ROUTER", "#7dcfff"),
 }
 
 COMMON_CSS = """
@@ -201,7 +204,7 @@ def banner_html() -> str:
       </div>
       <div class="right">
         <div class="repo">seamusclawbot/antigravity-bridge</div>
-        <div>23-Episode Developer Series</div>
+        <div>26-Episode Developer Series</div>
         <div>MIT Open Source · Stdlib Python</div>
       </div>
     </div></body></html>"""
@@ -243,7 +246,7 @@ def social_preview_html() -> str:
     <div class="top">
       <div class="logo">{LOGO_SVG}</div>
       <div class="brand">Antigravity <span>Bridge</span></div>
-      <div class="ver">v2.1.0 · MIT</div>
+      <div class="ver">v2.2.0 · MIT</div>
     </div>
     <div class="hero">
       <h1>Keep your IDE. <em>Choose your intelligence.</em> Control your costs.</h1>
@@ -252,8 +255,8 @@ def social_preview_html() -> str:
     <div class="footer">
       <div class="chips">
         <span class="chip">Pure Python Stdlib</span>
-        <span class="chip">12 Use-Case Playbooks</span>
-        <span class="chip">23-Episode Series</span>
+        <span class="chip">13 Use-Case Playbooks</span>
+        <span class="chip">26-Episode Series</span>
       </div>
       <div>github.com/seamusclawbot/antigravity-bridge</div>
     </div></body></html>"""

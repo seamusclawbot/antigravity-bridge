@@ -27,7 +27,10 @@
     "render:ep19": "remotion render Episode19 ../renders/ep19-colab-lora-finetune.mp4 --codec=h264",
     "render:ep20": "remotion render Episode20 ../renders/ep20-colab-gpu-and-scientific-compute.mp4 --codec=h264",
     "render:ep21": "remotion render Episode21 ../renders/ep21-outbound-mcp-server.mp4 --codec=h264",
-    "render:ep22": "remotion render Episode22 ../renders/ep22-probes-and-systems-tests.mp4 --codec=h264"
+    "render:ep22": "remotion render Episode22 ../renders/ep22-probes-and-systems-tests.mp4 --codec=h264",
+    "render:ep23": "remotion render Episode23 ../renders/ep23-quotas-and-hard-spend-limits.mp4 --codec=h264",
+    "render:ep24": "remotion render Episode24 ../renders/ep24-clean-swarm-collaboration.mp4 --codec=h264",
+    "render:ep25": "remotion render Episode25 ../renders/ep25-custom-multi-provider-team.mp4 --codec=h264"
   },
   "dependencies": {
     "react": "^18.3.1",

@@ -23,6 +23,9 @@ import ep19Manifest from "../../19-colab-lora-finetune/render_manifest.json";
 import ep20Manifest from "../../20-colab-gpu-and-scientific-compute/render_manifest.json";
 import ep21Manifest from "../../21-outbound-mcp-server/render_manifest.json";
 import ep22Manifest from "../../22-probes-and-systems-tests/render_manifest.json";
+import ep23Manifest from "../../23-quotas-and-hard-spend-limits/render_manifest.json";
+import ep24Manifest from "../../24-clean-swarm-collaboration/render_manifest.json";
+import ep25Manifest from "../../25-custom-multi-provider-team/render_manifest.json";
 import { EpisodeComposition } from "./EpisodeComposition";
 import { RenderManifest } from "./types";
 
@@ -50,6 +53,9 @@ const EPISODES: Array<{ id: string; manifest: RenderManifest }> = [
   { id: "Episode20", manifest: ep20Manifest as RenderManifest },
   { id: "Episode21", manifest: ep21Manifest as RenderManifest },
   { id: "Episode22", manifest: ep22Manifest as RenderManifest },
+  { id: "Episode23", manifest: ep23Manifest as RenderManifest },
+  { id: "Episode24", manifest: ep24Manifest as RenderManifest },
+  { id: "Episode25", manifest: ep25Manifest as RenderManifest },
 ];
 
 export const RemotionRoot: React.FC = () => {

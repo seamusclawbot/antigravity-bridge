@@ -31,9 +31,10 @@ UC_EPISODES: dict[str, list[str]] = {
     "UC07": ["12", "13"],
     "UC08": ["14"],
     "UC09": ["10", "11"],
-    "UC10": ["15"],
+    "UC10": ["15", "23"],
     "UC11": ["01", "22"],
     "UC12": ["21"],
+    "UC13": ["24", "25"],
 }
 
 
@@ -79,7 +80,7 @@ def sync_matrix(playlist_url: str, episodes: dict[str, str], dry_run: bool) -> b
     orig = MATRIX_PATH.read_text(encoding="utf-8")
     new = orig
 
-    # Update Section 4C 23-episode table rows: | **00** | Title | Coverage | Status |
+    # Update Section 4C 26-episode table rows: | **00** | Title | Coverage | Status |
     ep_row_re = re.compile(r"^(\|\s*\*\*(\d{2})\*\*\s*\|[^|]+\|[^|]+\|)\s*([^|]+?)\s*(\|)$", re.MULTILINE)
 
     def _ep_repl(match: re.Match[str]) -> str:
@@ -110,7 +111,7 @@ def sync_matrix(playlist_url: str, episodes: dict[str, str], dry_run: bool) -> b
             raise RuntimeError(f"Failed to match {uc_id} row in {MATRIX_PATH.relative_to(REPO_ROOT)}")
 
     if _is_real_url(playlist_url, kind="playlist"):
-        pl_line = f"> **YouTube Series Playlist:** [Complete 23-Episode Walkthrough]({playlist_url})  \n"
+        pl_line = f"> **YouTube Series Playlist:** [Complete 26-Episode Walkthrough]({playlist_url})  \n"
         if "YouTube Series Playlist:" in new:
             new = re.sub(
                 r"^> \*\*YouTube Series Playlist:\*\* .*?\n",
@@ -137,32 +138,43 @@ def sync_matrix(playlist_url: str, episodes: dict[str, str], dry_run: bool) -> b
 def sync_top_docs(playlist_url: str, ep00_url: str, dry_run: bool) -> None:
     if not _is_real_url(playlist_url):
         return
-    # README.md Documentation table
+    # README.md Documentation table (idempotent: replace existing row or insert before matrix row)
     readme_orig = README_PATH.read_text(encoding="utf-8")
-    if playlist_url not in readme_orig:
-        row = f"| [📺 23-Episode YouTube Series]({playlist_url}) | 2–3 minute prompt-first walkthroughs for all 12 Use Cases (`Ep 00`–`Ep 22`) |\n"
+    row = f"| [📺 26-Episode YouTube Series]({playlist_url}) | 2–3 minute prompt-first walkthroughs for all 13 Use Cases (`Ep 00`–`Ep 25`) |\n"
+    readme_row_re = re.compile(
+        r"^\| \[📺 \d+-Episode YouTube Series\]\([^)]+\) \|[^\n]*\n",
+        re.MULTILINE,
+    )
+    if readme_row_re.search(readme_orig):
+        readme_new = readme_row_re.sub(lambda _m: row, readme_orig, count=1)
+    else:
         readme_new = readme_orig.replace(
             "| [`docs/USE_CASE_MATRIX.md`](docs/USE_CASE_MATRIX.md)",
             row + "| [`docs/USE_CASE_MATRIX.md`](docs/USE_CASE_MATRIX.md)",
             1,
         )
-        if readme_new != readme_orig:
-            if not dry_run:
-                README_PATH.write_text(readme_new, encoding="utf-8")
-            print("[SYNC] README.md")
+    if readme_new != readme_orig:
+        if not dry_run:
+            README_PATH.write_text(readme_new, encoding="utf-8")
+        print("[SYNC] README.md")
 
-    # UserGuide.md companion docs line
+    # UserGuide.md companion docs line (idempotent: update existing link or plain text)
     ug_orig = USER_GUIDE_PATH.read_text(encoding="utf-8")
-    if playlist_url not in ug_orig:
-        ug_new = ug_orig.replace(
-            "the 23-episode YouTube walkthrough series.",
-            f"the [23-episode YouTube walkthrough series]({playlist_url}).",
-            1,
+    target_ug = f"the [26-episode YouTube walkthrough series]({playlist_url})."
+    ug_link_re = re.compile(r"the \[\d+-episode YouTube walkthrough series\]\([^)]+\)\.")
+    if ug_link_re.search(ug_orig):
+        ug_new = ug_link_re.sub(lambda _m: target_ug, ug_orig, count=1)
+    else:
+        ug_new = re.sub(
+            r"the \d+-episode YouTube walkthrough series\.",
+            lambda _m: target_ug,
+            ug_orig,
+            count=1,
         )
-        if ug_new != ug_orig:
-            if not dry_run:
-                USER_GUIDE_PATH.write_text(ug_new, encoding="utf-8")
-            print("[SYNC] UserGuide.md")
+    if ug_new != ug_orig:
+        if not dry_run:
+            USER_GUIDE_PATH.write_text(ug_new, encoding="utf-8")
+        print("[SYNC] UserGuide.md")
 
     # LAUNCH_POSTS.md placeholders
     if LAUNCH_POSTS_PATH.exists():

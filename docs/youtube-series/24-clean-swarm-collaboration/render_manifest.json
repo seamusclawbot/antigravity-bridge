@@ -1,0 +1,148 @@
+{
+  "episodeNumber": "24",
+  "title": "Keep Multi-Agent /swarm Runs Clean and Collision-Free",
+  "subtitle": "Run pre-flight checks, return compact artifact acks, and coordinate Colab GPUs safely.",
+  "seriesName": "Antigravity Bridge v2.2.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 4304,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Don't Let Parallel Agents Step on Each Other",
+      "type": "title",
+      "heading": "Don't Let Parallel Agents Step on Each Other",
+      "subheading": "Keep native /swarm runs fast, readable, and collision-free.",
+      "narration": "Running multiple agents in Antigravity's native swarm is great until three things go wrong: a peer isn't ready when a worker starts, a long security review dumps thousands of lines into the shared message board, or two workers try to share the same Colab GPU. Antigravity Bridge two point two solves all three without replacing native swarm orchestration.",
+      "audioFile": "audio/24-clean-swarm-collaboration/01-hook.mp3",
+      "durationSec": 20.808,
+      "durationInFrames": 648,
+      "visual": {
+        "badge": "EPISODE 24 \u00b7 CLEAN /SWARM",
+        "highlights": [
+          "Read-only doctor --swarm",
+          "Compact --out --ack-json",
+          "Advisory Colab GPU leases"
+        ]
+      }
+    },
+    {
+      "id": "02-prompt-vs-tool",
+      "chapter": "Opt-In With Zero Default Overhead",
+      "type": "prompt_vs_tool",
+      "heading": "Opt-In With Zero Default Overhead",
+      "subheading": "Enable swarm helper workflows only when you want them.",
+      "narration": "All swarm helpers are strictly opt-in. Running default pro setup leaves your existing rules file and skill list byte-for-byte unchanged, so regular sessions pay zero extra prompt overhead. When you're ready for multi-agent work, run pro setup with swarm once to install the agy-swarm skill. After that, plain-English prompts trigger pre-flight checks, compact file outputs, and GPU leases automatically.",
+      "audioFile": "audio/24-clean-swarm-collaboration/02-prompt-vs-tool.mp3",
+      "durationSec": 24.144,
+      "durationInFrames": 748,
+      "visual": {
+        "prompt": "Check if my bridge, peers, and quotas are ready before I start a swarm.",
+        "automatedSteps": [
+          "Opt in once with: agy-bridge pro setup --with-swarm",
+          "Default pro setup keeps rules/AGENTS.md byte-for-byte unchanged",
+          "Verifies synced custom models, quotas, peers, and local leases",
+          "Never duplicates native /swarm boards, worktrees, or schedulers"
+        ],
+        "footer": "Rides 100% on native Antigravity /swarm orchestration."
+      }
+    },
+    {
+      "id": "03-terminal-preflight",
+      "chapter": "Step 1 \u00b7 Run a Read-Only Pre-Flight",
+      "type": "terminal",
+      "heading": "Step 1 \u00b7 Run a Read-Only Pre-Flight",
+      "subheading": "",
+      "narration": "Before spawning workers, run doctor with the swarm flag. It performs a strictly read-only check across custom-model token limits, sanctioned CLI quotas, peer availability, and local Colab leases. Because it never mutates state, it's safe to run from your coordinator agent or a quick shell check right before kicking off a parallel task. Add offline when you want instant local verification.",
+      "audioFile": "audio/24-clean-swarm-collaboration/03-terminal-preflight.mp3",
+      "durationSec": 22.464,
+      "durationInFrames": 698,
+      "visual": {
+        "prompt": "Verify everything is ready before launching parallel workers.",
+        "command": "agy-bridge doctor --swarm --offline --json",
+        "lines": [
+          "# Checks without mutating local state:",
+          "# \u2022 custom_models_sync (no zero-budget crashes)",
+          "# \u2022 quota probes (bounded timeout)",
+          "# \u2022 peers & advisory colab_leases"
+        ],
+        "callout": "Read-only pre-flight\u2014safe to call from coordinators before every /swarm run."
+      }
+    },
+    {
+      "id": "04-terminal-ack",
+      "chapter": "Step 2 \u00b7 Save Reports, Post Tiny Acks",
+      "type": "terminal",
+      "heading": "Step 2 \u00b7 Save Reports, Post Tiny Acks",
+      "subheading": "",
+      "narration": "Long diffs and security reviews bloat every agent's context window. Instead, pass out and ack JSON to diff review or pro exec. The bridge streams the full report atomically to disk with restrictive file permissions, rejecting user-created symlinks, and prints one redacted JSON acknowledgment of two kilobytes or less to stdout. If you pass ack JSON without out, it exits immediately before making any network call.",
+      "audioFile": "audio/24-clean-swarm-collaboration/04-terminal-ack.mp3",
+      "durationSec": 25.344,
+      "durationInFrames": 784,
+      "visual": {
+        "prompt": "Have a security panel review our staged diff, save the report, and just post a short summary.",
+        "command": "agy-bridge diff-review --staged --preset tee-security --out /tmp/review.md --ack-json",
+        "lines": [
+          "# Full report \u2192 streamed atomically (0600) to /tmp/review.md",
+          "# Stdout \u2192 exactly one redacted JSON ack (\u2264 2 KiB)",
+          "# Also works on pro exec:",
+          "agy-bridge pro exec --budget cheap --out /tmp/summary.md --ack-json --prompt \"Summarize failures.\""
+        ],
+        "callout": "--ack-json requires --out (or -o); omitting it exits with code 2 before any API call."
+      }
+    },
+    {
+      "id": "05-trust-boundary-lease",
+      "chapter": "Step 3 \u00b7 Coordinate Shared Colab GPUs",
+      "type": "trust_boundary",
+      "heading": "Step 3 \u00b7 Coordinate Shared Colab GPUs",
+      "subheading": "Advisory local leases prevent accidental collisions\u2014and never touch remote VMs.",
+      "narration": "When one worker is using a Google Colab GPU, acquire an advisory local lease so cooperating processes on your machine know it's busy. Leases live under a locked local state file with unique owner tokens. Just remember the safety boundary: expired leases are surfaced as unverified, and the bridge never automatically deletes remote Colab virtual machines. Tear down cloud GPUs explicitly when your work is done.",
+      "audioFile": "audio/24-clean-swarm-collaboration/05-trust-boundary-lease.mp3",
+      "durationSec": 26.328,
+      "durationInFrames": 814,
+      "visual": {
+        "badge": "ADVISORY LOCAL COORDINATION",
+        "items": [
+          {
+            "title": "Serialized Local Locking",
+            "detail": "colab lease acquire --runtime colab-t4 --ttl 3600 coordinates local processes via flock and owner tokens.",
+            "tone": "benefit"
+          },
+          {
+            "title": "Safe macOS Temp Paths",
+            "detail": "fs_safe and ArtifactSink handle OS-level /tmp links while still blocking user-created symlinks and escapes.",
+            "tone": "benefit"
+          },
+          {
+            "title": "No Auto-Deletion of Remote VMs",
+            "detail": "Expired leases show up in expired_unverified\u2014they never automatically terminate cloud Colab runtimes.",
+            "tone": "caution"
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Clean Context, Coordinated Workers",
+      "type": "outro",
+      "heading": "Clean Context, Coordinated Workers",
+      "subheading": "Keep Gemini in the lead while swarm workers stay lean.",
+      "narration": "With a quick pre-flight, tiny file-backed acks, and advisory GPU leases, your swarm runs stay fast and readable without changing how you normally use Antigravity. Next time, in Episode twenty-five, we'll bring private TEE models, free local Ollama, and frontier APIs together into one custom multi-provider team.",
+      "audioFile": "audio/24-clean-swarm-collaboration/06-outro.mp3",
+      "durationSec": 19.584,
+      "durationInFrames": 612,
+      "visual": {
+        "takeaways": [
+          "Enable agy-swarm opt-in with pro setup --with-swarm",
+          "Pair --out PATH with --ack-json to keep shared boards tiny",
+          "Use colab lease for local coordination; tear down VMs explicitly"
+        ],
+        "nextEpisode": "Episode 25 \u00b7 Build a Custom Multi-Provider AI Team in One Session",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

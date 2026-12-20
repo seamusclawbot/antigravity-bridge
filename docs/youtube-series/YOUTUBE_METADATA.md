@@ -2,7 +2,7 @@
 
 > Auto-generated from `docs/youtube-series/*/render_manifest.json` by `docs/youtube-series/scripts/export_youtube_metadata.py`.
 
-- **Episodes:** 23 (`00`–`22`)
+- **Episodes:** 26 (`00`–`25`)
 - **Repository:** https://github.com/seamusclawbot/antigravity-bridge
 - **Living Use-Case Matrix:** https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 - **Channel Branding Guide:** [`CHANNEL_BRANDING.md`](CHANNEL_BRANDING.md)
@@ -13,7 +13,7 @@
 
 - **Video File:** `renders/ep00-what-is-antigravity-bridge.mp4` (`2:42`)
 - **Thumbnail File:** `renders/thumbnails/ep00-what-is-antigravity-bridge.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + All Playlists (Series Opener)
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + All Playlists (Series Opener)
 - **YouTube Title:** `Antigravity Bridge Ep 00: What Is Antigravity Bridge? (Overview & All 12 Use Cases)`
 - **Tags:** `antigravity bridge, google antigravity, near ai, ai coding, llm routing, overview`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 00: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md`
@@ -22,7 +22,7 @@
 Keep your Antigravity workflow—unlock any model, peer CLI, local server, or Colab GPU
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -40,7 +40,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep01-first-setup.mp4` (`2:17`)
 - **Thumbnail File:** `renders/thumbnails/ep01-first-setup.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide
 - **YouTube Title:** `Antigravity Bridge Ep 01: Your First Antigravity Bridge Setup`
 - **Tags:** `antigravity setup, agy-bridge init, doctor, context budget, python stdlib`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 01: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/11-onboarding-and-diagnostics.md`
@@ -49,7 +49,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Set up from transparent source with one prompt, store your key safely, and sync budgets
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/11-onboarding-and-diagnostics.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -67,7 +67,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep02-discover-nearai-models.mp4` (`2:20`)
 - **Thumbnail File:** `renders/thumbnails/ep02-discover-nearai-models.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide
 - **YouTube Title:** `Antigravity Bridge Ep 02: Discover Cheap, Open-Weight & Frontier NEAR AI Models`
 - **Tags:** `near ai, llm catalog, open weight models, qwen, deepseek, glm, frontier models`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 02: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/01-nearai-models-and-routing.md`
@@ -76,7 +76,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Explore costs, uncensored security-review models, and cost-aware plans in Antigravity
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/01-nearai-models-and-routing.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -94,7 +94,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep03-run-models-cli-ide-app.mp4` (`2:29`)
 - **Thumbnail File:** `renders/thumbnails/ep03-run-models-cli-ide-app.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide
 - **YouTube Title:** `Antigravity Bridge Ep 03: Run Alternative Models in Antigravity CLI, IDE & App`
 - **Tags:** `antigravity ide, antigravity cli, desktop app, isolated session, profiles`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 03: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/01-nearai-models-and-routing.md`
@@ -103,7 +103,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Launch curated profiles directly across CLI, IDE, and Desktop App with Method 1
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/01-nearai-models-and-routing.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -121,7 +121,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep04-delegate-to-specialists.mp4` (`2:23`)
 - **Thumbnail File:** `renders/thumbnails/ep04-delegate-to-specialists.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide
 - **YouTube Title:** `Antigravity Bridge Ep 04: Keep Gemini and Delegate to Specialist AI Agents`
 - **Tags:** `multi-agent, gemini orchestrator, subagents, claude, deepseek, delegation`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 04: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/01-nearai-models-and-routing.md`
@@ -130,7 +130,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Use Method 2 hybrid orchestration to keep Gemini in charge and delegate specialist subtasks
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/01-nearai-models-and-routing.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -148,7 +148,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep05-recommend-and-benchmark.mp4` (`2:16`)
 - **Thumbnail File:** `renders/thumbnails/ep05-recommend-and-benchmark.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide
 - **YouTube Title:** `Antigravity Bridge Ep 05: Choose Better Models with Recommendations & Benchmarks`
 - **Tags:** `llm benchmark, model recommendation, reasoning_effort, gateway proxy`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 05: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/01-nearai-models-and-routing.md`
@@ -157,7 +157,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Match tasks to models, run head-to-head benchmarks, and rely on safe proxy shimming
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/01-nearai-models-and-routing.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -175,7 +175,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep06-multi-model-code-review.mp4` (`2:09`)
 - **Thumbnail File:** `renders/thumbnails/ep06-multi-model-code-review.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
 - **YouTube Title:** `Antigravity Bridge Ep 06: Get a Multi-Model Code Review Before You Merge`
 - **Tags:** `code review, multi-model council, git diff review, adversarial review`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 06: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/03-multi-model-council.md`
@@ -184,7 +184,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Review a retry patch with independent models and test what they find.
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/03-multi-model-council.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -202,7 +202,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep07-break-debugging-loops.mp4` (`2:09`)
 - **Thumbnail File:** `renders/thumbnails/ep07-break-debugging-loops.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
 - **YouTube Title:** `Antigravity Bridge Ep 07: Break Out of an AI Debugging Loop`
 - **Tags:** `ai debugging, second opinion, regression tests, multi-model workflow`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 07: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/04-breaking-debugging-loops.md`
@@ -211,7 +211,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Turn a repeated failure into a question another model can answer.
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/04-breaking-debugging-loops.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -229,7 +229,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep08-quotas-and-outages.mp4` (`2:11`)
 - **Thumbnail File:** `renders/thumbnails/ep08-quotas-and-outages.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
 - **YouTube Title:** `Antigravity Bridge Ep 08: Keep Coding Through Model Quotas and Outages`
 - **Tags:** `llm failover, circuit breaker, rate limits, api outage, fallback`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 08: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/05-quotas-and-outages.md`
@@ -238,7 +238,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Choose when to retry, switch models or start a separate session.
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/05-quotas-and-outages.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -256,7 +256,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep09-local-and-lan-servers.mp4` (`2:08`)
 - **Thumbnail File:** `renders/thumbnails/ep09-local-and-lan-servers.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
 - **YouTube Title:** `Antigravity Bridge Ep 09: Connect Ollama, MLX, LM Studio & Your LAN Server`
 - **Tags:** `ollama, mlx, lm studio, llama-server, local llm, lan inference`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 09: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/06-local-and-lan-models.md`
@@ -265,7 +265,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Connect Antigravity to a model running on your laptop or workstation.
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/06-local-and-lan-models.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -283,7 +283,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep10-reuse-paid-subscriptions.mp4` (`2:16`)
 - **Thumbnail File:** `renders/thumbnails/ep10-reuse-paid-subscriptions.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
 - **YouTube Title:** `Antigravity Bridge Ep 10: Reuse Codex, Claude Code & Grok Subscriptions`
 - **Tags:** `openai codex, claude code, grok xai, openrouter, cli bridge`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 10: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/09-external-subscriptions-and-dlp.md`
@@ -292,7 +292,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Choose a signed-in CLI, a direct API key or a NEAR AI profile.
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/09-external-subscriptions-and-dlp.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -310,7 +310,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep11-two-layer-dlp.mp4` (`2:15`)
 - **Thumbnail File:** `renders/thumbnails/ep11-two-layer-dlp.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Private AI, Two-Layer DLP, TEE Attestation & E2EE
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Private AI, Two-Layer DLP, TEE Attestation & E2EE
 - **YouTube Title:** `Antigravity Bridge Ep 11: Protect Your Prompts with Two-Layer DLP`
 - **Tags:** `dlp, secret scanning, privacy filter, prompt security, llm security`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 11: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/09-external-subscriptions-and-dlp.md`
@@ -319,7 +319,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Screen a bug report before it reaches an external model.
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/09-external-subscriptions-and-dlp.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -337,7 +337,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep12-private-routing-and-abliterated.mp4` (`2:05`)
 - **Thumbnail File:** `renders/thumbnails/ep12-private-routing-and-abliterated.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Private AI, Two-Layer DLP, TEE Attestation & E2EE
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Private AI, Two-Layer DLP, TEE Attestation & E2EE
 - **YouTube Title:** `Antigravity Bridge Ep 12: Private Model Routing and Abliterated Open Weights`
 - **Tags:** `private ai, tee routing, abliterated llm, defensive security, qwen`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 12: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/07-private-routing-attestation-e2ee.md`
@@ -346,7 +346,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Choose eligible reviewers for a staged logging change.
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/07-private-routing-attestation-e2ee.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -364,7 +364,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep13-attestation-and-e2ee.mp4` (`2:13`)
 - **Thumbnail File:** `renders/thumbnails/ep13-attestation-and-e2ee.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Private AI, Two-Layer DLP, TEE Attestation & E2EE
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Private AI, Two-Layer DLP, TEE Attestation & E2EE
 - **YouTube Title:** `Antigravity Bridge Ep 13: What Attestation and E2EE Actually Prove`
 - **Tags:** `tee attestation, intel tdx, nvidia confidential computing, e2ee, security`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 13: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/07-private-routing-attestation-e2ee.md`
@@ -373,7 +373,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Follow one short reply from route evidence to encrypted transport.
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/07-private-routing-attestation-e2ee.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -391,7 +391,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep14-vision-search-transcribe.mp4` (`2:12`)
 - **Thumbnail File:** `renders/thumbnails/ep14-vision-search-transcribe.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Private AI, Two-Layer DLP, TEE Attestation & E2EE
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Private AI, Two-Layer DLP, TEE Attestation & E2EE
 - **YouTube Title:** `Antigravity Bridge Ep 14: Analyze Screenshots, Search Code & Transcribe Audio`
 - **Tags:** `private vision, semantic code search, sqlite vectors, whisper transcription`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 14: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/08-private-non-chat-utilities.md`
@@ -400,7 +400,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Turn an upload error into a bug report with a code reference.
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/08-private-non-chat-utilities.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -418,7 +418,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep15-budget-and-usage-ledger.mp4` (`2:12`)
 - **Thumbnail File:** `renders/thumbnails/ep15-budget-and-usage-ledger.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide
 - **YouTube Title:** `Antigravity Bridge Ep 15: Spend Less on AI and Understand Your Usage Ledger`
 - **Tags:** `ai cost optimization, token usage ledger, local llm savings, budget routing`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 15: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/10-budget-and-ledger.md`
@@ -427,7 +427,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Split a long build log into smaller tasks and check the recorded costs.
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/10-budget-and-ledger.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -445,7 +445,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep16-colab-direct-hf-serving.mp4` (`2:28`)
 - **Thumbnail File:** `renders/thumbnails/ep16-colab-direct-hf-serving.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Google Colab GPUs & Hugging Face Lab
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Google Colab GPUs & Hugging Face Lab
 - **YouTube Title:** `Antigravity Bridge Ep 16: Browse Hugging Face & Run Any Model on a Colab GPU`
 - **Tags:** `google colab gpu, hugging face, vllm, llama-server, serve llm`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 16: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md`
@@ -454,7 +454,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Pick from Hugging Face and code in Antigravity with one prompt
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -472,7 +472,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep17-colab-hf-fit-and-mode-a.mp4` (`2:29`)
 - **Thumbnail File:** `renders/thumbnails/ep17-colab-hf-fit-and-mode-a.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Google Colab GPUs & Hugging Face Lab
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Google Colab GPUs & Hugging Face Lab
 - **YouTube Title:** `Antigravity Bridge Ep 17: Will This Hugging Face Model Fit? (Fit & Mode A)`
 - **Tags:** `vram calculator, hugging face fit, colab t4, colab l4, a100`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 17: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md`
@@ -481,7 +481,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Check VRAM before spending GPU units, then run a quick Mode A smoke test
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -499,7 +499,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep18-colab-shrink-for-edge.mp4` (`2:37`)
 - **Thumbnail File:** `renders/thumbnails/ep18-colab-shrink-for-edge.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Google Colab GPUs & Hugging Face Lab
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Google Colab GPUs & Hugging Face Lab
 - **YouTube Title:** `Antigravity Bridge Ep 18: Shrink an LLM for Your Mac or Edge Computer`
 - **Tags:** `llm quantization, gguf, imatrix, llama.cpp, mlx, apple silicon, edge ai`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 18: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md`
@@ -508,7 +508,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Quantize Hugging Face models on Colab with imatrix GGUF and MLX
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -526,7 +526,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep19-colab-lora-finetune.mp4` (`2:33`)
 - **Thumbnail File:** `renders/thumbnails/ep19-colab-lora-finetune.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Google Colab GPUs & Hugging Face Lab
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Google Colab GPUs & Hugging Face Lab
 - **YouTube Title:** `Antigravity Bridge Ep 19: Fine-Tune an LLM with LoRA and Sanitized Data`
 - **Tags:** `lora fine-tuning, peft, trl, colab gpu, dataset hygiene, sft`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 19: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md`
@@ -535,7 +535,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Validate datasets locally for secrets, train a LoRA adapter, and export GGUF
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -553,7 +553,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep20-colab-gpu-and-scientific-compute.mp4` (`2:31`)
 - **Thumbnail File:** `renders/thumbnails/ep20-colab-gpu-and-scientific-compute.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Google Colab GPUs & Hugging Face Lab
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Google Colab GPUs & Hugging Face Lab
 - **YouTube Title:** `Antigravity Bridge Ep 20: Use Colab GPUs for AI, PyTorch & Scientific Computing`
 - **Tags:** `google colab gpu, pytorch, cuda, monte carlo simulation, scientific computing`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 20: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md`
@@ -562,7 +562,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Set up Colab once and offload CUDA or Monte Carlo jobs in one prompt
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/02-colab-hugging-face-lab.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -580,7 +580,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep21-outbound-mcp-server.mp4` (`2:19`)
 - **Thumbnail File:** `renders/thumbnails/ep21-outbound-mcp-server.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
 - **YouTube Title:** `Antigravity Bridge Ep 21: Use Antigravity Bridge from Other MCP Clients`
 - **Tags:** `mcp server, model context protocol, cursor, zed, claude code, codex`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 21: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/12-outbound-mcp-server.md`
@@ -589,7 +589,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Check a route, screen a draft, and review staged changes from your editor.
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/12-outbound-mcp-server.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -607,7 +607,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 
 - **Video File:** `renders/ep22-probes-and-systems-tests.mp4` (`2:18`)
 - **Thumbnail File:** `renders/thumbnails/ep22-probes-and-systems-tests.png` (`1280×720`)
-- **Playlists:** Antigravity Bridge — Complete 23-Episode Guide
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide
 - **YouTube Title:** `Antigravity Bridge Ep 22: Diagnose Model Failures with Probes and Systems Tests`
 - **Tags:** `llm diagnostics, tool calling probe, smoke test, systems test`
 - **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 22: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/11-onboarding-and-diagnostics.md`
@@ -616,7 +616,7 @@ Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-l
 Separate reachability, streaming, and structured tool calls.
 
 Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/11-onboarding-and-diagnostics.md
-Full 12-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
 
 Chapters:
@@ -626,6 +626,87 @@ Chapters:
 1:08 Step 2 · Test One Route Through the Proxy
 1:34 Step 3 · Compare Three Routes
 1:58 Find the First Failed Check
+
+Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-licensed community project and is not affiliated with, endorsed by, or sponsored by Google LLC or NEAR AI.
+```
+
+## Episode 23 — Check All Your Quotas & Put a Hard Spending Cap on Any Session
+
+- **Video File:** `renders/ep23-quotas-and-hard-spend-limits.mp4` (`2:21`)
+- **Thumbnail File:** `renders/thumbnails/ep23-quotas-and-hard-spend-limits.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
+- **YouTube Title:** `Antigravity Bridge Ep 23: Check All Your Quotas & Put a Hard Spending Cap on Any Session`
+- **Tags:** `quota monitoring, spend cap, spendfuse, token ledger, worktree spend, budget`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 23: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/10-budget-and-ledger.md`
+
+```text
+See remaining usage across CLIs, group spend by worktree, and enforce a per-session SpendFuse cap.
+
+Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/10-budget-and-ledger.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
+
+Chapters:
+0:00 Know Before You Burn Your Balance
+0:22 Ask Once, See Everything
+0:44 Take Reset-Aware Quota Snapshots
+1:07 Track Spend by Worktree or Session
+1:31 Put a Hard Cap on Any Session
+1:57 A Helpful Guide, Not Exact Accounting
+
+Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-licensed community project and is not affiliated with, endorsed by, or sponsored by Google LLC or NEAR AI.
+```
+
+## Episode 24 — Keep Multi-Agent /swarm Runs Clean and Collision-Free
+
+- **Video File:** `renders/ep24-clean-swarm-collaboration.mp4` (`2:23`)
+- **Thumbnail File:** `renders/thumbnails/ep24-clean-swarm-collaboration.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Local LLMs, Multi-Model Review & Peer Subscriptions
+- **YouTube Title:** `Antigravity Bridge Ep 24: Keep Multi-Agent /swarm Runs Clean and Collision-Free`
+- **Tags:** `swarm, multi-agent, doctor swarm, colab lease, ack json, artifact sink`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 24: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/13-swarm-and-virtual-router.md`
+
+```text
+Run pre-flight checks, return compact artifact acks, and coordinate Colab GPUs safely.
+
+Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/13-swarm-and-virtual-router.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
+
+Chapters:
+0:00 Don't Let Parallel Agents Step on Each Other
+0:22 Opt-In With Zero Default Overhead
+0:47 Step 1 · Run a Read-Only Pre-Flight
+1:10 Step 2 · Save Reports, Post Tiny Acks
+1:36 Step 3 · Coordinate Shared Colab GPUs
+2:03 Clean Context, Coordinated Workers
+
+Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-licensed community project and is not affiliated with, endorsed by, or sponsored by Google LLC or NEAR AI.
+```
+
+## Episode 25 — Build a Custom Multi-Provider AI Team in One Session
+
+- **Video File:** `renders/ep25-custom-multi-provider-team.mp4` (`2:30`)
+- **Thumbnail File:** `renders/thumbnails/ep25-custom-multi-provider-team.png` (`1280×720`)
+- **Playlists:** Antigravity Bridge — Complete 26-Episode Guide + Private AI, Two-Layer DLP, TEE Attestation & E2EE
+- **YouTube Title:** `Antigravity Bridge Ep 25: Build a Custom Multi-Provider AI Team in One Session`
+- **Tags:** `virtual router, multi-provider ai, swarm tee, ollama, trust policy, spendfuse`
+- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode 25: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/13-swarm-and-virtual-router.md`
+
+```text
+Mix NEAR AI TEE, free local Ollama, and frontier APIs behind one strict trust policy and cap.
+
+Playbook & CLI reference: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/13-swarm-and-virtual-router.md
+Full 13-Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
+
+Chapters:
+0:00 One Picker, Multiple Providers
+0:22 Describe the Team You Want
+0:47 Three Shipped Router Profiles
+1:14 Validate and Launch Your Team
+1:39 No Silent Trust Downgrades
+2:09 One Team, Your Rules
 
 Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, MIT-licensed community project and is not affiliated with, endorsed by, or sponsored by Google LLC or NEAR AI.
 ```

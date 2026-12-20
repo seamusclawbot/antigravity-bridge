@@ -36,6 +36,9 @@ EPISODE_META: dict[str, tuple[str, str | None, str]] = {
     "20": ("docs/use-cases/02-colab-hugging-face-lab.md", "Google Colab GPUs & Hugging Face Lab", "google colab gpu, pytorch, cuda, monte carlo simulation, scientific computing"),
     "21": ("docs/use-cases/12-outbound-mcp-server.md", "Local LLMs, Multi-Model Review & Peer Subscriptions", "mcp server, model context protocol, cursor, zed, claude code, codex"),
     "22": ("docs/use-cases/11-onboarding-and-diagnostics.md", None, "llm diagnostics, tool calling probe, smoke test, systems test"),
+    "23": ("docs/use-cases/10-budget-and-ledger.md", "Local LLMs, Multi-Model Review & Peer Subscriptions", "quota monitoring, spend cap, spendfuse, token ledger, worktree spend, budget"),
+    "24": ("docs/use-cases/13-swarm-and-virtual-router.md", "Local LLMs, Multi-Model Review & Peer Subscriptions", "swarm, multi-agent, doctor swarm, colab lease, ack json, artifact sink"),
+    "25": ("docs/use-cases/13-swarm-and-virtual-router.md", "Private AI, Two-Layer DLP, TEE Attestation & E2EE", "virtual router, multi-provider ai, swarm tee, ollama, trust policy, spendfuse"),
 }
 
 
@@ -52,7 +55,7 @@ def build_metadata_markdown() -> str:
         "> Auto-generated from `docs/youtube-series/*/render_manifest.json` by "
         "`docs/youtube-series/scripts/export_youtube_metadata.py`.",
         "",
-        f"- **Episodes:** {len(manifests)} (`00`–`22`)",
+        f"- **Episodes:** {len(manifests)} (`00`–`25`)",
         f"- **Repository:** {REPO_BASE_URL}",
         f"- **Living Use-Case Matrix:** {REPO_BASE_URL}/blob/main/docs/USE_CASE_MATRIX.md",
         "- **Channel Branding Guide:** [`CHANNEL_BRANDING.md`](CHANNEL_BRANDING.md)",
@@ -76,7 +79,7 @@ def build_metadata_markdown() -> str:
             ep_num, ("docs/USE_CASE_MATRIX.md", None, "antigravity bridge, google antigravity")
         )
         playbook_url = f"{REPO_BASE_URL}/blob/main/{playbook_rel}"
-        playlists = "Antigravity Bridge — Complete 23-Episode Guide"
+        playlists = "Antigravity Bridge — Complete 26-Episode Guide"
         if topic_playlist:
             playlists += f" + {topic_playlist}"
 
@@ -95,7 +98,7 @@ def build_metadata_markdown() -> str:
         lines.append(subtitle)
         lines.append("")
         lines.append(f"Playbook & CLI reference: {playbook_url}")
-        lines.append(f"Full 12-Use-Case Matrix: {REPO_BASE_URL}/blob/main/docs/USE_CASE_MATRIX.md")
+        lines.append(f"Full 13-Use-Case Matrix: {REPO_BASE_URL}/blob/main/docs/USE_CASE_MATRIX.md")
         lines.append(f"Repository (MIT): {REPO_BASE_URL}")
         lines.append("")
         lines.append("Chapters:")

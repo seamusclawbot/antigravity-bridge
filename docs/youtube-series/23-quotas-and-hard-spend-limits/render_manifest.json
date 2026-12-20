@@ -1,0 +1,139 @@
+{
+  "episodeNumber": "23",
+  "title": "Check All Your Quotas & Put a Hard Spending Cap on Any Session",
+  "subtitle": "See remaining usage across CLIs, group spend by worktree, and enforce a per-session SpendFuse cap.",
+  "seriesName": "Antigravity Bridge v2.2.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 4230,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Know Before You Burn Your Balance",
+      "type": "title",
+      "heading": "Know Before You Burn Your Balance",
+      "subheading": "Check quotas across every tool and cap any session before a loop runs wild.",
+      "narration": "Back in Episode fifteen, we noted two important gaps: budget tiers don't set a hard spending cap, and external subscriptions or Colab compute units live outside the local ledger. With Antigravity Bridge two point two, you can check sanctioned CLI quotas in one place, track spend by git worktree or session, and attach a hard dollar cap directly to any session.",
+      "audioFile": "audio/23-quotas-and-hard-spend-limits/01-hook.mp3",
+      "durationSec": 20.784,
+      "durationInFrames": 648,
+      "visual": {
+        "badge": "EPISODE 23 \u00b7 QUOTAS & SPENDFUSE",
+        "highlights": [
+          "Unified quota checks",
+          "Worktree & session ledger",
+          "Per-session SpendFuse cap"
+        ]
+      }
+    },
+    {
+      "id": "02-prompt-vs-tool",
+      "chapter": "Ask Once, See Everything",
+      "type": "prompt_vs_tool",
+      "heading": "Ask Once, See Everything",
+      "subheading": "Describe what you want to know instead of juggling three CLI dashboards.",
+      "narration": "You don't need to remember separate status commands for every provider. Just ask Antigravity what your current quotas and spend look like, or tell it to cap this session at two dollars. Behind the scenes, the bridge probes supported CLIs under one deadline, saves reset-aware snapshots, groups your local ledger cleanly, and enforces a reservation-based fuse inside the proxy.",
+      "audioFile": "audio/23-quotas-and-hard-spend-limits/02-prompt-vs-tool.mp3",
+      "durationSec": 21.936,
+      "durationInFrames": 682,
+      "visual": {
+        "prompt": "What do all of my current quotas and spend look like\u2014and cap this session at $2?",
+        "automatedSteps": [
+          "Probes agy, colab, and grok usage under a shared monotonic deadline",
+          "Returns null (never 0) for unsupported or failed probes",
+          "Detects quota resets safely when diffing saved snapshots",
+          "Attaches a Decimal SpendFuse cap to the active GatewayProxy session"
+        ],
+        "footer": "Works for both solo coding sessions and multi-agent /swarm runs."
+      }
+    },
+    {
+      "id": "03-terminal-quota",
+      "chapter": "Take Reset-Aware Quota Snapshots",
+      "type": "terminal",
+      "heading": "Take Reset-Aware Quota Snapshots",
+      "subheading": "",
+      "narration": "Start with quota to see what each sanctioned CLI reports right now. Before a heavy run, save a snapshot to disk. Afterward, run diff snapshot to see what actually changed. If a provider's billing window rolled over during your work, the bridge flags the reset instead of printing confusing negative usage. Unsupported plans honestly return null, never a misleading zero.",
+      "audioFile": "audio/23-quotas-and-hard-spend-limits/03-terminal-quota.mp3",
+      "durationSec": 21.528,
+      "durationInFrames": 670,
+      "visual": {
+        "prompt": "Capture my quotas before and after this run and show what changed.",
+        "command": "agy-bridge quota --save-snapshot /tmp/quota_before.json",
+        "lines": [
+          "# Live check across sanctioned CLIs",
+          "agy-bridge quota --json",
+          "# Compare after your run (handles window resets safely)",
+          "agy-bridge quota --diff-snapshot /tmp/quota_before.json --json"
+        ],
+        "callout": "Failed or unsupported probes report null with an explicit status\u2014never 0."
+      }
+    },
+    {
+      "id": "04-terminal-ledger",
+      "chapter": "Track Spend by Worktree or Session",
+      "type": "terminal",
+      "heading": "Track Spend by Worktree or Session",
+      "subheading": "",
+      "narration": "When you're juggling multiple branches, you can group the last thirty days of tokens and spend by git worktree, or filter to a single session ID. Ledger writes use a sidecar lockfile so parallel processes never corrupt your history. One quick CLI tip: don't combine by peer and by worktree in plain text mode\u2014run them separately, or pass JSON to get both breakdowns together.",
+      "audioFile": "audio/23-quotas-and-hard-spend-limits/04-terminal-ledger.mp3",
+      "durationSec": 23.256,
+      "durationInFrames": 722,
+      "visual": {
+        "prompt": "Show my spend and estimated local savings grouped by git worktree.",
+        "command": "agy-bridge ledger --since 30d --by-worktree",
+        "lines": [
+          "# Group by peer separately (do not combine with --by-worktree in text mode)",
+          "agy-bridge ledger --since 30d --by-peer",
+          "# Filter to one session, or get both groupings in JSON",
+          "agy-bridge ledger --session <ID> --json",
+          "agy-bridge ledger --since 30d --json"
+        ],
+        "callout": "Never combine --by-peer and --by-worktree in text mode\u2014use separate runs or --json."
+      }
+    },
+    {
+      "id": "05-terminal-spendfuse",
+      "chapter": "Put a Hard Cap on Any Session",
+      "type": "terminal",
+      "heading": "Put a Hard Cap on Any Session",
+      "subheading": "",
+      "narration": "To guard against a runaway retry loop, pass max spend USD to run, connect, or local model run. That attaches a reservation-based SpendFuse to that single GatewayProxy session. Before forwarding a request, the bridge reserves an estimated cost from available pricing and returns HTTP four twenty-nine if it would break your cap. Keep in mind, this protects one session at a time\u2014not your whole account globally.",
+      "audioFile": "audio/23-quotas-and-hard-spend-limits/05-terminal-spendfuse.mp3",
+      "durationSec": 25.848,
+      "durationInFrames": 799,
+      "visual": {
+        "prompt": "Cap this session at $2 so a runaway loop can't burn my balance.",
+        "command": "agy-bridge run swarm-budget --max-spend-usd 2.0",
+        "lines": [
+          "# Also works with connect presets & local-model run",
+          "agy-bridge connect openrouter --max-spend-usd 1.0",
+          "# Over budget \u2192 HTTP 429 \"Session spend fuse exceeded\""
+        ],
+        "callout": "Best-effort per-session SpendFuse\u2014not an exact or global account-wide cap."
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "A Helpful Guide, Not Exact Accounting",
+      "type": "outro",
+      "heading": "A Helpful Guide, Not Exact Accounting",
+      "subheading": "Always check real provider invoices alongside your local ledger.",
+      "narration": "We do our best to help answer spending questions, but this is a work in progress. It's a dynamic area that will likely need more polish, and for many reasons local totals may not be an exact accounting. Always compare them with provider bills for the same dates, especially since external OAuth subscriptions aren't metered locally. Next up in Episode twenty-four, we'll keep multi-agent swarm runs clean, compact, and collision-free.",
+      "audioFile": "audio/23-quotas-and-hard-spend-limits/06-outro.mp3",
+      "durationSec": 22.848,
+      "durationInFrames": 709,
+      "visual": {
+        "takeaways": [
+          "Snapshot quotas before heavy runs to detect resets cleanly",
+          "Use --by-peer and --by-worktree separately (or --json for both)",
+          "Treat SpendFuse and local totals as best-effort\u2014verify with provider bills"
+        ],
+        "nextEpisode": "Episode 24 \u00b7 Keep Multi-Agent /swarm Runs Clean and Collision-Free",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC or NEAR AI."
+      }
+    }
+  ]
+}

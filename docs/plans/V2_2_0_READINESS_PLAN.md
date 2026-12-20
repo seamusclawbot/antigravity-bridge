@@ -166,14 +166,14 @@ git ls-files bin/ | wc -l   # Expected: 33
 ### Gate R3 — YouTube Series Expansion (`Ep 23`, `Ep 24`, `Ep 25`) — Two-Step With Mandatory Script Review
 
 #### Sub-Step R3a — Draft Storyboards & Review Sheets → **STOP FOR USER APPROVAL**
-- [ ] Draft 6-scene `storyboard.json` + `REVIEW_SHEET.md` (~360–390 spoken words each, Prompt-First hierarchy with `38–40px` hero prompt above secondary CLI output, calm balanced trust-boundary framing) for:
+- [x] Draft 6-scene `storyboard.json` + `REVIEW_SHEET.md` (~360–390 spoken words each, Prompt-First hierarchy with `38–40px` hero prompt above secondary CLI output, calm balanced trust-boundary framing) for:
   1. `docs/youtube-series/23-quotas-and-hard-spend-limits/` (*Check All Your Quotas & Put a Hard Spending Cap on Any Session*)
   2. `docs/youtube-series/24-clean-swarm-collaboration/` (*Keep Multi-Agent `/swarm` Runs Clean and Collision-Free*)
   3. `docs/youtube-series/25-custom-multi-provider-team/` (*Build a Custom Multi-Provider AI Team in One Session*)
-- [ ] **MANDATORY STOP:** Present all 3 `REVIEW_SHEET.md` files to the user and **wait for explicit approval** before running Cloud TTS, generating thumbnails, or rendering video.
+- [x] **MANDATORY STOP:** Present all 3 `REVIEW_SHEET.md` files to the user and **wait for explicit approval** before running Cloud TTS, generating thumbnails, or rendering video. *(Approved 2026-12-20 after softening Ep 23 costing claims to "best-effort / work in progress, not an exact accounting".)*
 
 #### Sub-Step R3b — After User Approval: Cloud TTS, Studio/Script Updates & Zero-Token Terminal Render Handoff
-- [ ] Run `synthesize_tts.py` **once per episode directory** (positional `episode_dir` is required; do NOT change global `gcloud config project`):
+- [x] Run `synthesize_tts.py` **once per episode directory** (positional `episode_dir` is required; do NOT change global `gcloud config project`):
   ```bash
   python3 docs/youtube-series/scripts/synthesize_tts.py \
     docs/youtube-series/23-quotas-and-hard-spend-limits \
@@ -188,7 +188,7 @@ git ls-files bin/ | wc -l   # Expected: 33
     --project antigravity-bridge-gcp
   ```
   Confirm `render_manifest.json` exists inside each episode dir and MP3s exist in `docs/youtube-series/audio/` and `docs/youtube-series/studio/public/audio/`.
-- [ ] Update YouTube studio & scripts (exact lines verified by GPT-6.3 Astra):
+- [x] Update YouTube studio & scripts (exact lines verified by GPT-6.3 Astra):
   - `docs/youtube-series/studio/src/Root.tsx` (lines `25, 52`): import manifests & register `Episode23`, `Episode24`, `Episode25`.
   - `docs/youtube-series/studio/package.json` (line `30`): add render scripts for `23`, `24`, `25`.
   - `docs/youtube-series/scripts/render_pending.sh` (lines `2, 41`): update series comment and register all 3 compositions (`ep<slug>.mp4`).
@@ -198,12 +198,12 @@ git ls-files bin/ | wc -l   # Expected: 33
     - Set `"UC10": ["15", "23"]` and add `"UC13": ["24", "25"]`.
     - **Make `sync_top_docs()` idempotent** — currently it skips `README.md` and `UserGuide.md` whenever `playlist_url` is already present! Update it to replace existing playlist rows/text (`23-Episode` → `26-Episode`, `12 Use Cases` → `13 Use Cases`, `Ep 00`–`Ep 22` → `Ep 00`–`Ep 25`) cleanly on repeated runs.
     - Verify with a dry run using representative `23`/`24`/`25` URLs and a second idempotence pass.
-- [ ] Run `(cd docs/youtube-series/studio && npx tsc --noEmit)`.
-- [ ] Run `python3 docs/youtube-series/scripts/generate_branding_assets.py` (outputs: `docs/youtube-series/renders/branding/` and `docs/youtube-series/renders/thumbnails/ep<slug>.png`).
-- [ ] Run `python3 docs/youtube-series/scripts/export_youtube_metadata.py` → refreshes `docs/youtube-series/YOUTUBE_METADATA.md`.
-- [ ] Run `./docs/youtube-series/scripts/render_pending.sh --only 23,24,25 --dry-run` (confirm all 3 compositions listed; allow skip count to reflect existing local assets).
-- [ ] Run `./.venv/bin/pytest tests/test_secret_hygiene.py -v`.
-- [ ] **STOP and hand off zero-token terminal render command to user:**
+- [x] Run `(cd docs/youtube-series/studio && npx tsc --noEmit)`.
+- [x] Run `python3 docs/youtube-series/scripts/generate_branding_assets.py` (outputs: `docs/youtube-series/renders/branding/` and `docs/youtube-series/renders/thumbnails/ep<slug>.png`).
+- [x] Run `python3 docs/youtube-series/scripts/export_youtube_metadata.py` → refreshes `docs/youtube-series/YOUTUBE_METADATA.md`.
+- [x] Run `./docs/youtube-series/scripts/render_pending.sh --only 23,24,25 --dry-run` (confirm all 3 compositions listed; allow skip count to reflect existing local assets).
+- [x] Run `./.venv/bin/pytest tests/test_secret_hygiene.py -v`.
+- [x] **STOP and hand off zero-token terminal render command to user:**
   ```bash
   ./docs/youtube-series/scripts/render_pending.sh --only 23,24,25
   ```
