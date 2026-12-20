@@ -229,13 +229,13 @@ git ls-files bin/ | wc -l   # Expected: 33
 
 ### Gate R5 — `v2.2.0` Version Bump, Plugin Refresh, CI, Tag, Release & Flip Videos Public
 
-- [ ] **R5.1 — Version Bump & Changelog:**
+- [x] **R5.1 — Version Bump & Changelog:**
   - Bump `2.1.0` → `2.2.0` in `pyproject.toml`, `src/agy_bridge/__init__.py`, and `src/agy_bridge/core/config.py` (all peer modules inherit `VERSION` thanks to R1.4).
   - Finalize `## [2.2.0] - <YYYY-MM-DD>` in `CHANGELOG.md`.
-- [ ] **R5.2 — Rebuild Launchers & Refresh Installed Peer Plugins:**
+- [x] **R5.2 — Rebuild Launchers & Refresh Installed Peer Plugins:**
   - Run `./.venv/bin/agy-bridge build --all-profiles --all-targets` so all `bin/` headers reflect `2.2.0`, verify executable modes & `git ls-files bin/` count (`33`), and check settings sync separately.
   - Refresh installed peer plugins (`pro setup --with-swarm --force`, `colab setup --force`, `grok setup --force`, `codex setup --force`, `claude setup --force` — skipping any optional plugin the user does not want installed) and run `agy plugin validate --strict` on every installed plugin.
-- [ ] **R5.3 — Full Verification Ladder:**
+- [x] **R5.3 — Full Verification Ladder:**
   ```bash
   python3 -m py_compile nearai_agy.py attestation_evidence.py colab_hf.py grok_peer.py verifiers/*.py tools/*.py src/agy_bridge/*.py src/agy_bridge/*/*.py src/agy_bridge/attestation/verifiers/*.py
   ./.venv/bin/pytest -v

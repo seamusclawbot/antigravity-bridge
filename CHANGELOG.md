@@ -4,6 +4,26 @@ All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-20
+
+### Added
+- **Unified Quota Telemetry & Hard Per-Session Spend Cap (`SpendFuse`):**
+  - Added `agy-bridge quota` (`--json`, `--check-local`, `--offline`, `--timeout`, `--save-snapshot`, `--diff-snapshot`) in `src/agy_bridge/core/quota.py` with explicit probe status taxonomy (`ok | unavailable | unsupported | unauthenticated | timeout | invalid_response | error`), `null` numeric values on failure (never `0`), bounded subprocess execution, secret redaction, and reset-aware snapshot diffing.
+  - Added `Decimal` reservation-based `SpendFuse` (`--max-spend-usd`) across router profiles, `connect`, and `local-model run` (per-`GatewayProxy` session scope, atomic `reserve()` and idempotent single-settlement `settle()`).
+- **Locked Worktree/Session Ledger & Tiny-Ack Artifact Sink:**
+  - Added sidecar-locked `usage_ledger.jsonl` (`fcntl.flock` on `LEDGER_PATH.lock`) with `session_id`, `worktree`, `branch`, `attribution_source`, `virtual_model`, `--by-worktree`, and `--session <ID>` flags in `src/agy_bridge/core/ledger.py`.
+  - Added symlink-safe atomic writer (`src/agy_bridge/core/fs_safe.py`) and streaming `ArtifactSink` + bounded `<= 2048`-byte tiny-ack contract (`src/agy_bridge/core/ack.py`) wired into `pro exec`, `council`, and `diff-review` via opt-in `--out`, `--ack-json`, and `--artifact-root`.
+- **Swarm Integration & Virtual Router Profiles:**
+  - Added opt-in extended outbound MCP tools (`quota_status`, root-jailed read-only `semantic_search`) behind `--enable-swarm-tools` and `--search-root` in `src/agy_bridge/workflows/mcp_server.py`.
+  - Added advisory multi-process Colab GPU leases (`agy-bridge colab lease {acquire,renew,release,status}`), read-only `doctor --swarm`, and opt-in `agy-swarm` skill (`pro setup --with-swarm`, leaving default `pro setup` and `rules/AGENTS.md` byte-for-byte unchanged).
+  - Added pure router compiler and canonical trust policy (`src/agy_bridge/core/router.py`, `evaluate_router_fallback_allowed()` in `src/agy_bridge/core/privacy.py`), flat non-recursive router forwarding with per-target semaphores/DLP/E2EE/`SpendFuse` in `src/agy_bridge/core/proxy.py`, and 3 curated router profiles (`swarm-tee`, `swarm-budget`, `swarm-hybrid`) packaged inside installed wheels with 9 new `bin/` forwarders (`33` tracked launchers total).
+- **26-Episode YouTube Series & Playbook 13:**
+  - Added Playbook 13 (`docs/use-cases/13-swarm-and-virtual-router.md`), expanded `docs/use-cases/10-budget-and-ledger.md` and `docs/USE_CASE_MATRIX.md` (`UC01`–`UC13`, `v2.2.0`), and produced Episodes `23`–`25` (`Ep 00`–`Ep 25` live on `@antigravity-bridge`).
+
+### Changed & Fixed
+- **Release Readiness Hardening (`R1`–`R4`):**
+  - Fixed macOS OS-level `/tmp` symlink handling in `fs_safe.py` and `ack.py`, allowed Ollama `:` tags in `PHYSICAL_ID_RE` (preserving `".."` rejection), unified all peer plugin/CLI version defaults to `agy_bridge.core.config.VERSION`, made `doctor` router-aware, packaged all 8 shipped profiles under `src/agy_bridge/data/profiles/` with upgrade-safe seeding, fixed synthetic secret-hygiene placeholders, made `sync_youtube_urls.py` idempotent, and expanded CI with all 9 router forwarders and `v2.2.0` JSON smoke checks.
+
 ## [2.1.0] - 2026-12-16
 
 ### Added
