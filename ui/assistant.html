@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Antigravity Bridge</title>
+  <script type="module" src="./src/main.ts"></script>
+</head>
+<body>
+  <div id="loading" role="status">Loading assistant…
+    <div class="skeleton"></div><button id="retry">Retry</button>
+  </div>
+  <div id="error" role="alert"></div>
+  <main hidden>
+    <nav role="tablist" aria-label="Assistant">
+      <button role="tab" id="t-team" aria-controls="team">Team</button>
+      <button role="tab" id="t-usage" aria-controls="usage">Usage</button>
+      <button role="tab" id="t-checks" aria-controls="checks">Checks</button>
+    </nav>
+    <section role="tabpanel" id="team" aria-labelledby="t-team">
+      <div id="banner" class="warning" hidden><span id="reason"></span> <button id="reload">Reload</button></div>
+      <fieldset id="editor">
+        <div class="row">
+          <label>Mode<select id="mode" aria-describedby="description"><option value="swarm">Swarm</option><option value="council">Council</option></select></label>
+          <label>Preset<select id="preset"></select></label>
+        </div>
+        <p id="description"></p>
+        <h2>Models <small id="count" aria-live="polite"></small></h2>
+        <div id="sources" role="group" aria-label="Filter by model source"></div>
+        <input type="search" id="search" placeholder="Search models or providers" aria-label="Search models or providers">
+        <div id="models"></div>
+        <div class="row">
+          <label><input type="checkbox" id="tee"> TEE only</label>
+          <label>DLP policy<select id="dlp"></select></label>
+        </div>
+        <label>Budget target (USD)<input type="number" id="budget" min="0" step="any" placeholder="None" aria-describedby="note"></label>
+        <small id="note">Advisory target (not a guaranteed proxy spend cap)</small>
+        <div id="feedback" role="status"></div>
+        <div class="row"><button id="save">Save default</button><button id="attach" class="primary">Attach team</button></div>
+        <small id="hint">Team attachment unavailable in this view.</small>
+        <div id="attached" hidden><span class="success">Attached</span> <button id="detach">Detach</button>
+          <small id="drift">Modified since attached</small>
+        </div>
+      </fieldset>
+    </section>
+    <section role="tabpanel" id="usage" aria-labelledby="t-usage" hidden>
+      <div class="row">
+        <label>Window<select id="window"><option>24h</option><option>7d</option><option>30d</option></select></label>
+        <label>Group by<select id="group"><option value="peer">Peer</option><option value="model">Model</option></select></label>
+      </div>
+      <div id="summary" aria-live="polite"></div>
+      <h2>Provider quota <button id="refresh">Refresh quota</button></h2>
+      <div id="quota" role="status">Refresh to check provider limits.</div>
+    </section>
+    <section role="tabpanel" id="checks" aria-labelledby="t-checks" hidden>
+      <h2>Local readiness <button id="recheck">Recheck</button></h2>
+      <div id="report" aria-live="polite"></div>
+      <h2>Privacy &amp; Trust</h2>
+      <div id="policy"></div>
+      <div id="evidence" role="status">Attestation: Unchecked</div>
+      <label><input id="crypto" type="checkbox"> Full crypto check</label>
+      <button id="verify" class="primary">Verify attestation</button>
+    </section>
+  </main>
+</body>
+</html>

@@ -59,7 +59,7 @@ from agy_bridge.core.launchers import (
     resolve_target_executable, verify_launcher,
 )
 from agy_bridge.core.ledger import cmd_ledger, cmd_pro_ledger, get_ledger_health
-from agy_bridge.core.quota import DEFAULT_QUOTA_TIMEOUT, cmd_quota, collect_quota_snapshot
+from agy_bridge.core.quota import DEFAULT_QUOTA_TIMEOUT, cmd_quota
 from agy_bridge.workflows.council import COUNCIL_PRESETS, cmd_council, cmd_diff_review
 from agy_bridge.workflows.mcp_server import cmd_mcp_serve
 from agy_bridge.workflows.search import DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, cmd_search
@@ -873,141 +873,21 @@ def cmd_build(args) -> int:
 
 def _run_doctor_swarm(args) -> int:
     """Read-only pre-flight checks for Antigravity `/swarm` sessions."""
-    offline = bool(getattr(args, "offline", False))
+    from agy_bridge.core.readiness import collect_swarm_readiness
+
     json_out = bool(getattr(args, "json_out", False))
-    profile_name = getattr(args, "profile", None)
-    cfg = load_config()
-    blocking: list[str] = []
-
-    # 1. Custom model sync (ErrNoMessagesFit guard)
-    target_models: list[str] = []
-    profile_data = None
-    profile_path = None
-    if profile_name:
-        cand = PROFILE_DIR / f"{profile_name}.json"
-        if not cand.is_file():
-            alt = Path(profile_name).expanduser()
-            if alt.is_file():
-                cand = alt
-        if cand.is_file():
-            profile_path = cand
-            try:
-                profile_data = json.loads(cand.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:
-                blocking.append(f"profile_check: invalid JSON in {cand} ({exc})")
-        else:
-            blocking.append(f"profile_check: profile '{profile_name}' not found")
-    if isinstance(profile_data, dict):
-        sel_inc = (profile_data.get("select") or {}).get("include") if isinstance(profile_data.get("select"), dict) else []
-        for mid in list(profile_data.get("include") or []) + list(sel_inc or []):
-            if isinstance(mid, str) and mid and mid not in target_models:
-                target_models.append(mid)
-        for mid in (profile_data.get("tiers") or {}).values():
-            if isinstance(mid, str) and mid and mid not in target_models:
-                target_models.append(mid)
-    elif not profile_name and LAUNCHER_DIR.is_dir():
-        for lf in sorted(LAUNCHER_DIR.glob("nearai-*")):
-            if lf.name == "nearai-agent-runner":
-                continue
-            try:
-                text = lf.read_text(encoding="utf-8", errors="replace")
-                for mid in _extract_models(text):
-                    if mid and mid not in target_models:
-                        target_models.append(mid)
-            except OSError:
-                continue
-
-    missing_custom = validate_custom_models_configured(target_models) if target_models else []
-    custom_models_sync = {
-        "status": "ok" if not missing_custom else "missing_limits",
-        "checked_count": len(target_models),
-        "missing_models": missing_custom,
-    }
-    if missing_custom:
-        blocking.append(f"custom_models_sync: {len(missing_custom)} model(s) missing token limits")
-
-    # 2. Quota telemetry (read-only, bounded 6s)
-    quota = collect_quota_snapshot(include_local=not offline, offline=offline, timeout=6.0)
-
-    # 3. Peer availability (read-only)
-    pro_dir = PRO_PLUGIN_GLOBAL_DIR
-    nearai_plugin_ok = pro_dir.exists() and (pro_dir / "plugin.json").exists()
-    peers: dict[str, dict[str, object]] = {
-        "nearai": {
-            "status": "ok" if nearai_plugin_ok else "missing",
-            "plugin_dir": str(pro_dir),
-            "swarm_skill_installed": (pro_dir / "skills" / "agy-swarm" / "SKILL.md").is_file(),
-        },
-        "colab": {
-            "status": "ok" if shutil.which("colab") else "unavailable",
-        },
-        "grok": {
-            "status": "ok" if (shutil.which("grok") or shutil.which("grok-cli")) else "unavailable",
-        },
-        "codex": {
-            "status": "ok" if shutil.which("codex") else "unavailable",
-        },
-        "claude": {
-            "status": "ok" if shutil.which("claude") else "unavailable",
-        },
-    }
-
-    # 4. Advisory Colab leases (strictly read-only — never mutates state)
-    colab_leases = colab_hf.get_colab_lease_status(read_only=True)
-    if colab_leases.get("status") == "corrupt":
-        blocking.append(f"colab_leases: corrupt state ({colab_leases.get('error')})")
-
-    # 5. Optional profile check
-    profile_check = None
-    if profile_name:
-        if profile_data is None:
-            profile_check = {
-                "profile": profile_name,
-                "status": "missing" if profile_path is None else "invalid",
-                "attestation_required": None,
-                "preflight": None,
-            }
-        else:
-            att_req = bool(profile_data.get("attestation_required"))
-            preflight_res = None
-            p_status = "ok"
-            if att_req:
-                if offline:
-                    p_status = "skipped_offline"
-                    preflight_res = {"status": "skipped_offline"}
-                else:
-                    gw = _validate_gateway_url(cfg.get("gateway_url") or DEFAULT_GATEWAY)
-                    first_model = target_models[0] if target_models else ""
-                    gate = _evaluate_attestation_route(gateway=gw, model=first_model)
-                    preflight_res = gate
-                    if gate.get("failed"):
-                        p_status = "failed"
-                        blocking.append(
-                            f"profile_check: attestation_required preflight failed ({', '.join(gate['failed'])})"
-                        )
-            profile_check = {
-                "profile": profile_name,
-                "path": str(profile_path) if profile_path else None,
-                "status": p_status,
-                "attestation_required": att_req,
-                "preflight": preflight_res,
-            }
-
-    ready = len(blocking) == 0
-    report = {
-        "schema_version": 1,
-        "ready": ready,
-        "offline": offline,
-        "blocking_issues": blocking,
-        "checks": {
-            "custom_models_sync": custom_models_sync,
-            "quota": quota,
-            "peers": peers,
-            "colab_leases": colab_leases,
-            "profile_check": profile_check,
-        },
-    }
-
+    report = collect_swarm_readiness(
+        offline=bool(getattr(args, "offline", False)),
+        profile_name=getattr(args, "profile", None),
+        launcher_dir=LAUNCHER_DIR, cfg=load_config(),
+    )
+    ready = report["ready"]
+    blocking = report["blocking_issues"]
+    checks = report["checks"]
+    missing_custom = checks["custom_models_sync"]["missing_models"]
+    peers = checks["peers"]
+    colab_leases = checks["colab_leases"]
+    profile_check = checks["profile_check"]
     if json_out:
         print(json.dumps(report, indent=2))
         return 0 if ready else 1
@@ -1017,7 +897,7 @@ def _run_doctor_swarm(args) -> int:
     print("  ready       : %s" % (green("yes") if ready else red("no")))
     print("  custom sync : %s (%d checked, %d missing)" % (
         green("ok") if not missing_custom else red("missing_limits"),
-        len(target_models), len(missing_custom),
+        checks["custom_models_sync"]["checked_count"], len(missing_custom),
     ))
     print("  peers       : %s" % ", ".join(
         f"{name}={info['status']}" for name, info in peers.items()
@@ -1900,6 +1780,8 @@ def main(argv=None) -> int:
     p_mcp.add_argument("--enable-swarm-tools", dest="enable_swarm_tools", action="store_true", help="opt-in: expose quota_status and root-jailed semantic_search tools")
     p_mcp.add_argument("--search-root", dest="search_root", help="root directory jail for semantic_search when --enable-swarm-tools is set")
     p_mcp.add_argument("--print-config", dest="print_config", action="store_true", help="print ready-to-paste mcpServers JSON snippet and exit")
+    p_mcp.add_argument("--enable-ui", action="store_true", help="enable Assistant MCP App")
+    p_mcp.add_argument("--ui-html", help="override Assistant HTML resource")
     p_mcp.set_defaults(func=cmd_mcp_serve)
 
     p_vision = sub.add_parser(
@@ -2164,6 +2046,18 @@ def main(argv=None) -> int:
     p_connect.add_argument("--json", dest="json_out", action="store_true", help="emit dry-run plan as JSON")
     p_connect.add_argument("agy_args", nargs="*", help="extra arguments forwarded to Antigravity (after --)")
     p_connect.set_defaults(func=cmd_connect)
+
+    from agy_bridge.peers.ui_plugin import cmd_ui
+
+    ui = sub.add_parser("ui", help="manage the Assistant plugin")
+    actions = ui.add_subparsers(dest="ui_action", required=True)
+    for action in ("status", "setup", "uninstall"):
+        cmd = actions.add_parser(action)
+        cmd.add_argument("--plugin-dir")
+        cmd.add_argument("--force", action="store_true")
+        cmd.add_argument("--dry-run", action="store_true")
+        cmd.add_argument("--json", dest="json_out", action="store_true")
+        cmd.set_defaults(func=cmd_ui)
 
     p_grok = sub.add_parser("grok", parents=[common], help="manage Grok (xAI) Peer 3 plugin and dual auth detection")
     grok_sub = p_grok.add_subparsers(dest="grok_command")

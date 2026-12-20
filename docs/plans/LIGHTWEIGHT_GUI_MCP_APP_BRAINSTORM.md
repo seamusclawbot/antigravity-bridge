@@ -41,13 +41,13 @@ Antigravity natively supports **MCP Apps** (SEP-1865 / `@modelcontextprotocol/ex
 - **Why MCP Apps beat alternatives here:**
   - vs. **Generative UI (`<agent-embed>` / HTML artifacts):** Artifacts cost tokens to generate and can't call back into the Python backend.
   - vs. **Sidecar UI Plugins (`sidecar.json`):** Sidecars require managing a separate HTTP server process; MCP Apps reuse stdio MCP with no daemon.
-- **Key codebase discovery:** [mcp_server.py](file:///Users/bearyg/Documents/GitHub/antigravity-bridge/src/agy_bridge/workflows/mcp_server.py) (`agy-bridge mcp-serve`) **already exists** (stdlib-only JSON-RPC 2.0 stdio server) and already imports catalog, quota, ledger, council, privacy/DLP, and attestation modules. We can extend it instead of building a separate backend.
+- **Key codebase discovery:** [mcp_server.py](../../src/agy_bridge/workflows/mcp_server.py) (`agy-bridge mcp-serve`) **already exists** (stdlib-only JSON-RPC 2.0 stdio server) and already imports catalog, quota, ledger, council, privacy/DLP, and attestation modules. We can extend it instead of building a separate backend.
 
 ---
 
 ## 3. Initial Ideas Discussed (Gemini + User)
 
-Before running the Astra brainstorm, we noted these candidate areas from inspecting [main.py](file:///Users/bearyg/Documents/GitHub/antigravity-bridge/src/agy_bridge/cli/main.py) and [mcp_server.py](file:///Users/bearyg/Documents/GitHub/antigravity-bridge/src/agy_bridge/workflows/mcp_server.py):
+Before running the Astra brainstorm, we noted these candidate areas from inspecting [main.py](../../src/agy_bridge/cli/main.py) and [mcp_server.py](../../src/agy_bridge/workflows/mcp_server.py):
 
 - **Swarm & Council Builder:** Model checkboxes (TEE/cost/context badges), preset chips, DLP toggle, attach pill / save default.
 - **Usage, Quota & Budget Table:** Unified view of `quota` + `ledger` (spend by peer/model, local `lobster` savings, remaining cap).
@@ -500,7 +500,7 @@ Everything before step six should be achievable without an Antigravity model tur
 ## 6. Ready-to-Paste Next-Session Prompt
 
 ```markdown
-We are continuing work on a lightweight Antigravity MCP App side-pane GUI for `antigravity-bridge` in `/Users/bearyg/Documents/GitHub/antigravity-bridge`.
+We are continuing work on a lightweight Antigravity MCP App side-pane GUI for `antigravity-bridge` in `.`.
 
 Please read `docs/plans/LIGHTWEIGHT_GUI_MCP_APP_BRAINSTORM.md` first — it captures our agreed scope guardrails, Antigravity MCP App architecture summary, and GPT-6.3 Astra's repo-grounded brainstorm (`Team · Usage · Checks`, 7 app-only tools, extending `src/agy_bridge/workflows/mcp_server.py`).
 

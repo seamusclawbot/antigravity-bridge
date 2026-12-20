@@ -1,0 +1,402 @@
+"""Opt-in MCP App contract. Only explicit refresh and preflight may probe services."""
+import json
+import math
+import os
+import re
+from datetime import datetime, timezone
+from functools import partial
+from importlib import resources
+from pathlib import Path
+
+from agy_bridge.attestation.evidence import collect_evidence, build_verification_summary
+from agy_bridge.core.ledger import load_ledger_entries, summarize_ledger, get_ledger_health
+from agy_bridge.core.privacy import DLP_MODES, scan_text_for_secrets
+from agy_bridge.core.quota import collect_quota_snapshot
+from agy_bridge.core.readiness import collect_swarm_readiness
+from agy_bridge.core.ui_state import (
+    DEFAULT_UI_STATE, UiStateConflictError, load_ui_state, save_ui_mode_default,
+    valid_id, validate_mode,
+)
+from agy_bridge.peers.claude import detect_claude_auth
+from agy_bridge.peers.codex import detect_codex_auth
+from agy_bridge.peers.grok import detect_grok_auth
+from .council import COUNCIL_PRESETS, is_model_tee, resolve_council_panel
+from .mcp_server import _load_offline_catalog, _resolve_gateway, _resolve_optional_api_key
+
+UI_RESOURCE_URI = "ui://agy-bridge/assistant.html"
+UI_RESOURCE_MIME = "text/html;profile=mcp-app"
+MAX_UI_HTML_BYTES = 10 * 1024 * 1024
+UI_APP_TOOL_META = {"ui": {"visibility": ["app"]}}
+UI_ENTRYPOINT_TOOL_META = {
+    "ui": {"resourceUri": UI_RESOURCE_URI},
+    "com.google.antigravity/ui": {"entrypoints": [
+        {"type": "aux_pane", "title": "Antigravity Bridge", "hideFloatingComposer": True}
+    ]},
+}
+NOTE = "Budget is an advisory target, not a guaranteed proxy spend cap."
+OPEN = "open_agy_bridge_assistant"
+
+
+def load_ui_html(override_path: str | None = None) -> str:
+    override = override_path or os.environ.get("AGY_BRIDGE_UI_HTML")
+    if override:
+        source = Path(override)
+        if source.is_symlink() or not source.is_file():
+            raise ValueError("Assistant HTML must be a regular non-symlink file")
+        if source.stat().st_size > MAX_UI_HTML_BYTES:
+            raise ValueError("Assistant HTML exceeds 10 MiB")
+    else:
+        source = resources.files("agy_bridge.resources").joinpath("assistant.html")
+    try:
+        with source.open("rb") as stream:
+            data = stream.read(MAX_UI_HTML_BYTES + 1)
+    except FileNotFoundError as exc:
+        raise FileNotFoundError("Missing assistant.html bundle. Build UI or use --ui-html.") from exc
+    if len(data) > MAX_UI_HTML_BYTES:
+        raise ValueError("Assistant HTML exceeds 10 MiB")
+    html = data.decode("utf-8")
+    if not html.strip():
+        raise ValueError("Assistant HTML is empty")
+    return html
+
+
+def _enum(*choices):
+    return {"type": "string", "enum": list(choices)}
+
+
+STRING = {"type": "string"}
+BOOL = {"type": "boolean"}
+BUDGET = {"type": ["number", "null"], "minimum": 0}
+TEAM = dict(mode=_enum("swarm", "council"), preset=STRING,
+            panel={"type": "array", "items": STRING}, tee_only=BOOL,
+            dlp_mode=_enum(*DLP_MODES), budget_target_usd=BUDGET)
+
+
+def _tool(name, description, fields, required=()):
+    schema = dict(type="object", properties=fields, required=list(required), additionalProperties=False)
+    return dict(name=name, description=description, inputSchema=schema,
+                _meta=UI_ENTRYPOINT_TOOL_META if name == OPEN else UI_APP_TOOL_META)
+
+
+UI_TOOL_DEFS = [
+    _tool(OPEN, "Open Antigravity Bridge Assistant", dict(tab=_enum("team", "usage", "checks"))),
+    _tool("ui_team_state", "Read cached models and defaults", dict(mode=TEAM["mode"], search=STRING)),
+    _tool("ui_team_validate", "Validate team policy", TEAM, ["mode"]),
+    _tool("ui_team_save", "Save validated defaults",
+          dict(TEAM, expected_revision=dict(type="integer", minimum=0)), ["mode", "expected_revision"]),
+    _tool("ui_usage_summary", "Summarize local ledger",
+          dict(window=_enum("24h", "7d", "30d"), group_by=_enum("peer", "model"), budget_target_usd=BUDGET)),
+    _tool("ui_quota_refresh", "Probe provider quotas", dict(timeout=dict(type="number"), check_local=BOOL)),
+    _tool("ui_readiness", "Check local readiness",
+          {k: TEAM[k] for k in ("mode", "panel", "tee_only", "dlp_mode")}),
+    _tool("ui_attestation_check", "Check trusted gateway evidence",
+          dict(model=STRING, provider=STRING, verify_crypto=BOOL, gateway=STRING)),
+]
+
+
+def _check(value, schema):
+    kind = schema["type"]
+    if isinstance(kind, list):
+        if value is None and "null" in kind:
+            return
+        kind = "number"
+    if kind == "array":
+        if not isinstance(value, list):
+            raise ValueError
+        for item in value:
+            _check(item, schema["items"])
+    elif kind in ("number", "integer"):
+        if type(value) not in (int, float) or not math.isfinite(value):
+            raise ValueError
+        if kind == "integer" and type(value) is not int:
+            raise ValueError
+        if "minimum" in schema and value < schema["minimum"]:
+            raise ValueError
+    elif kind == "boolean":
+        if type(value) is not bool:
+            raise ValueError
+    elif not isinstance(value, str) or ("enum" in schema and value not in schema["enum"]):
+        raise ValueError
+
+
+def _safe(value):
+    if isinstance(value, str):
+        return value if not scan_text_for_secrets(value) else None
+    if type(value) in (int, float, bool) and math.isfinite(value):
+        return value
+    return None
+
+
+def _fields(obj, names):
+    return {key: _safe(obj[key]) for key in names.split() if key in obj}
+
+
+def _trust(mid, catalog):
+    if mid.startswith("local:"):
+        return "local"
+    return "tee" if is_model_tee(mid, catalog) else "external"
+
+
+MODE_DESCRIPTIONS = {
+    "swarm": (
+        "Set preferred models, privacy/DLP policy, and an advisory budget target to attach "
+        "to your next prompt or /swarm run. Existing skills and subagents remain available."
+    ),
+    "council": (
+        "Select 2–4 council-callable models for a concurrent adversarial review "
+        "(agy-bridge council / diff-review) synthesizing Consensus Issues vs. Unique Catches."
+    ),
+}
+
+PEER_LABELS = {
+    "local": "Local / Self-hosted ($0)", "nearai": "NEAR AI", "grok": "Grok (xAI)",
+    "codex": "OpenAI Codex", "openai": "OpenAI API", "anthropic": "Anthropic API",
+    "openrouter": "OpenRouter", "claude": "Claude Code",
+}
+LOCAL_HOST = "Local / Self-hosted"
+ROUTES = {
+    "codex:gpt-6.3-astra": "openai-codex",
+    "grok:grok-4.7": "xai",
+    "claude:claude-code": "anthropic-claude",
+    "local:self-hosted": "local",
+}
+
+
+def _sources():
+    try:
+        ready = bool(_resolve_optional_api_key())
+    except (Exception, SystemExit):
+        ready = False
+    sources = [dict(id="nearai", label="NEAR AI", auth_kind="api_key", auth_ready=ready,
+                    auth_label="Key set" if ready else "Key needed")]
+    for peer, detect in (("codex", detect_codex_auth), ("grok", detect_grok_auth),
+                         ("claude", detect_claude_auth)):
+        try:
+            auth = detect(probe_version=False)
+            oauth = bool(auth.get("oauth_cli", {}).get("authenticated"))
+            key = bool(auth.get("api_key", {}).get("present"))
+        except (Exception, SystemExit):
+            oauth = key = False
+        sources.append(dict(id=peer, label=PEER_LABELS[peer], auth_ready=oauth or key,
+                            auth_kind="oauth" if oauth else "api_key" if key else "oauth_or_api_key",
+                            auth_label="OAuth login" if oauth else "Key set" if key else "Not configured"))
+    sources.append(dict(id="local", label=LOCAL_HOST, auth_kind="none",
+                        auth_ready=True, auth_label="Local (no key)"))
+    return sources
+
+
+def _model_info(mid, catalog, sources, *, listed=False):
+    peer, sep, _ = mid.partition(":")
+    source = peer if sep else "nearai"
+    route = source in ("codex", "grok", "claude")
+    trust = "external" if route else _trust(mid, catalog)
+    if route:
+        host = f"{peer.title()} · Subscription"
+    elif trust == "local":
+        host = LOCAL_HOST
+    else:
+        host = "NEAR AI · TEE-hosted" if trust == "tee" else "NEAR AI · Cloud proxy"
+    auth = sources[source]
+    return dict(id=mid, source=source, trust_class=trust, tee_eligible=trust == "tee",
+                host_label=host, auth_ready=auth["auth_ready"], auth_label=auth["auth_label"],
+                council_eligible=not route and (listed or mid != "local:self-hosted"))
+
+
+def _team(args, catalog):
+    sources = {row["id"]: row for row in _sources()}
+    models = []
+    seen = set()
+    for row in catalog.get("models", []):
+        if not isinstance(row, dict) or not valid_id(row.get("id")):
+            continue
+        mid = row["id"]
+        seen.add(mid)
+        provider = row.get("provider_type") or row.get("provider") or row.get("owned_by")
+        model = _model_info(mid, catalog, sources, listed=True)
+        metadata = _fields(row, "prompt_price completion_price price_tier")
+        metadata["provider"] = _safe(provider)
+        metadata["context_length"] = _safe(row.get("context_length", row.get("context")))
+        for key, value in metadata.items():
+            if isinstance(value, str) and (not re.fullmatch(r"[A-Za-z0-9$+_. -]+", value)
+                                           or value.lower().startswith(("bearer ", "basic "))):
+                value = None
+            model[key] = value
+        models.append(model)
+    for mid, provider in ROUTES.items():
+        if mid not in seen:
+            models.append(dict(_model_info(mid, catalog, sources), provider=provider))
+    search = args.get("search", "").casefold()
+    models = [m for m in models if any(search in str(m[k] or "").casefold()
+                                      for k in ("id", "provider", "host_label", "source"))]
+    return dict(load_ui_state(), mode=args.get("mode", "swarm"), models=models,
+                sources=list(sources.values()), mode_descriptions=MODE_DESCRIPTIONS,
+                presets=COUNCIL_PRESETS, dlp_modes=list(DLP_MODES))
+
+
+def _validate(args, catalog):
+    mode = args["mode"]
+    values = {**DEFAULT_UI_STATE["defaults"][mode], **args}
+    del values["mode"]
+    validate_mode(mode, values)
+    panel = values["panel"]
+    errors, warnings = [], []
+    if len(set(map(str.lower, panel))) != len(panel):
+        errors.append("Select unique models.")
+    if mode == "council":
+        try:
+            panel = resolve_council_panel(values["preset"], ",".join(panel),
+                                          tee_only=values["tee_only"], catalog=catalog)
+        except ValueError as exc:
+            errors.append(str(exc))
+    elif not panel:
+        errors.append("Select at least one swarm model.")
+    sources = {row["id"]: row for row in _sources()}
+    listed = {row["id"] for row in catalog.get("models", [])
+              if isinstance(row, dict) and valid_id(row.get("id"))}
+    trust = {}
+    for mid in panel:
+        model = _model_info(mid, catalog, sources, listed=mid in listed)
+        trust[mid] = model["trust_class"]
+        if mode == "council" and not model["council_eligible"]:
+            errors.append(f"{mid} is Swarm/skill-only and not directly callable by agy-bridge council.")
+        if not model["auth_ready"]:
+            warnings.append(f"{mid} ({model['host_label']}) requires credentials or login ({model['auth_label']}).")
+    count = list(trust.values()).count("tee")
+    if values["tee_only"] and count != len(panel):
+        errors.append("TEE-only selection contains ineligible models.")
+    if "external" in trust.values() and values["dlp_mode"] in ("off", "warn"):
+        warnings.append("External models may receive unredacted data.")
+    summary = dict(selected_count=len(panel), tee_eligible_count=count, tee_hosted_count=count, models=trust,
+                   attestation_status="unchecked")
+    return dict(valid=not errors, errors=errors, warnings=warnings, enforcement_note=NOTE,
+                panel=panel, trust_summary=summary,
+                attachment=None if errors else dict(values, mode=mode, panel=panel),
+                attachment_label=f"{mode.title()} · {len(panel)} models")
+
+
+def _usage(args):
+    window, group = args.get("window", "24h"), args.get("group_by", "peer")
+    totals = summarize_ledger(load_ledger_entries(since=window))
+    spend = totals["total_cost_usd"]
+    target = args.get("budget_target_usd")
+    groups = {name: _fields(row, "count prompt_tokens completion_tokens cost_usd estimated_savings_usd")
+              for name, row in totals["by_" + group].items() if valid_id(name)}
+    labels = PEER_LABELS.copy()
+    for name in groups:
+        labels.setdefault(name, name.replace("_", " ").replace("-", " ").title() if group == "peer" else name)
+    return dict(peer_labels=labels,
+                usage_scope_note="Tracks calls routed through agy-bridge (including self-hosted/LAN "
+                                 "models logged as Local / Self-hosted). Built-in Google Antigravity "
+                                 "usage appears under Provider quota.",
+                window=window, group_by=group, groups=groups, spend_usd=spend,
+                calls=totals["total_calls"], tokens=totals["total_prompt_tokens"] + totals["total_completion_tokens"],
+                estimated_savings_usd=totals["total_estimated_savings_usd"],
+                remaining_usd=None if target is None else target - spend, enforcement_note=NOTE,
+                health=_fields(get_ledger_health(), "exists valid_entries corrupt_lines dropped_records"))
+
+
+def _quota(args):
+    snapshot = collect_quota_snapshot(timeout=max(1., min(15., args.get("timeout", 6.))),
+                                      include_local=args.get("check_local", False))
+    agy = snapshot.get("antigravity") or {}
+    groups = [
+        dict(name=_safe(g.get("name")), buckets=[
+            _fields(b, "id window remaining_fraction reset_time") for b in g.get("buckets", [])
+        ]) for g in agy.get("groups", [])
+    ]
+    grok = snapshot.get("grok") or {}
+    percentages = (grok.get("metrics") or {}).get("percentages")
+    return dict(captured_at_utc=snapshot.get("captured_at_utc") or datetime.now(timezone.utc).isoformat(),
+                antigravity=dict(status=_safe(agy.get("status")), groups=groups),
+                colab=_fields(snapshot.get("colab") or {}, "status balance_cu usage_rate_cu_hr active_assignments"),
+                grok=dict(status=_safe(grok.get("status")), percentages=None if percentages is None else
+                          [_safe(n) for n in percentages]),
+                local_endpoints=[_fields(e, "name status models_count") for e in snapshot.get("local_endpoints", [])])
+
+
+def _readiness(args, catalog):
+    report = collect_swarm_readiness(offline=True, include_quota=False, include_colab_leases=False)
+    checks = report["checks"]
+    checks["peers"]["nearai"].pop("plugin_dir", None)
+    checks["custom_models_sync"].pop("missing_models", None)
+    mode = args.get("mode", "swarm")
+    selection = {**load_ui_state()["defaults"][mode], "mode": mode, **args}
+    validation = _validate(selection, catalog)
+    report.update(validation["trust_summary"], policy_valid=validation["valid"],
+                  errors=validation["errors"], warnings=validation["warnings"])
+    return report
+
+
+def _attestation(args, default_gateway):
+    gateway = _resolve_gateway(args.get("gateway"), default_gateway, require_trusted_host=True)
+    crypto = args.get("verify_crypto", False)
+    evidence = collect_evidence(gateway=gateway, model=args.get("model", ""),
+                                provider=args.get("provider", ""), verify_crypto=crypto,
+                                include_tls_fingerprint=True)
+    summary = build_verification_summary(evidence)
+    valid = (evidence.get("validation") or {}).get("valid") is True and not evidence.get("errors")
+    if crypto:
+        results = [evidence.get("gateway_quote_verification") or {}]
+        for key in ("model_quote_verifications", "gpu_verifications"):
+            results.extend(item.get("result") or {} for item in evidence.get(key) or [])
+        valid = valid and all(item.get("verified") is True for item in results)
+    return dict(ok=valid, status=_safe(evidence.get("status", "unverified")), verify_crypto=crypto,
+                verification_summary=_fields(summary, "overall request_binding tls_binding gateway_quote model_execution"))
+
+
+def _dispatch(name, args, default_gateway):
+    if name == "ui_usage_summary":
+        return _usage(args)
+    if name == "ui_quota_refresh":
+        return _quota(args)
+    if name == "ui_attestation_check":
+        return _attestation(args, default_gateway)
+    catalog = _load_offline_catalog()
+    if name == OPEN:
+        return dict(team=_team({}, catalog), usage=_usage({}), readiness=_readiness({}, catalog),
+                    initial_tab=args.get("tab", "team"))
+    if name == "ui_team_state":
+        return _team(args, catalog)
+    if name == "ui_readiness":
+        return _readiness(args, catalog)
+    revision = args.pop("expected_revision", None)
+    result = _validate(args, catalog)
+    if name == "ui_team_validate" or not result["valid"]:
+        return result
+    values = {**DEFAULT_UI_STATE["defaults"][args["mode"]], **args}
+    mode = values.pop("mode")
+    try:
+        return save_ui_mode_default(mode, values, expected_revision=revision)
+    except UiStateConflictError as exc:
+        return dict(error=str(exc), conflict=True)
+    except ValueError:
+        state = load_ui_state()
+        if state.get("corrupt"):
+            return state
+        raise
+
+
+def _call(tool, args, *, default_gateway=None, **unused):
+    schema = tool["inputSchema"]
+    name = tool["name"]
+    try:
+        if args.keys() - schema["properties"].keys() or set(schema["required"]) - args.keys():
+            raise ValueError
+        for key, value in args.items():
+            _check(value, schema["properties"][key])
+        data = _dispatch(name, args.copy(), default_gateway)
+        json.dumps(data, allow_nan=False)  # Never emit invalid JSON from malformed ledger values.
+    except ValueError:
+        data = dict(valid=False, errors=["Invalid arguments or unsafe configuration."], error="Validation failed")
+    except (Exception, SystemExit):
+        data = dict(error="Assistant operation failed. Check local configuration or service availability.")
+    failed = "error" in data or (name == "ui_team_save" and data.get("valid") is False)
+    message = data.get("error") or tool["description"]
+    if data.get("valid") is False:
+        message = "Team validation failed" if name.startswith("ui_team_") else message
+    if name == OPEN and not failed:
+        message = f"Assistant opened on {data['initial_tab']}. {data['usage']['calls']} calls in 24h."
+    return dict(content=[dict(type="text", text=message)], structuredContent=data, isError=failed)
+
+
+UI_HANDLERS = {tool["name"]: partial(_call, tool) for tool in UI_TOOL_DEFS}

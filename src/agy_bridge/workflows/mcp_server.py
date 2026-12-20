@@ -52,7 +52,7 @@ from agy_bridge.workflows.search import (
 )
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
-SUPPORTED_PROTOCOL_VERSIONS = frozenset({"2024-11-05", "2025-03-26"})
+SUPPORTED_PROTOCOL_VERSIONS = frozenset({"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"})
 MAX_MCP_LINE_BYTES = 4 * 1024 * 1024  # 4 MiB per JSON-RPC message
 MAX_MCP_INDEX_BYTES = 50 * 1024 * 1024  # 50 MiB SQLite index cap
 MAX_MCP_INDEX_CHUNKS = 10_000
@@ -980,6 +980,8 @@ class McpServer:
         default_gateway: str | None = None,
         local_url: str | None = None,
         allow_lan: bool = False,
+        enable_ui: bool = False,
+        ui_html_path: str | None = None,
         enable_swarm_tools: bool = False,
         search_root: Path | None = None,
         tool_handlers: dict[str, Callable[..., dict[str, Any]]] | None = None,
@@ -998,6 +1000,16 @@ class McpServer:
             self.tool_handlers = {**_BASE_TOOL_HANDLERS, **_SWARM_TOOL_HANDLERS}
         else:
             self.tool_handlers = dict(_BASE_TOOL_HANDLERS)
+        self.enable_ui = enable_ui
+        self.ui_html_path = ui_html_path
+        self._tool_defs = list(_BASE_TOOL_DEFS)
+        if self.enable_swarm_tools:
+            self._tool_defs.extend(_SWARM_TOOL_DEFS)
+        if enable_ui:
+            from .mcp_app import UI_TOOL_DEFS, UI_HANDLERS
+            self._tool_defs.extend(UI_TOOL_DEFS)
+            self.tool_handlers = {**self.tool_handlers, **UI_HANDLERS}
+        self._handlers = self.tool_handlers
         self.initialized = False
 
     def _write_message(self, payload: dict[str, Any]) -> bool:
@@ -1053,7 +1065,10 @@ class McpServer:
                 "id": req_id,
                 "result": {
                     "protocolVersion": proto_ver,
-                    "capabilities": {"tools": {"listChanged": False}},
+                    "capabilities": {
+                        "tools": {"listChanged": False},
+                        **({"resources": {}} if self.enable_ui else {}),
+                    },
                     "serverInfo": {"name": "agy-bridge", "version": __version__},
                 },
             }
@@ -1061,13 +1076,25 @@ class McpServer:
         if method == "ping":
             return {"jsonrpc": "2.0", "id": req_id, "result": {}}
 
+        if self.enable_ui and method in ("resources/list", "resources/read"):
+            from .mcp_app import UI_RESOURCE_URI, UI_RESOURCE_MIME, load_ui_html
+            resource = {"uri": UI_RESOURCE_URI, "mimeType": UI_RESOURCE_MIME,
+                        "_meta": {"ui": {"prefersBorder": False}}}
+            if method == "resources/list":
+                resource.update(name="Antigravity Bridge Assistant", description="Team, Usage and Checks")
+                result = {"resources": [resource]}
+            else:
+                if params.get("uri") != UI_RESOURCE_URI:
+                    return self._error_response(req_id, _ERR_INVALID_PARAMS, "Unknown UI resource")
+                try:
+                    resource["text"] = load_ui_html(self.ui_html_path)
+                except (OSError, ValueError, ImportError):
+                    return self._error_response(req_id, _ERR_INTERNAL, "Cannot load Assistant HTML")
+                result = {"contents": [resource]}
+            return {"jsonrpc": "2.0", "id": req_id, "result": result}
+
         if method == "tools/list":
-            tools = (
-                _BASE_TOOL_DEFS + _SWARM_TOOL_DEFS
-                if self.enable_swarm_tools
-                else _BASE_TOOL_DEFS
-            )
-            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": tools}}
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": self._tool_defs}}
 
         if method == "tools/call":
             tool_name = params.get("name")
@@ -1137,10 +1164,13 @@ class McpServer:
 def format_mcp_client_config(
     *,
     enable_swarm_tools: bool = False,
+    enable_ui: bool = False,
     search_root: str | None = None,
 ) -> dict[str, Any]:
     """Return a ready-to-paste MCP server configuration snippet."""
     args = ["mcp-serve"]
+    if enable_ui:
+        args.append("--enable-ui")
     if enable_swarm_tools:
         args.append("--enable-swarm-tools")
         if search_root:
@@ -1166,6 +1196,7 @@ def cmd_mcp_serve(args) -> int:
             json.dumps(
                 format_mcp_client_config(
                     enable_swarm_tools=enable_swarm_tools,
+                    enable_ui=getattr(args, "enable_ui", False),
                     search_root=search_root_str,
                 ),
                 indent=2,
@@ -1187,6 +1218,8 @@ def cmd_mcp_serve(args) -> int:
         local_url=getattr(args, "local_url", None),
         allow_lan=bool(getattr(args, "allow_lan", False)),
         enable_swarm_tools=enable_swarm_tools,
+        enable_ui=getattr(args, "enable_ui", False),
+        ui_html_path=getattr(args, "ui_html", None),
         search_root=search_root_path,
     )
     return server.serve()

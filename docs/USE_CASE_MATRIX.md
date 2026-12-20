@@ -91,9 +91,9 @@
 
 ## Section 3 — Complete Surface Reconciliation Table
 
-Reconciled against `agy_bridge.cli.main` (`31` canonical top-level commands + `4` aliases = `35`), `34` nested subcommands, `7` `connect` presets, `8` profiles (`5` legacy + `3` router), `5` generated plugin families (`11` agents, `18` default generated skills + `1` opt-in `agy-swarm` skill), `33` tracked `bin/` scripts (+`1` gitignored), and `3` default + `2` opt-in MCP tools.
+Reconciled against `agy_bridge.cli.main` (`32` canonical top-level commands + `4` aliases = `36`), `37` nested subcommands, `7` `connect` presets, `8` profiles (`5` legacy + `3` router), `5` generated plugin families (`11` agents, `18` default generated skills + `1` opt-in `agy-swarm` skill), `33` tracked `bin/` scripts (+`1` gitignored), and `3` default MCP tools plus `2` optional swarm tools and `8` optional UI tools.
 
-### 3.1 Top-Level CLI Commands (35 Total: 31 Canonical + 4 Compatibility Aliases)
+### 3.1 Top-Level CLI Commands (36 Total: 32 Canonical + 4 Compatibility Aliases)
 
 | Command | Mapping | Category | Notes |
 | :--- | :--- | :--- | :--- |
@@ -122,7 +122,8 @@ Reconciled against `agy_bridge.cli.main` (`31` canonical top-level commands + `4
 | `quota` | UC05, UC10 | Canonical | Live sanctioned CLI quota telemetry (`agy`, `colab`, `grok`), ledger summary & snapshot diffing |
 | `council` | UC03 | Canonical | Concurrent 2–4 model adversarial review + consensus synthesis |
 | `diff-review` | UC03 | Canonical | Git diff (`--staged`, `--diff`, `--range`, `--diff-file`) council entry point |
-| `mcp-serve` | UC12 | Canonical | Stdlib JSON-RPC 2.0 stdio MCP server (`--print-config`) |
+| `ui` | UC12 | Canonical (Nested: 3) | Manage the assistant side pane with `status`, `setup`, and `uninstall` |
+| `mcp-serve` | UC12 | Canonical | Stdlib JSON-RPC 2.0 stdio MCP server (`--print-config`, `--enable-ui`) |
 | `vision` | UC08 | Canonical | TEE screenshot/image analysis (`Qwen/Qwen3-VL-30B-A3B-Instruct`) |
 | `search` | UC08 | Canonical (Nested: 2) | Local SQLite vector index + TEE embedding/reranking |
 | `transcribe` | UC08 | Canonical | TEE audio transcription (`openai/whisper-large-v3`) |
@@ -133,8 +134,9 @@ Reconciled against `agy_bridge.cli.main` (`31` canonical top-level commands + `4
 | `codex` | UC04, UC09 | Canonical (Nested: 4) | OpenAI Codex peer plugin & dual-auth diagnostics |
 | `claude` | UC04, UC09 | Canonical (Nested: 4) | Claude Code peer plugin & dual-auth diagnostics |
 
-### 3.2 Nested Subcommands (34) & `connect` Presets (7)
+### 3.2 Nested Subcommands (37) & `connect` Presets (7)
 
+- **`ui` (3):** `status`, `setup`, `uninstall` (UC12)
 - **`pro` (9):** `setup` (UC01), `list` (UC01), `exec` (UC01/04/05/07/10), `uninstall` (Core Setup / Health), `benchmark` (UC01), `recommend` (UC01), `add` (UC01), `remove` (UC01), `ledger` (UC10 / Alias of `ledger`)
 - **`colab` (10):** `status` (UC02.1), `setup` (UC02.1), `uninstall` (Core Setup / Health), `list-hf` (UC02.2), `fit` (UC02.2), `script-hf` (UC02.3), `shrink-hf` (UC02.5), `finetune-hf` (UC02.6), `serve` (UC02.7), `lease` (UC02.1)
 - **`grok` (4):** `status` (UC09.3), `setup` (UC09.3), `uninstall` (Core Setup / Health), `doctor` (UC09.3 / Health)
@@ -168,9 +170,11 @@ Reconciled against `agy_bridge.cli.main` (`31` canonical top-level commands + `4
   - *6 Delegation Helpers:* `nearai-agent-runner`, `nearai-models`, `nearai-run-{cheap,frontier,tee,workhorse}` → UC01/UC04/UC07/UC10.
   - *3 Attestation Helpers:* `nearai-attest`, `nearai-verify-chat`, `nearai-private-check` → UC07.
   - *1 Gitignored Local Script:* `bin/nearai-custom` (in `.gitignore`; targets user `custom` profile — not part of shipped profiles).
-- **Outbound MCP Tools (`workflows/mcp_server.py`, 3 default + 2 opt-in):**
+- **Outbound MCP Tools (`workflows/mcp_server.py`, 3 default + 2 optional swarm + 8 optional UI):**
   - Default (3): `tee_attestation_preflight` (UC07, UC12), `privacy_filter` (UC09, UC12), `council_review` (UC03, UC12).
   - Opt-in (`--enable-swarm-tools`, 2): `quota_status` (UC10, UC12), `semantic_search` (UC08, UC12 — read-only, root-jailed to `--search-root`).
+  - With `mcp-serve --enable-ui` (UC12), `open_agy_bridge_assistant` opens `ui://agy-bridge/assistant.html` in the auxiliary pane.
+  - The same flag enables seven app-only tools. Use `ui_team_state`, `ui_team_validate`, and `ui_team_save` for team defaults, `ui_usage_summary` for spend and savings, and `ui_quota_refresh` for quota checks. `ui_readiness` reports TEE eligibility and leaves attestation unchecked until an explicit `ui_attestation_check`. The pane can refresh quotas independently of `--enable-swarm-tools`.
 
 ---
 

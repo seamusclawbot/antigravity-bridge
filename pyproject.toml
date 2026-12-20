@@ -65,7 +65,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-agy_bridge = ["data/profiles/*.json"]
+agy_bridge = ["data/profiles/*.json", "resources/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
