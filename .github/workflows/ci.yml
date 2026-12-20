@@ -298,17 +298,11 @@ jobs:
           (cd ui && npm ci && npm run typecheck && npm run build)
           git diff --exit-code -- src/agy_bridge/resources/assistant.html
 
-      - name: Locate or install Chromium
+      - name: Install Playwright Chromium
         working-directory: ui
         run: |
-          for browser in /usr/bin/google-chrome /usr/bin/chromium /usr/bin/chromium-browser; do
-            if [[ -x "$browser" ]]; then
-              echo "CHROME_EXECUTABLE_PATH=$browser" >> "$GITHUB_ENV"
-              exit 0
-            fi
-          done
           npx playwright-core install --with-deps chromium
-          browser=$(node -e 'console.log(require("playwright-core").chromium.executablePath())')
+          browser=$(node --input-type=module -e 'import { chromium } from "playwright-core"; console.log(chromium.executablePath())')
           test -x "$browser"
           echo "CHROME_EXECUTABLE_PATH=$browser" >> "$GITHUB_ENV"
 

@@ -147,9 +147,15 @@ try {
   const { chromium } = await import("playwright-core");
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  browser = await chromium.launch({ executablePath, headless: true, env: {
-    HOME: root, PATH: process.env.PATH, TMPDIR: root, XDG_CONFIG_HOME: root, XDG_CACHE_HOME: root
-  } });
+  browser = await chromium.launch({
+    executablePath,
+    headless: true,
+    chromiumSandbox: process.platform !== "linux",
+    args: process.platform === "linux" ? ["--disable-dev-shm-usage"] : [],
+    env: {
+      HOME: root, PATH: process.env.PATH, TMPDIR: root, XDG_CONFIG_HOME: root, XDG_CACHE_HOME: root
+    }
+  });
   const page = await browser.newPage({ viewport: { width: 360, height: 760 } });
   page.setDefaultTimeout(8000);
   page.on("console", msg => { if (msg.type() === "error") errors.push("console error"); });
@@ -327,8 +333,9 @@ try {
 } catch (error) {
   if (current) results[current - 1] = "FAIL";
   if (error.code === "ERR_MODULE_NOT_FOUND") console.error("Missing playwright-core in ui/node_modules");
+  const summary = (error.message ?? "").replaceAll(root, "<tmp>").split("\n").slice(0, 5).join("\n");
   console.error(current ? "AT-" + current : "Setup", error.code ?? error.name,
-    error.stack?.split("\n").find(line => line.includes("e2e.mjs:"))?.trim() ?? "", errors);
+    error.stack?.split("\n").find(line => line.includes("e2e.mjs:"))?.trim() ?? "", summary, errors);
   process.exitCode = 1;
 } finally {
   console.table(results.map((status, i) => ({ test: "AT-" + (i + 1), status })));
