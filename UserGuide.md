@@ -10,8 +10,8 @@ universal provider presets (`ollama`, `mlx`, `lmstudio`, `llama-server`,
 - **Time to first launch:** about two minutes.
 - **Companion docs:** [`ArchitectureGuide.md`](ArchitectureGuide.md) explains how
   the tool works internally, testing strategy, and architecture; [`docs/USE_CASE_MATRIX.md`](docs/USE_CASE_MATRIX.md)
-  tracks all 12 prompt-first playbooks under [`docs/use-cases/`](docs/use-cases/)
-  (`01`–`12`) and the [23-episode YouTube walkthrough series](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ).
+  tracks all 13 prompt-first playbooks under [`docs/use-cases/`](docs/use-cases/)
+  (`01`–`13`) and the [26-episode YouTube walkthrough series](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ).
 
 > [!TIP]
 > **60-Second Out-of-the-Box Start (Zero Learning Curve):**
@@ -22,6 +22,7 @@ universal provider presets (`ollama`, `mlx`, `lmstudio`, `llama-server`,
 >    - **TEE-only (`private` profile):** `./bin/nearai-private-check` then `./bin/nearai-private --allow-unverified`
 >    - **Hybrid Mode (keep Gemini + add NEAR AI specialist subagents):** `agy-bridge pro setup` then open a fresh chat in CLI, IDE, or Desktop App.
 >    - **v2.0 Workflows:** `agy-bridge diff-review --staged`, `agy-bridge vision`, `agy-bridge search`, `agy-bridge transcribe`, `agy-bridge ledger --by-peer --since 30d`, `agy-bridge mcp-serve` (`--print-config` for Codex/Claude/Cursor/Zed).
+>    - **v2.2.0 Quotas, Spend Caps & `/swarm`:** `agy-bridge quota` (`--save-snapshot`/`--diff-snapshot`), `agy-bridge ledger --by-worktree --since 30d`, `agy-bridge doctor --swarm`, `agy-bridge colab lease`, `agy-bridge pro setup --with-swarm` (opt-in `agy-swarm` skill), `diff-review --out /tmp/review.md --ack-json`, `mcp-serve --enable-swarm-tools --search-root .`, and virtual router profiles (`agy-bridge run swarm-budget --max-spend-usd 2.0`). See [`docs/use-cases/13-swarm-and-virtual-router.md`](docs/use-cases/13-swarm-and-virtual-router.md).
 
 > [!NOTE]
 > This guide doubles as a storyboard. Section 9 maps each part to a short video

@@ -18,11 +18,13 @@ When running multi-agent `/swarm` sessions in Antigravity, you often need two di
 
 ## Sub-Flows
 
-### UC13.1 · Mode B: Pre-Flight, Quota Snapshots & Advisory Colab Leases
+> **Prompt-First Overview:** You do not need to memorize mode names or internal flags. Ask Antigravity in plain English—these recipes show what you prompt and what `agy-bridge` automates behind the scenes.
+
+### UC13.1 · Swarm Pre-Flight, Quota Snapshots & Advisory Colab Leases
 
 **What the user actually prompts (1–2 lines)**
 
-> Check my bridge health and save a quota snapshot before launching a swarm.
+> Check if my bridge, peers, and quotas are ready before I start a swarm—and reserve my Colab GPU while this worker runs.
 
 **Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
 
@@ -41,31 +43,31 @@ agy-bridge colab lease acquire --runtime colab-t4 --ttl 3600 --note "swarm worke
 agy-bridge colab lease status --json
 ```
 
-### UC13.2 · Mode B: Tiny-Ack Artifact Sink & Opt-In `agy-swarm` Skill
+### UC13.2 · Save Full Reports & Post Short Summaries (Opt-In `agy-swarm` Skill)
 
 **What the user actually prompts (1–2 lines)**
 
-> Run a TEE security diff review, write the full markdown report to disk, and give me a compact JSON status line.
+> Have a security panel review our staged diff, save the report, and just post a short summary.
 
 **Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
 
-Passing `--out PATH --ack-json` streams the full output directly to a same-directory `0600` temp file (rejecting symlinks and `allowed_root` escapes) and commits atomically via `os.replace`. Stdout receives **exactly one** redacted JSON ack (`<= 2048` UTF-8 bytes). `--ack-json` without `--out` / `-o` exits with status `2` before any network call.
+Run one-time opt-in setup (`agy-bridge pro setup --with-swarm`) to install the `agy-swarm` skill. Default `agy-bridge pro setup` (without `--with-swarm`) leaves `rules/AGENTS.md` and the default skill inventory byte-for-byte unchanged.
+
+Passing `--out PATH --ack-json` streams the full output directly to a same-directory `0600` temp file (rejecting user-created symlinks and `allowed_root` escapes) and commits atomically via `os.replace`. Stdout receives **exactly one** redacted JSON ack (`<= 2048` UTF-8 bytes). `--ack-json` without `--out` / `-o` exits with status `2` before any network call.
 
 ```sh
-agy-bridge diff-review --staged --preset tee-security --out /private/tmp/review.md --ack-json
-agy-bridge pro exec --budget cheap --out /private/tmp/summary.md --ack-json --prompt "Summarize the failing test log."
-agy-bridge pro setup --with-swarm --force
+agy-bridge pro setup --with-swarm
+agy-bridge diff-review --staged --preset tee-security --out /tmp/review.md --ack-json
+agy-bridge pro exec --budget cheap --out /tmp/summary.md --ack-json --prompt "Summarize the failing test log."
 ```
 
-> **Note:** On macOS, `/tmp` is a symlink to `/private/tmp`, so `fs_safe` intentionally rejects `--out /tmp/...`. Use `/private/tmp/...` or a regular non-symlink directory.
+> **macOS `/tmp` Compatibility:** `fs_safe` and `ArtifactSink` recognize OS-level macOS symlinks (`/tmp`, `/var`, `/etc`), while continuing to reject user-created symlink directories, symlink destinations, and `..` root escapes.
 
-Default `agy-bridge pro setup` leaves `rules/AGENTS.md` and the default skill inventory byte-for-byte unchanged. Pass `--with-swarm` to opt into the `agy-swarm` skill.
-
-### UC13.3 · Mode B: Opt-In Extended Outbound MCP Surface
+### UC13.3 · Opt-In Extended Outbound MCP Surface
 
 **What the user actually prompts (1–2 lines)**
 
-> Print an MCP server config that also exposes quota status and root-jailed semantic search.
+> Let my external editor check my quotas or search my local code index privately.
 
 **Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
 
@@ -79,11 +81,11 @@ agy-bridge mcp-serve --print-config --enable-swarm-tools --search-root .
 agy-bridge mcp-serve --enable-swarm-tools --search-root .
 ```
 
-### UC13.4 · Mode A: Curated Multi-Upstream Virtual Router Profiles
+### UC13.4 · Build a Custom Multi-Provider AI Team in One Session
 
 **What the user actually prompts (1–2 lines)**
 
-> Launch a multi-provider swarm router with a hard session spend cap or a 100% TEE policy.
+> Set up a session where security runs on a private TEE model, coding uses free local Ollama, and architecture uses a frontier model—with a `$2` cap and no silent fallback to public APIs.
 
 **Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
 
@@ -92,7 +94,7 @@ Router profiles use `"schema_version": 1, "kind": "router"`. The compiler valida
 | Profile | Purpose | Default `max_spend_usd` | Notable Behavior |
 |---|---|---|---|
 | `swarm-tee.json` | 100% NEAR AI TEE-classified models (`qwen-27b`, `qwen-27b-uncensored`, `deepseek-v4`, `glm-flash`) | `$5.00` | `attestation_required: true` — **fails closed** and refuses to launch until attestation passes |
-| `swarm-budget.json` | Low-cost NEAR AI open-weight TEE models + optional local loopback Ollama (`http://127.0.0.1:11434/v1`) | `$2.00` | Local Ollama marked `free: true`, `max_concurrency: 1` (pruned if unavailable; falls back to paid `budget/glm-flash` when active) |
+| `swarm-budget.json` | Low-cost NEAR AI open-weight TEE models + optional local loopback Ollama (`http://127.0.0.1:11434/v1`, `qwen2.5-coder:7b`) | `$2.00` | Local Ollama marked `free: true`, `max_concurrency: 1` (pruned if unavailable; falls back to paid `budget/glm-flash` when active) |
 | `swarm-hybrid.json` | Multi-upstream template: NEAR AI TEE + frontier/cheap + optional Ollama, OpenAI, and Grok | `$5.00` | Default `launch.model` is non-TEE `nearai/gpt-6.3-astra`; optional cloud presets auto-prune when `OPENAI_API_KEY` / `XAI_API_KEY` are unset |
 
 ```sh
@@ -117,7 +119,10 @@ Ledger writes serialize across threads and processes via a dedicated sidecar loc
 ```sh
 agy-bridge ledger --by-worktree --since 30d
 agy-bridge ledger --by-peer --since 24h --json
+agy-bridge ledger --session <ID> --json
 ```
+
+> **CLI Tip:** Do **not** combine `--by-peer --by-worktree` in text mode (only one grouping prints). Run them as separate commands or use `--json` for both breakdowns together.
 
 ## Prerequisites
 
@@ -139,3 +144,10 @@ Complete [initial setup](11-onboarding-and-diagnostics.md). Router profiles requ
 - **HTTP `429` "Session spend fuse exceeded"** — Increase `--max-spend-usd` or verify local routes set `"free": true` and cloud routes specify valid pricing.
 - **Private LAN upstream rejected** — Add the host to `trusted_lan_hosts` in `~/.config/nearai-agy/config.json` or launch with `--allow-lan`.
 - **Legacy `pro exec --profile swarm-budget` rejected** — Router profiles are for `run` and `build`, not single-shot `pro exec`.
+
+## Companion Video Episodes
+
+| Episode | Topic | Status |
+|---|---|---|
+| 24 | Keep Multi-Agent `/swarm` Runs Clean and Collision-Free | Planned |
+| 25 | Build a Custom Multi-Provider AI Team in One Session | Planned |

@@ -595,6 +595,18 @@ In `v1.3.0`, `nearai-antigravity` generalizes its Method 2 plugin architecture i
 2. **Strict Privacy Boundary (TEE vs. Non-TEE):** Peer rules (`rules/AGENTS.md`) explicitly route secrets, private keys, and confidential/regulated code to `nearai-private` (Tier 1 TEE) and prohibit sending them to Colab or Grok.
 3. **Generalized `GatewayProxy` & SSRF Guardrails (`local-model run`):** `_validate_gateway_url(url, allow_lan=False)` blocks link-local cloud metadata (`169.254.0.0/16`, `fe80::/10`), unspecified (`0.0.0.0`/`::`), and multicast addresses across both `http://` and `https://`; permits loopback `http://` and remote `https://` by default; requires explicit `--allow-lan` for RFC1918/ULA/`.local` LAN hosts; supports keyless local upstreams while keeping loopback `session_token` auth and automatic `settings.json`/`jetski_state.pbtxt` token-budget sync.
 
+---
+
+## 18. `v2.2.0` Swarm Readiness & Virtual Router Architecture
+
+In `v2.2.0`, `src/agy_bridge/` adds opt-in `/swarm` coordination primitives and a multi-upstream Virtual Router while keeping core runtime stdlib-only and default `pro setup` / `mcp-serve` overhead at zero:
+
+- **Pure Router Compiler (`src/agy_bridge/core/router.py`):** Compiles `"schema_version": 1, "kind": "router"` profiles (`swarm-tee`, `swarm-budget`, `swarm-hybrid`) using strict JSON validation (rejecting duplicate keys, `NaN`/`Infinity`, literal `"api_key"`, fallback cycles, and untrusted credential-to-origin pairs). Physical model IDs use `PHYSICAL_ID_RE` (allowing Ollama `:` tags while rejecting `..`), while virtual IDs remain strictly validated against `ID_RE`.
+- **Non-Recursive `GatewayProxy` Attempt Loop (`src/agy_bridge/core/proxy.py`):** Executes flat, request-scoped `AttemptPlan` retries with zero per-request mutation of `self.server.*`, per-upstream semaphores, per-`(upstream, physical_model)` circuit breakers and `reasoning_effort` caches, per-candidate DLP/privacy-filter re-screening (`403` never fails over), and reservation-based `Decimal` **`SpendFuse`** accounting (per-`GatewayProxy` session; conservative reservation retained on missing usage or mid-SSE disconnect).
+- **Symlink-Safe Atomic Writer & Artifact Sink (`src/agy_bridge/core/fs_safe.py`, `src/agy_bridge/core/ack.py`):** `safe_atomic_write_text()` and `ArtifactSink` stream directly to same-directory `0o600` temp files with atomic `os.replace`, recognizing OS-level macOS symlinks (`/tmp`, `/var`, `/etc`) while rejecting user-created symlinks and `allowed_root` escapes. `--out PATH --ack-json` emits a single redacted JSON ack (`<= 2048` UTF-8 bytes).
+- **Sidecar-Locked Worktree/Session Ledger (`src/agy_bridge/core/ledger.py`):** Serializes concurrent appends via a persistent `LEDGER_PATH.lock` sidecar (`fcntl.flock`), caches process-local git worktree/branch metadata lazily, and preserves full backwards compatibility with v1/v2 entries.
+- **Unified Quota Telemetry & Advisory Colab Leases (`src/agy_bridge/core/quota.py`, `src/agy_bridge/peers/colab.py`):** Probes sanctioned CLIs under a shared monotonic deadline with honest `null` reporting on failure/unsupported plans, reset-aware snapshot diffing, and advisory local `colab_leases.json` locks (`expired_unverified` never auto-deletes remote VMs).
+
 
 
 

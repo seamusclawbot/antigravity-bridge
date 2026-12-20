@@ -79,6 +79,23 @@ Call `council_review` with `staged` and `tee_only` set to `true`, `preset` set t
 agy-bridge diff-review --staged --preset tee-security --tee-only
 ```
 
+### UC12.5 · Opt-in swarm tools (`--enable-swarm-tools`)
+
+**What the user actually prompts (1–2 lines)**
+
+> Let my external editor check my quotas or search my local code index privately.
+
+**Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
+
+Default `agy-bridge mcp-serve` exposes only the 3 base tools above. Pass `--enable-swarm-tools` (with `--search-root PATH` for semantic search) to add two opt-in tools:
+
+- **`quota_status`** — read-only quota snapshot (`timeout` clamped to `1.0..15.0`s).
+- **`semantic_search`** — queries a pre-built local `.agy_search_index.sqlite` opened read-only (`?mode=ro`), strictly root-jailed to `--search-root` (rejecting absolute paths, `..`, symlinks, DBs `> 50 MiB`, and `> 10,000` chunks before any remote call) with output capped at `<= 32 KiB`. **Disclosure:** while the SQLite index stays local, the **query text** is sent to the remote NEAR AI TEE embedding endpoint (a billable TEE API call).
+
+```sh
+agy-bridge mcp-serve --print-config --enable-swarm-tools --search-root .
+```
+
 ## Prerequisites
 
 Complete [initial setup](11-onboarding-and-diagnostics.md). Make `agy-bridge` available to the client process. Use Git for staged reviews and the `verifiers` extra for cryptographic checks.

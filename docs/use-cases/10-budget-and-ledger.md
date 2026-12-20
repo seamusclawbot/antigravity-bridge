@@ -33,29 +33,46 @@ agy-bridge pro exec --budget frontier --prompt 'How can rollback race with a ret
 agy-bridge local-model run --url http://127.0.0.1:8080/v1
 ```
 
-### UC10.2 · Usage and estimated savings
+### UC10.2 · Quotas, snapshot diffs & worktree/session usage
 
 **What the user actually prompts (1–2 lines)**
 
-> Show the last 30 days of tokens, spend and estimated savings by peer.
+> What do all of my current quotas and spend look like? Show the last 30 days of tokens, spend and estimated savings by peer or by worktree.
 
 **Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
 
-Compare prompt and completion tokens by peer, then use the model breakdown to find expensive tasks. `pro ledger` reads the same records. Use `--since 24h` for a shorter window or `--since all` for the full history.
+`quota` probes sanctioned CLIs (`agy usage --json`, `colab usage`, `grok usage`) and optional local endpoints under a shared deadline, returning `null` (never `0`) when a probe fails or is unsupported. Snapshot diffs detect quota resets instead of emitting misleading negative usage.
+
+```sh
+agy-bridge quota --json
+agy-bridge quota --save-snapshot /tmp/quota_before.json
+agy-bridge quota --diff-snapshot /tmp/quota_before.json --json
+```
+
+Compare prompt and completion tokens by peer or by worktree, or filter to a single session ID. `pro ledger` reads the same records. Use `--since 24h` for a shorter window or `--since all` for the full history. Do **not** combine `--by-peer --by-worktree` in text mode (run them separately, or pass `--json` to get both breakdowns together).
 
 ```sh
 agy-bridge ledger --since 30d --by-peer
+agy-bridge ledger --since 30d --by-worktree
+agy-bridge ledger --session <ID> --json
 agy-bridge pro ledger --since 30d
 agy-bridge ledger --since 30d --json
 ```
 
-### UC10.3 · Accounting boundaries
+### UC10.3 · Per-session `SpendFuse` hard caps & accounting boundaries
 
 **What the user actually prompts (1–2 lines)**
 
-> Why does a paid API show zero cost, and where are my subscription calls?
+> Cap this session at `$2` so a runaway loop can't burn my balance—and explain why a paid API can show zero cost.
 
 **Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
+
+In `v2.2.0`, passing `--max-spend-usd <AMOUNT>` to `run`, `connect`, or `local-model run` attaches a reservation-based `Decimal` **`SpendFuse`** to that single `GatewayProxy` session (rejecting further requests with HTTP `429` once the cap would be exceeded). `SpendFuse` is **per-session**, not a global account-wide limit across independent CLI processes.
+
+```sh
+agy-bridge run swarm-budget --max-spend-usd 2.0
+agy-bridge connect openrouter --max-spend-usd 1.0
+```
 
 Compare the peer totals with the provider’s usage report for the same period. The bridge looks up `cost_usd` only in the NEAR AI catalog. Direct external API calls through `connect openai`, `connect anthropic`, `connect openrouter` or `XAI_API_KEY` log tokens with `cost_usd = 0.0` unless the model ID appears in that catalog. A matching price still comes from NEAR AI.
 
@@ -86,3 +103,4 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 | Episode | Topic | Status |
 |---|---|---|
 | 15 | Spend Less on AI and Understand Your Usage Ledger | [Watch Ep 15](https://youtu.be/X6dFob7Fso8) |
+| 23 | Check All Your Quotas & Put a Hard Spending Cap on Any Session | Planned |

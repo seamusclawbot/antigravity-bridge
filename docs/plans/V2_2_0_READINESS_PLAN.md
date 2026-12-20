@@ -130,7 +130,7 @@ git ls-files bin/ | wc -l   # Expected: 33
 **Goal:** Align `docs/USE_CASE_MATRIX.md`, Playbooks (`10`, `13`, `02`, `03`, `05`, `12`), and all core/branding docs to `v2.2.0` and the **26-Episode Blueprint (`Ep 00`–`Ep 25`)**, framed around developer problems and plain-English prompts.
 
 #### Checklist
-- [ ] **R2.1 — Fully reconcile `docs/USE_CASE_MATRIX.md` to `v2.2.0`:**
+- [x] **R2.1 — Fully reconcile `docs/USE_CASE_MATRIX.md` to `v2.2.0`:**
   - Update banner (line 3) and Section 1 baseline note (line 27) from `v2.1.0` → `v2.2.0`.
   - Update impacted rows in Section 1:
     - `UC02` (`colab lease`), `UC03` (`--out --ack-json`), `UC05` (`quota`, snapshot diffs), `UC10` (`quota`, `ledger --by-worktree --session <ID>`, `SpendFuse` `--max-spend-usd`, Video: `Ep 15` · `Ep 23 Planned`), `UC12` (`--enable-swarm-tools`: `quota_status`, `semantic_search`), `UC13` (prompt-first prompts, Video: `Ep 24 Planned` · `Ep 25 Planned`).
@@ -138,15 +138,15 @@ git ls-files bin/ | wc -l   # Expected: 33
   - Add a prompt-first **Section 2 — Detailed Sub-Flow Breakdown** for `UC13` (`UC13.1`–`UC13.5`) matching `UC01` and `UC02`.
   - Reconcile Section 3 counts (`line 82` + bullets): `35` top-level (`31` canonical + `4` aliases), `34` nested subcommands, `7` `connect` presets, `8` profiles (`5` legacy + `3` router), `18` default generated skills + **`1` opt-in skill (`agy-swarm`, `pro setup --with-swarm`)**, **`33`** git-tracked `bin/` scripts (+1 gitignored), `3` default + `2` opt-in MCP tools.
   - Update **Section 4C** to **26-Episode Series Blueprint (`Ep 00`–`Ep 25`)**, with `**23**`, `**24**`, `**25**` in exact 4-column format matching `sync_youtube_urls.py:83` (`Planned`).
-- [ ] **R2.2 — Polish Playbooks `13` & `10` (Primary `v2.2.0` Stories):**
+- [x] **R2.2 — Polish Playbooks `13` & `10` (Primary `v2.2.0` Stories):**
   - `docs/use-cases/13-swarm-and-virtual-router.md`: lead every sub-flow with plain-English user prompts; show one-time `pro setup --with-swarm` enablement; update `qwen2.5-coder-7b` → `qwen2.5-coder:7b`; replace obsolete macOS `/tmp` warning (fixed in R1.2); add bottom **Companion Video Episodes** table (`24` & `25`, plain 2-digit numbers, exact 3 columns matching `sync_youtube_urls.py:58`); parser-validate all `sh` blocks against `agy_bridge.cli.main.main`.
   - `docs/use-cases/10-budget-and-ledger.md`: add `v2.2.0` user-prompt section covering `quota`, reset-aware snapshots, `--by-worktree` / `--session <ID>` (never combining `--by-peer --by-worktree` in text mode), and per-session `SpendFuse` `--max-spend-usd`; add `23` row to its 3-column video table.
-- [ ] **R2.3 — Concise prompt-first `v2.2.0` callouts in impacted playbooks:**
+- [x] **R2.3 — Concise prompt-first `v2.2.0` callouts in impacted playbooks:**
   - `docs/use-cases/02-colab-hugging-face-lab.md` (advisory `colab lease`)
   - `docs/use-cases/03-multi-model-council.md` (`--out <path> --ack-json`)
   - `docs/use-cases/05-quotas-and-outages.md` (`quota` + reset-aware snapshot diffing)
   - `docs/use-cases/12-outbound-mcp-server.md` (`--enable-swarm-tools`: `quota_status`, read-only root-jailed `semantic_search` with remote query-text disclosure)
-- [ ] **R2.4 — Sync core docs & branding text:**
+- [x] **R2.4 — Sync core docs & branding text:**
   - `README.md` (incl. lines `95-96`: `23` → `26` episodes, `12` → `13` use cases, `UC01–UC12` → `UC01–UC13`).
   - `UserGuide.md` (incl. lines `13-14`, Mode B `/swarm`, Mode A Virtual Router, `quota`, `SpendFuse`, `colab lease`, `--out --ack-json`, `--with-swarm`).
   - `ArchitectureGuide.md` (`core/router.py`, non-recursive `GatewayProxy` attempt loop, `SpendFuse`, `ArtifactSink`, `fs_safe.py`, sidecar-locked `ledger.py`).

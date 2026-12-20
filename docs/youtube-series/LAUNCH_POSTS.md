@@ -1,11 +1,30 @@
-# Antigravity Bridge (`v2.1.0`) — Public Launch & Announcement Posts
+# Antigravity Bridge (`v2.2.0` & `v2.1.0`) — Public Launch & Announcement Posts
 
 > Replace `https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ` and `https://youtu.be/trCqh86R9NE` with the live YouTube URLs after Phase 4 URL sync.  
 > All posts preserve the mandatory independence disclaimer and accurate trust-boundary framing.
 
 ---
 
-## 1. GitHub Release (`v2.1.0`)
+## 0. `v2.2.0` Release Announcement (Draft — Ready for Gate R5)
+
+**Title:** `v2.2.0 — Quotas, Hard Session Spend Caps, Native /swarm Integration & Virtual Router`
+
+```markdown
+## Highlights
+
+- **Check All Your Quotas & Put a Hard Spending Cap on Any Session (`Ep 23`):** `agy-bridge quota` probes sanctioned CLIs (`agy`, `colab`, `grok`) with honest `null` failure reporting and reset-aware snapshot diffing. `--max-spend-usd` attaches a reservation-based `Decimal` **`SpendFuse`** to any single `GatewayProxy` session (`run`, `connect`, `local-model run`).
+- **Keep Multi-Agent `/swarm` Runs Clean & Collision-Free (`Ep 24`):** Read-only `doctor --swarm`, streaming atomic `--out PATH --ack-json` reports (`<= 2 KiB` redacted ack), advisory local `colab lease` locks, worktree/session ledger attribution (`--by-worktree`, `--session <ID>`), and opt-in `agy-swarm` skill (`pro setup --with-swarm`).
+- **Build a Custom Multi-Provider AI Team in One Session (`Ep 25`):** Shipped `kind: "router"` profiles (`swarm-tee`, `swarm-budget`, `swarm-hybrid`) combining private TEE-classified models, free local Ollama (`qwen2.5-coder:7b`), and frontier APIs behind one picker with strict `tee -> tee` trust policy and flat non-recursive failover.
+- **Opt-In Extended MCP Surface (`UC12`):** `mcp-serve --enable-swarm-tools --search-root .` adds read-only `quota_status` and root-jailed `semantic_search`.
+- **26-Episode Series & 13 Prompt-First Playbooks:** Complete guide at `docs/USE_CASE_MATRIX.md` and https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ.
+
+### Trust & Independence Note
+Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed community project not affiliated with, endorsed by, or sponsored by Google LLC or NEAR AI. Hardware TEE attestation remains evidence-only (`overall: unverified` until upstream verification contracts are published); `SpendFuse` is per-`GatewayProxy` session; advisory Colab leases never auto-delete remote VMs.
+```
+
+---
+
+## 1. GitHub Release (`v2.1.0`) — *Historical Archive*
 
 **Title:** `v2.1.0 — Living Use-Case Matrix, 12 Playbooks, Colab HF Browser & 23-Episode Video Series`
 

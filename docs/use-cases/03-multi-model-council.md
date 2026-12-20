@@ -81,6 +81,11 @@ agy-bridge diff-review --staged --preset fast -o review.md
 agy-bridge diff-review --staged --preset tee-security --tee-only --json --output review.json
 ```
 
+> **`v2.2.0` Tip — Save Report & Return Short Summary (`--out --ack-json`):** Ask *"Have a security panel review our staged diff, save the report, and just post a short summary."* Passing `--out PATH --ack-json` streams the full report atomically (`0600`) to disk and emits exactly one redacted JSON ack (`<= 2048` bytes) to stdout so large reviews do not flood your context window or `/swarm` board.
+> ```sh
+> agy-bridge diff-review --staged --preset tee-security --out /tmp/review.md --ack-json
+> ```
+
 ## Prerequisites
 
 Complete [initial setup](11-onboarding-and-diagnostics.md) for NEAR AI reviewers or the privacy filter. Use Git for repository diffs. Replace filenames, branch names and server aliases with your own.

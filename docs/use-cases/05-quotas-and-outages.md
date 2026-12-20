@@ -61,6 +61,12 @@ agy-bridge pro exec --budget balanced --max-retries 2 --prompt 'Suggest a test f
 agy-bridge pro exec --budget cheap --max-retries 0 --prompt 'Suggest a test for an empty queue.'
 ```
 
+> **`v2.2.0` Tip — Check Quotas & Diff Snapshots (`quota`):** Ask *"What do all of my current quotas look like, and what changed since before this run?"* `agy-bridge quota` probes sanctioned CLIs (`agy`, `colab`, `grok`) under a shared deadline (reporting `null`, never `0`, when unavailable or unsupported) and diffs snapshots safely across quota resets.
+> ```sh
+> agy-bridge quota --save-snapshot /tmp/quota_before.json
+> agy-bridge quota --diff-snapshot /tmp/quota_before.json --json
+> ```
+
 ## Prerequisites
 
 Complete [initial setup](11-onboarding-and-diagnostics.md) for NEAR AI. Start the local server with both models available or export `OPENROUTER_API_KEY` for OpenRouter.

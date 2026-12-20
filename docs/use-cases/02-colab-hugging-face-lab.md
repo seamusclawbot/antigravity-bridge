@@ -38,6 +38,12 @@ agy-bridge colab setup --dry-run
 agy-bridge colab setup --mcp --cli --plugin
 ```
 
+> **`v2.2.0` Tip — Sharing a GPU Across Workers (`colab lease`):** Ask *"Reserve my Colab GPU while this worker runs."* Advisory local leases prevent cooperating processes from colliding on the same runtime without ever auto-deleting remote VMs (`expired_unverified` surfaces stale leases).
+> ```sh
+> agy-bridge colab lease acquire --runtime colab-t4 --ttl 3600 --note "worker-a" --json
+> agy-bridge colab lease status --json
+> ```
+
 ### UC02.2 · Browse Hugging Face (`list-hf`) and estimate memory (`fit`)
 
 **What the user actually prompts (1–2 lines)**
