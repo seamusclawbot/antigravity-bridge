@@ -212,8 +212,8 @@ git ls-files bin/ | wc -l   # Expected: 33
 
 ### Gate R4 — Verify Local MP4s, Upload `Unlisted` (`Ep 23`–`Ep 25`), Check `Ep 19` & Two-Way URL Sync
 
-- [ ] **R4.1 — Independently verify the 3 new MP4s** (do NOT rely only on `render_pending.sh --dry-run` skip counts):
-  - Confirm `docs/youtube-series/renders/ep23-*.mp4`, `ep24-*.mp4`, and `ep25-*.mp4` exist, are playable, have both video & audio streams, and match their `render_manifest.json` durations (via `ffprobe` if installed or QuickTime/`mdls`/`afinfo` + quick visual spot-check).
+- [x] **R4.1 — Independently verify the 3 new MP4s** (do NOT rely only on `render_pending.sh --dry-run` skip counts):
+  - Confirm `docs/youtube-series/renders/ep23-*.mp4`, `ep24-*.mp4`, and `ep25-*.mp4` exist, are playable, have both video & audio streams, and match their `render_manifest.json` durations (via `ffprobe` if installed or QuickTime/`mdls`/`afinfo` + quick visual spot-check). *(Verified 2026-12-20 via `mdls`: all 3 `1920×1080` `H.264` + `MPEG-4 AAC`; `ep23` `8.3M`/`141.01s`, `ep24` `8.6M`/`143.47s`, `ep25` `9.0M`/`149.65s`; `Rendered=3 | Skipped=0 | Failed=0` in `967s`.)*
 - [ ] **R4.2 — Upload as `Unlisted` in YouTube Studio (`@antigravity-bridge`, `UCyFxxVD-p82WPIpWLJ_de_w`):**
   - Confirm `Ep 19` (`https://youtu.be/LY5-RQmBxCs`) is `Public` (not stuck in `Pending`).
   - Upload `Ep 23`, `Ep 24`, and `Ep 25` as **`Unlisted`** (flipped to `Public` in R5 after `main` is pushed so `/blob/main/...` links never 404!).
