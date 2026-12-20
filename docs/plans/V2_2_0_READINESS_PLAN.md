@@ -246,13 +246,13 @@ git ls-files bin/ | wc -l   # Expected: 33
   ./.venv/bin/agy-bridge doctor --swarm --offline --json
   git status --short   # Must be clean before tagging
   ```
-- [ ] **R5.4 — Push, Confirm CI Green, Tag, Release & Flip `Ep 23`–`Ep 25` Public:**
-  - Commit release bump & rebuilt launchers on `main` and push to `origin/main`.
-  - Confirm GitHub Actions CI (`Python 3.10–3.13` + `dist-test`) is **green** for the exact release commit.
-  - Create and push annotated tag `v2.2.0` (`git tag -a v2.2.0 -m "v2.2.0: Quotas, SpendFuse, Swarm Integration & Virtual Router"`).
-  - Publish GitHub Release `v2.2.0` (optionally upload refreshed `docs/youtube-series/renders/branding/github-social-preview-1280x640.png`).
-  - Now that `/blob/main/docs/use-cases/...` links are live, flip `Ep 23`, `Ep 24`, and `Ep 25` from `Unlisted` → **`Public`** in YouTube Studio.
-  - Update [`ResumeWork.md`](../../ResumeWork.md) with completed `v2.2.0` release evidence.
+- [x] **R5.4 — Push, Confirm CI Green, Tag, Release & Flip `Ep 23`–`Ep 25` Public:**
+  - Commit release bump & rebuilt launchers on `main` and push to `origin/main`. *(Done: `22c472f`, CI fix `aa98f93`.)*
+  - Confirm GitHub Actions CI (`Python 3.10–3.13` + `dist-test`) is **green** for the exact release commit. *(Done: run `50662548787` — all 5 jobs green.)*
+  - Create and push annotated tag `v2.2.0` (`git tag -a v2.2.0 -m "v2.2.0: Quotas, SpendFuse, Swarm Integration & Virtual Router"`). *(Done.)*
+  - Publish GitHub Release `v2.2.0` (optionally upload refreshed `docs/youtube-series/renders/branding/github-social-preview-1280x640.png`). *(Done: `https://github.com/seamusclawbot/antigravity-bridge/releases/tag/v2.2.0`.)*
+  - Now that `/blob/main/docs/use-cases/...` links are live, flip `Ep 23`, `Ep 24`, and `Ep 25` from `Unlisted` → **`Public`** in YouTube Studio. *(Done: `Bqh-hRteHR4`, `wcwPQrf-7P0`, `mKnWTbjLbBc` all `Public`.)*
+  - Update [`ResumeWork.md`](../../ResumeWork.md) with completed `v2.2.0` release evidence. *(Done.)*
 
 ---
 
