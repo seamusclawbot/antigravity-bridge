@@ -264,11 +264,11 @@ git diff --check
 
 ### Gate R3 — YouTube Series Expansion (Ep 26) — Two-Step With Mandatory Human Script Approval
 
-#### Sub-Step R3a — Storyboard, Review Sheet & Metadata Drafts → **STOP FOR USER APPROVAL**
+#### Sub-Step R3a — Storyboard, Review Sheet & Metadata Drafts → **STOP FOR USER APPROVAL** *(Approved 2026-12-21)*
 
-- [ ] Create `docs/youtube-series/26-lightweight-side-pane-ui/storyboard.json` and `REVIEW_SHEET.md` using the current series conventions.
-- [ ] **Title:** *Ep 26 — Choose Your AI Team & Check Usage in Antigravity App & IDE*. Target **2½–3 minutes**, approximately `2:45`.
-- [ ] **Thumbnail:** `YOUR AI TEAM, ONE PANE`. Use prompt-first narration and sanitized, legible App/IDE pane visuals.
+- [x] Create `docs/youtube-series/26-lightweight-side-pane-ui/storyboard.json` and `REVIEW_SHEET.md` using the current series conventions.
+- [x] **Title:** *Ep 26 — Choose Your AI Team & Check Usage in Antigravity App & IDE*. Target **2½–3 minutes**, approximately `2:45`.
+- [x] **Thumbnail:** `YOUR AI TEAM, ONE PANE`. Use prompt-first narration and sanitized, legible App/IDE pane visuals.
 
 | Scene | Timing | Narration & Visual Objective |
 | :---: | :---: | :--- |
@@ -280,10 +280,10 @@ git diff --check
 | 6 | `1:55–2:20` | Checks — readiness, TEE eligibility and explicit gateway preflight. Explain verification scope. |
 | 7 | `2:20–2:45` | CLI boundary, UC14, installation links and invitation to explore related episodes. |
 
-- [ ] Draft refreshed descriptions and pinned comments for **10 high-impact episodes** — `00`, `01`, `03`, `06`, `13`, `15`, `21`, `23`, `24`, `25`.
-- [ ] Resolve Ep 00's “12 use cases” vs “13 use cases” drift with **What Is Antigravity Bridge? — Original Overview** and a pinned current index covering Ep 23–26 and all 14 playbooks.
-- [ ] Preserve every existing recording and permanent URL. Defer a replacement trailer. Identify contextual callouts for `02`, `04`, `07–12`, `22`. Leave `05`, `14`, `16–20` unchanged.
-- [ ] Present the complete narration, scene visuals, timing, thumbnail copy, Ep 00 correction and proposed metadata updates for human review.
+- [x] Draft refreshed descriptions and pinned comments for **10 high-impact episodes** — `00`, `01`, `03`, `06`, `13`, `15`, `21`, `23`, `24`, `25`.
+- [x] Resolve Ep 00's “12 use cases” vs “13 use cases” drift with **What Is Antigravity Bridge? — Original Overview** and a pinned current index covering Ep 23–26 and all 14 playbooks.
+- [x] Preserve every existing recording and permanent URL. Defer a replacement trailer. Identify contextual callouts for `02`, `04`, `07–12`, `22`. Leave `05`, `14`, `16–20` unchanged.
+- [x] Present the complete narration, scene visuals, timing, thumbnail copy, Ep 00 correction and proposed metadata updates for human review.
 
 **MANDATORY STOP:** Record explicit user approval in `ResumeWork.md` before paid Cloud TTS or rendering. Resolve requested script changes and obtain approval of the revised script.
 
