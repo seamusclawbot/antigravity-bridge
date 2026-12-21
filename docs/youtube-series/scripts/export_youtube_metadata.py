@@ -39,6 +39,11 @@ EPISODE_META: dict[str, tuple[str, str | None, str]] = {
     "23": ("docs/use-cases/10-budget-and-ledger.md", "Local LLMs, Multi-Model Review & Peer Subscriptions", "quota monitoring, spend cap, spendfuse, token ledger, worktree spend, budget"),
     "24": ("docs/use-cases/13-swarm-and-virtual-router.md", "Local LLMs, Multi-Model Review & Peer Subscriptions", "swarm, multi-agent, doctor swarm, colab lease, ack json, artifact sink"),
     "25": ("docs/use-cases/13-swarm-and-virtual-router.md", "Private AI, Two-Layer DLP, TEE Attestation & E2EE", "virtual router, multi-provider ai, swarm tee, ollama, trust policy, spendfuse"),
+    "26": (
+        "docs/use-cases/14-lightweight-side-pane-ui.md",
+        "Local LLMs, Multi-Model Review & Peer Subscriptions",
+        "antigravity bridge, agy-bridge-ui, Antigravity IDE, Antigravity Desktop App, AI code review, model council, usage ledger, quota, SpendFuse",
+    ),
 }
 
 
@@ -55,7 +60,7 @@ def build_metadata_markdown() -> str:
         "> Auto-generated from `docs/youtube-series/*/render_manifest.json` by "
         "`docs/youtube-series/scripts/export_youtube_metadata.py`.",
         "",
-        f"- **Episodes:** {len(manifests)} (`00`–`25`)",
+        f"- **Episodes:** {len(manifests)} (`00`–`26`)",
         f"- **Repository:** {REPO_BASE_URL}",
         f"- **Living Use-Case Matrix:** {REPO_BASE_URL}/blob/main/docs/USE_CASE_MATRIX.md",
         "- **Channel Branding Guide:** [`CHANNEL_BRANDING.md`](CHANNEL_BRANDING.md)",
@@ -68,6 +73,8 @@ def build_metadata_markdown() -> str:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
         ep_num = str(data["episodeNumber"]).zfill(2)
         title = data["title"]
+        if ep_num == "00":
+            title = "What Is Antigravity Bridge? — Original Overview"
         subtitle = data.get("subtitle", "")
         fps = float(data.get("fps", 30) or 30)
         total_frames = int(data.get("totalDurationInFrames", 0))
@@ -79,7 +86,7 @@ def build_metadata_markdown() -> str:
             ep_num, ("docs/USE_CASE_MATRIX.md", None, "antigravity bridge, google antigravity")
         )
         playbook_url = f"{REPO_BASE_URL}/blob/main/{playbook_rel}"
-        playlists = "Antigravity Bridge — Complete 26-Episode Guide"
+        playlists = "Antigravity Bridge — Complete 27-Episode Guide"
         if topic_playlist:
             playlists += f" + {topic_playlist}"
 
@@ -88,17 +95,21 @@ def build_metadata_markdown() -> str:
         lines.append(f"- **Video File:** `renders/{mp4_name}` (`{duration_str}`)")
         lines.append(f"- **Thumbnail File:** `renders/thumbnails/{thumb_name}` (`1280×720`)")
         lines.append(f"- **Playlists:** {playlists}")
-        lines.append(f"- **YouTube Title:** `Antigravity Bridge Ep {ep_num}: {title}`")
+        upload_title = title if ep_num in {"00", "26"} else f"Antigravity Bridge Ep {ep_num}: {title}"
+        pin = f"Full CLI commands, prompts, and trust-boundary notes for Episode {ep_num}: {playbook_url}"
+        links = [f"Playbook & CLI reference: {playbook_url}"]
+        if ep_num == "26":
+            subtitle = "Which models should review this change, and what have I spent? Open Bridge Assistant in Antigravity Desktop App or IDE, choose reviewers, inspect attached context and check recorded usage. See what gateway evidence can establish before you send."
+            pin = f"Try changing one reviewer after Attach. Clear and reattach, then check the pill before sending. Which pair would you choose? {playbook_url}"
+            links = [
+                f"UC14 · Install and open the Assistant: {playbook_url}",
+                f"Bridge installation: {REPO_BASE_URL}#60-second-quick-start",
+            ]
+        lines.append(f"- **YouTube Title:** `{upload_title}`")
         lines.append(f"- **Tags:** `{tags}`")
-        lines.append(
-            f"- **Pinned Comment:** `Full CLI commands, prompts, and trust-boundary notes for Episode {ep_num}: {playbook_url}`"
-        )
-        lines.append("")
-        lines.append("```text")
-        lines.append(subtitle)
-        lines.append("")
-        lines.append(f"Playbook & CLI reference: {playbook_url}")
-        lines.append(f"Full 13-Use-Case Matrix: {REPO_BASE_URL}/blob/main/docs/USE_CASE_MATRIX.md")
+        lines.append(f"- **Pinned Comment:** `{pin}`")
+        lines.extend(["", "```text", subtitle, "", *links])
+        lines.append(f"Full 14-Use-Case Matrix: {REPO_BASE_URL}/blob/main/docs/USE_CASE_MATRIX.md")
         lines.append(f"Repository (MIT): {REPO_BASE_URL}")
         lines.append("")
         lines.append("Chapters:")

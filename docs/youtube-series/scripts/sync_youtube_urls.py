@@ -35,6 +35,7 @@ UC_EPISODES: dict[str, list[str]] = {
     "UC11": ["01", "22"],
     "UC12": ["21"],
     "UC13": ["24", "25"],
+    "UC14": ["26"],
 }
 
 
@@ -80,7 +81,7 @@ def sync_matrix(playlist_url: str, episodes: dict[str, str], dry_run: bool) -> b
     orig = MATRIX_PATH.read_text(encoding="utf-8")
     new = orig
 
-    # Update Section 4C 26-episode table rows: | **00** | Title | Coverage | Status |
+    # Update Section 4C 27-episode table rows: | **00** | Title | Coverage | Status |
     ep_row_re = re.compile(r"^(\|\s*\*\*(\d{2})\*\*\s*\|[^|]+\|[^|]+\|)\s*([^|]+?)\s*(\|)$", re.MULTILINE)
 
     def _ep_repl(match: re.Match[str]) -> str:
@@ -111,7 +112,7 @@ def sync_matrix(playlist_url: str, episodes: dict[str, str], dry_run: bool) -> b
             raise RuntimeError(f"Failed to match {uc_id} row in {MATRIX_PATH.relative_to(REPO_ROOT)}")
 
     if _is_real_url(playlist_url, kind="playlist"):
-        pl_line = f"> **YouTube Series Playlist:** [Complete 26-Episode Walkthrough]({playlist_url})  \n"
+        pl_line = f"> **YouTube Series Playlist:** [Complete 27-Episode Walkthrough]({playlist_url})  \n"
         if "YouTube Series Playlist:" in new:
             new = re.sub(
                 r"^> \*\*YouTube Series Playlist:\*\* .*?\n",
@@ -140,7 +141,7 @@ def sync_top_docs(playlist_url: str, ep00_url: str, dry_run: bool) -> None:
         return
     # README.md Documentation table (idempotent: replace existing row or insert before matrix row)
     readme_orig = README_PATH.read_text(encoding="utf-8")
-    row = f"| [📺 26-Episode YouTube Series]({playlist_url}) | 2–3 minute prompt-first walkthroughs for all 13 Use Cases (`Ep 00`–`Ep 25`) |\n"
+    row = f"| [📺 27-Episode YouTube Series]({playlist_url}) | 2–3 minute prompt-first walkthroughs for all 14 Use Cases (`Ep 00`–`Ep 26`) |\n"
     readme_row_re = re.compile(
         r"^\| \[📺 \d+-Episode YouTube Series\]\([^)]+\) \|[^\n]*\n",
         re.MULTILINE,
@@ -160,8 +161,8 @@ def sync_top_docs(playlist_url: str, ep00_url: str, dry_run: bool) -> None:
 
     # UserGuide.md companion docs line (idempotent: update existing link or plain text)
     ug_orig = USER_GUIDE_PATH.read_text(encoding="utf-8")
-    target_ug = f"the [26-episode YouTube walkthrough series]({playlist_url})."
-    ug_link_re = re.compile(r"the \[\d+-episode YouTube walkthrough series\]\([^)]+\)\.")
+    target_ug = f"the [27-episode YouTube walkthrough series]({playlist_url})."
+    ug_link_re = re.compile(r"the \[\d+-episode YouTube walkthrough series\]\([^)]+\)(?: \(Ep 00–25 available, Ep 26 Planned\))?\.")
     if ug_link_re.search(ug_orig):
         ug_new = ug_link_re.sub(lambda _m: target_ug, ug_orig, count=1)
     else:

@@ -1,5 +1,6 @@
 import React from "react";
 import { AbsoluteFill, Audio, Series, staticFile } from "remotion";
+import { ScreenshotScene } from "./components/ScreenshotScene";
 import { ArchitectureScene } from "./components/ArchitectureScene";
 import { ComparisonScene } from "./components/ComparisonScene";
 import { OutroScene } from "./components/OutroScene";
@@ -24,6 +25,9 @@ const SceneRenderer: React.FC<{
   scene: ManifestScene;
   manifest: RenderManifest;
 }> = ({ scene, manifest }) => {
+  if (scene.visual.screenshot || scene.visual.secondaryScreenshot) {
+    return <ScreenshotScene scene={scene} />;
+  }
   switch (scene.type) {
     case "title":
       return (

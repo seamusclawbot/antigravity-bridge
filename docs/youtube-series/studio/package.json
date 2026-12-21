@@ -30,7 +30,8 @@
     "render:ep22": "remotion render Episode22 ../renders/ep22-probes-and-systems-tests.mp4 --codec=h264",
     "render:ep23": "remotion render Episode23 ../renders/ep23-quotas-and-hard-spend-limits.mp4 --codec=h264",
     "render:ep24": "remotion render Episode24 ../renders/ep24-clean-swarm-collaboration.mp4 --codec=h264",
-    "render:ep25": "remotion render Episode25 ../renders/ep25-custom-multi-provider-team.mp4 --codec=h264"
+    "render:ep25": "remotion render Episode25 ../renders/ep25-custom-multi-provider-team.mp4 --codec=h264",
+    "render:ep26": "remotion render Episode26 ../renders/ep26-lightweight-side-pane-ui.mp4 --codec=h264"
   },
   "dependencies": {
     "react": "^18.3.1",

@@ -1,0 +1,250 @@
+{
+  "episodeNumber": "26",
+  "title": "Choose Your AI Team & Check Usage in Antigravity App & IDE",
+  "subtitle": "Pick reviewers for a retry fix, check the cost and inspect the draft before sending.",
+  "seriesName": "Antigravity Bridge v2.3.0",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 4690,
+  "scenes": [
+    {
+      "id": "01-hook",
+      "chapter": "Who should review this fix?",
+      "type": "title",
+      "heading": "Who should review this fix?",
+      "subheading": "Antigravity Desktop App & IDE",
+      "narration": "Which models should review this change, and what have I spent? I\u2019ve just fixed a retry loop. Before I send the diff anywhere, let\u2019s open the Bridge Assistant right beside the conversation. My draft stays in view.",
+      "audioFile": "audio/26-lightweight-side-pane-ui/01-hook.mp3",
+      "durationSec": 13.056,
+      "durationInFrames": 416,
+      "visual": {
+        "badge": "EPISODE 26 \u00b7 BRIDGE ASSISTANT",
+        "highlights": [
+          "Team",
+          "Usage",
+          "Checks"
+        ],
+        "screenshot": {
+          "src": "docs/assets/assistant/app-team.png",
+          "alt": "Desktop App Team in dark mode with Swarm and a context pill",
+          "caption": "Reveal Team beside the conversation. Zoom to the pill."
+        }
+      }
+    },
+    {
+      "id": "02-open",
+      "chapter": "Open the side pane",
+      "type": "terminal",
+      "heading": "Open the side pane",
+      "subheading": "Opt in with agy-bridge-ui",
+      "narration": "Open the Bridge Assistant beside my conversation. To make that prompt work, install the optional plugin from your bridge environment with the setup command here. Check its status, enable the plugin in the Desktop App or the I D E, then reload and ask again. Team opens by default.",
+      "audioFile": "audio/26-lightweight-side-pane-ui/02-open.mp3",
+      "durationSec": 16.704,
+      "durationInFrames": 525,
+      "visual": {
+        "command": "agy-bridge ui setup",
+        "lines": [
+          "agy-bridge ui status --json",
+          "Enable agy-bridge-ui \u2192 reload host",
+          "\u201cOpen the Bridge Assistant beside my conversation.\u201d"
+        ],
+        "callout": "open_agy_bridge_assistant \u2192 aux_pane",
+        "secondaryScreenshot": {
+          "src": "docs/assets/assistant/ide-team.png",
+          "alt": "Light IDE Team pane with Council reviewers selected",
+          "caption": "Hold on the Council selection and source labels."
+        },
+        "screenshot": {
+          "src": "docs/assets/assistant/app-team.png",
+          "alt": "Desktop App Team in dark mode with Swarm and a context pill",
+          "caption": "Reveal Team beside the conversation. Zoom to the pill."
+        }
+      }
+    },
+    {
+      "id": "03-team",
+      "chapter": "Choose two reviewers",
+      "type": "prompt_vs_tool",
+      "heading": "Choose two reviewers",
+      "subheading": "Swarm delegates work \u00b7 Council compares independent reviews",
+      "narration": "Help me pick two reviewers for my staged diff. Swarm lets me suggest peers to split up work. I want independent opinions, so I\u2019ll switch to Council. Search by provider or model and check the source. Is this a local server or a cloud route? Key set means the bridge found a credential locally. It can\u2019t tell me whether the provider will accept it. I\u2019ll select two distinct models and validate the pair.",
+      "audioFile": "audio/26-lightweight-side-pane-ui/03-team.mp3",
+      "durationSec": 21.288,
+      "durationInFrames": 663,
+      "visual": {
+        "prompt": "Help me pick two reviewers for my staged diff.",
+        "automatedSteps": [
+          "Search by model, provider, host or source",
+          "Compare TEE-hosted, cloud proxy and local routes",
+          "Council requires 2\u20134 distinct callable models",
+          "Remove Swarm-only Codex before validating"
+        ],
+        "footer": "Local auth labels cannot confirm remote login, entitlement, balance or inference.",
+        "screenshot": {
+          "src": "docs/assets/assistant/ide-team.png",
+          "alt": "Light IDE Team pane with Council reviewers selected",
+          "caption": "Hold on the Council selection and source labels."
+        }
+      }
+    },
+    {
+      "id": "04-attach",
+      "chapter": "What will my prompt include?",
+      "type": "architecture",
+      "heading": "What will my prompt include?",
+      "subheading": "Current selection \u00b7 Saved defaults \u00b7 Attached context",
+      "narration": "Save remembers this pair in the pane. Now I click Attach and inspect the context pill. Watch what happens when I swap a reviewer. The selection changes, but the pill still lists the old team. Even saving again leaves it stale. I\u2019ll validate, save, clear the old attachment and reattach. The new pair appears. My review request is still unsent.",
+      "audioFile": "audio/26-lightweight-side-pane-ui/04-attach.mp3",
+      "durationSec": 24.288,
+      "durationInFrames": 753,
+      "visual": {
+        "nodes": [
+          {
+            "label": "Save",
+            "detail": "ui_state.json \u00b7 schema 1 \u00b7 separate UI defaults"
+          },
+          {
+            "label": "Attach",
+            "detail": "updateModelContext \u2192 inspect pill"
+          },
+          {
+            "label": "Edit",
+            "detail": "Current B \u00b7 Saved A \u00b7 Attached A"
+          },
+          {
+            "label": "Validate + Save",
+            "detail": "Current B \u00b7 Saved B \u00b7 Attached A (stale)"
+          },
+          {
+            "label": "Clear \u2192 Reattach",
+            "detail": "Inspect B \u00b7 leave draft unsent"
+          }
+        ],
+        "caption": "Attach never calls sendMessage, submits a prompt, starts Council or launches Swarm.",
+        "screenshot": {
+          "src": "docs/assets/assistant/ide-team.png",
+          "alt": "Light IDE Team pane with Council reviewers selected",
+          "caption": "Start with Council. Cut to the state diagram and end on an unsent draft."
+        }
+      }
+    },
+    {
+      "id": "05-usage",
+      "chapter": "What did I spend this week?",
+      "type": "comparison",
+      "heading": "What did I spend this week?",
+      "subheading": "Usage \u00b7 7d \u00b7 Group by model",
+      "narration": "What did I spend this week? Group seven days of ledger entries by model. Missing records, gaps in provider coverage and unavailable prices can hide costs. Local savings estimate what paid calls might have cost. A zero may mean the price was missing. Click Refresh quota for provider limits. The budget target is advisory. For a hard session cap, configure Spend Fuse when launching through the gateway proxy.",
+      "audioFile": "audio/26-lightweight-side-pane-ui/05-usage.mp3",
+      "durationSec": 25.008,
+      "durationInFrames": 774,
+      "visual": {
+        "columns": [
+          "Measure",
+          "How to read it"
+        ],
+        "rows": [
+          [
+            "Ledger",
+            "Keep missing records, unpriced calls and coverage gaps visible"
+          ],
+          [
+            "Local savings",
+            "Estimated paid alternative"
+          ],
+          [
+            "Refresh quota",
+            "Provider limits only \u00b7 subscription availability unknown"
+          ],
+          [
+            "budget_target_usd",
+            "Advisory target"
+          ],
+          [
+            "SpendFuse",
+            "agy-bridge run swarm-budget --max-spend-usd 2"
+          ]
+        ],
+        "secondaryScreenshot": {
+          "src": "docs/assets/assistant/ide-usage.png",
+          "alt": "IDE usage breakdown and quota controls",
+          "caption": "Highlight manual Refresh quota separately from spend."
+        },
+        "screenshot": {
+          "src": "docs/assets/assistant/app-usage.png",
+          "alt": "Desktop App recorded spend and estimated local savings",
+          "caption": "Keep pricing caveats visible alongside totals."
+        }
+      }
+    },
+    {
+      "id": "06-checks",
+      "chapter": "Ready for a private review?",
+      "type": "trust_boundary",
+      "heading": "Ready for a private review?",
+      "subheading": "Local readiness first \u00b7 Network check on demand",
+      "narration": "Is my setup ready for a private review? Check for missing credentials first. A trusted execution environment label tells me which routes qualify. I have to request a network check to fetch evidence for the default gateway. Cryptographic verification is optional. Even a valid gateway result can\u2019t verify each reviewer or prove where this particular request ran. Failed or unavailable checks leave that question open.",
+      "audioFile": "audio/26-lightweight-side-pane-ui/06-checks.mp3",
+      "durationSec": 25.128,
+      "durationInFrames": 778,
+      "visual": {
+        "badge": "TEE-hosted or eligible \u00b7 overall: unverified",
+        "items": [
+          {
+            "title": "Saved or attached DLP",
+            "detail": "Intent only. Check runtime enforcement on the chosen path.",
+            "tone": "caution"
+          },
+          {
+            "title": "ui_attestation_check",
+            "detail": "Explicit gateway/default evidence retrieval \u00b7 optional verify_crypto",
+            "tone": "caution"
+          },
+          {
+            "title": "Failed or unavailable",
+            "detail": "Unresolved \u00b7 no per-model or per-request proof",
+            "tone": "caution"
+          }
+        ],
+        "secondaryScreenshot": {
+          "src": "docs/assets/assistant/ide-checks.png",
+          "alt": "IDE gateway preflight controls",
+          "caption": "Separate fetching evidence from verifying it."
+        },
+        "screenshot": {
+          "src": "docs/assets/assistant/app-checks.png",
+          "alt": "Desktop App readiness and TEE eligibility",
+          "caption": "Begin with local checks before any network action."
+        }
+      }
+    },
+    {
+      "id": "07-outro",
+      "chapter": "Try the retry review",
+      "type": "outro",
+      "heading": "Try the retry review",
+      "subheading": "UC14 \u00b7 Installation and walkthrough in the description",
+      "narration": "Back at the prompt, I\u2019ll ask, \u201cCould these retries charge a customer twice?\u201d I decide when to send it. The graphical pane needs a compatible host. Working in a terminal? Manage the plugin there and run reviews directly. The pane keeps its own preferences. Follow the installation link and playbook fourteen below, then try episode six for code review or twenty-three for spending caps.",
+      "audioFile": "audio/26-lightweight-side-pane-ui/07-outro.mp3",
+      "durationSec": 25.248,
+      "durationInFrames": 781,
+      "visual": {
+        "takeaways": [
+          "Install \u00b7 README \u2192 60-Second Quick Start",
+          "UC14 \u00b7 docs/use-cases/14-lightweight-side-pane-ui.md",
+          "CLI and skill use of saved defaults deferred to Assistant v2",
+          "Colab leases stay in CLI and swarm workflows"
+        ],
+        "nextEpisode": "Explore Ep 06 \u00b7 Council and Ep 23 \u00b7 SpendFuse",
+        "disclaimer": "Independent MIT community project. No Google or NEAR AI affiliation.",
+        "screenshot": {
+          "src": "docs/assets/assistant/ide-team.png",
+          "alt": "Light IDE Team pane with Council reviewers selected",
+          "caption": "Return to the selected pair. Hold the unsent question, then show installation and UC14 links."
+        }
+      }
+    }
+  ]
+}

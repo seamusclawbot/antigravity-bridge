@@ -67,6 +67,12 @@ export type SceneVisual =
   | TrustBoundaryVisual
   | OutroVisual;
 
+export interface Screenshot {
+  src: string;
+  alt: string;
+  caption?: string;
+}
+
 export interface ManifestScene {
   id: string;
   chapter: string;
@@ -77,7 +83,7 @@ export interface ManifestScene {
   audioFile: string;
   durationSec: number;
   durationInFrames: number;
-  visual: SceneVisual;
+  visual: SceneVisual & { screenshot?: Screenshot; secondaryScreenshot?: Screenshot };
 }
 
 export interface RenderManifest {

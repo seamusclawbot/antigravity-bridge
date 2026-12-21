@@ -287,16 +287,16 @@ git diff --check
 
 **MANDATORY STOP:** Record explicit user approval in `ResumeWork.md` before paid Cloud TTS or rendering. Resolve requested script changes and obtain approval of the revised script.
 
-#### Sub-Step R3b — After Approval: Cloud TTS, Studio, Branding & Render Handoff
+#### Sub-Step R3b — After Approval: Cloud TTS, Studio, Branding & Render Handoff *(Completed 2026-12-21)*
 
-- [ ] Run `synthesize_tts.py` with the positional episode directory and explicit `--project antigravity-bridge-gcp`. **Do not change the global `gcloud` project.**
-- [ ] Reconcile synthesized audio durations, scene timing, captions and transitions. Reapprove material narration changes before resynthesis.
-- [ ] Register Ep 26 in `docs/youtube-series/studio/src/Root.tsx`, `studio/package.json` and `scripts/render_pending.sh`. Preserve existing episode mappings.
-- [ ] Update `scripts/generate_branding_assets.py` with the Ep 26 thumbnail badge and evergreen **Developer Walkthrough Series** wording on the channel banner and GitHub social preview. No baked-in counts.
-- [ ] Update `scripts/export_youtube_metadata.py` for **27-Episode / 14-Use-Case**, Ep 26 metadata and the evergreen Ep 00 title override.
-- [ ] Update `scripts/sync_youtube_urls.py` with `UC14: ['26']` in the existing mapping format and idempotent **27-Episode / 14 Use Cases** templates.
-- [ ] Correct `docs/youtube-series/CHANNEL_BRANDING.md:52,83,86,92` including obsolete upload ranges, visibility sequencing, counts and release references.
-- [ ] Extend `docs/youtube-series/published_urls.example.json` with placeholder entries for `23`–`26`. Keep real unpublished URLs outside tracked files.
+- [x] Run `synthesize_tts.py` with the positional episode directory and explicit `--project antigravity-bridge-gcp`. **Do not change the global `gcloud` project.**
+- [x] Reconcile synthesized audio durations, scene timing, captions and transitions. Reapprove material narration changes before resynthesis.
+- [x] Register Ep 26 in `docs/youtube-series/studio/src/Root.tsx`, `studio/package.json` and `scripts/render_pending.sh`. Preserve existing episode mappings.
+- [x] Update `scripts/generate_branding_assets.py` with the Ep 26 thumbnail badge and evergreen **Developer Walkthrough Series** wording on the channel banner and GitHub social preview. No baked-in counts.
+- [x] Update `scripts/export_youtube_metadata.py` for **27-Episode / 14-Use-Case**, Ep 26 metadata and the evergreen Ep 00 title override.
+- [x] Update `scripts/sync_youtube_urls.py` with `UC14: ['26']` in the existing mapping format and idempotent **27-Episode / 14 Use Cases** templates.
+- [x] Correct `docs/youtube-series/CHANNEL_BRANDING.md:52,83,86,92` including obsolete upload ranges, visibility sequencing, counts and release references.
+- [x] Extend `docs/youtube-series/published_urls.example.json` with placeholder entries for `23`–`26`. Keep real unpublished URLs outside tracked files.
 
 ```bash
 set -euo pipefail
@@ -310,7 +310,7 @@ python3 "$YT/scripts/export_youtube_metadata.py"
 git diff --check
 ```
 
-- [ ] Inspect generated artwork, thumbnail legibility, metadata, chapter timing and the dry-run's exact episode selection.
+- [x] Inspect generated artwork, thumbnail legibility, metadata, chapter timing and the dry-run's exact episode selection.
 
 **STOP — Terminal render handoff:** Record the approved production state and hand off `./docs/youtube-series/scripts/render_pending.sh --only 26` for local execution. Resume at R4 when the MP4 exists.
 

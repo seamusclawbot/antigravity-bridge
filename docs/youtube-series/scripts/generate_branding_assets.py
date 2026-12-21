@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate YouTube channel branding, GitHub social card, and 26 episode thumbnails.
+"""Generate YouTube channel branding, GitHub social card, and 27 episode thumbnails.
 
 Uses stdlib Python + local Google Chrome headless screenshots to render crisp,
 theme-matched PNGs into gitignored `docs/youtube-series/renders/branding/` and
@@ -53,6 +53,7 @@ EPISODE_THEME: dict[str, tuple[str, str]] = {
     "22": ("PROBES & TESTS", "#7aa2f7"),
     "23": ("QUOTAS & SPEND CAP", "#9ece6a"),
     "24": ("SWARM COLLABORATION", "#bb9af7"),
+    "26": ("YOUR AI TEAM, ONE PANE", "#73daca"),
     "25": ("VIRTUAL ROUTER", "#7dcfff"),
 }
 
@@ -204,7 +205,7 @@ def banner_html() -> str:
       </div>
       <div class="right">
         <div class="repo">seamusclawbot/antigravity-bridge</div>
-        <div>26-Episode Developer Series</div>
+        <div>Developer Walkthrough Series</div>
         <div>MIT Open Source · Stdlib Python</div>
       </div>
     </div></body></html>"""
@@ -235,18 +236,19 @@ def social_preview_html() -> str:
     .hero h1 em {{ font-style: normal; color: #7aa2f7; }}
     .hero p {{ font-size: 26px; color: #9aa5ce; margin-top: 20px; max-width: 1020px; line-height: 1.38; }}
     .footer {{
-      position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between;
+      position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 16px;
       border-top: 1.5px solid #2a3048; padding-top: 22px;
-      font-family: "JetBrains Mono", "SF Mono", Menlo, monospace; font-size: 20px; color: #9aa5ce;
+      font-family: "JetBrains Mono", "SF Mono", Menlo, monospace; font-size: 16px; color: #9aa5ce;
+      white-space: nowrap;
     }}
-    .chips {{ display: flex; gap: 14px; }}
-    .chip {{ color: #7dcfff; background: #161926; border: 1px solid #2a3048; padding: 6px 14px; border-radius: 8px; }}
+    .chips {{ display: flex; gap: 10px; flex-shrink: 0; }}
+    .chip {{ color: #7dcfff; background: #161926; border: 1px solid #2a3048; padding: 6px 12px; border-radius: 8px; white-space: nowrap; }}
     </style></head><body>
     <div class="grid-bg"></div>
     <div class="top">
       <div class="logo">{LOGO_SVG}</div>
       <div class="brand">Antigravity <span>Bridge</span></div>
-      <div class="ver">v2.2.0 · MIT</div>
+      <div class="ver">MIT</div>
     </div>
     <div class="hero">
       <h1>Keep your IDE. <em>Choose your intelligence.</em> Control your costs.</h1>
@@ -255,8 +257,8 @@ def social_preview_html() -> str:
     <div class="footer">
       <div class="chips">
         <span class="chip">Pure Python Stdlib</span>
-        <span class="chip">13 Use-Case Playbooks</span>
-        <span class="chip">26-Episode Series</span>
+        <span class="chip">Use-Case Playbooks</span>
+        <span class="chip">Developer Walkthrough Series</span>
       </div>
       <div>github.com/seamusclawbot/antigravity-bridge</div>
     </div></body></html>"""

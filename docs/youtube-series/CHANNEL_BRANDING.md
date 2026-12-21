@@ -6,7 +6,8 @@
 > - Avatar (`800×800`): `docs/youtube-series/renders/branding/channel-avatar-800x800.png`
 > - Banner (`2560×1440`, safe-zone centered): `docs/youtube-series/renders/branding/channel-banner-2560x1440.png`
 > - GitHub Social Preview (`1280×640`): `docs/youtube-series/renders/branding/github-social-preview-1280x640.png`
-> - 26 Episode Thumbnails (`1280×720`): `docs/youtube-series/renders/thumbnails/ep00..ep25-*.png`  
+> - 27 episode thumbnails (`1280×720`) for Ep 00–26 in `docs/youtube-series/renders/thumbnails/`
+> - The banner and GitHub social preview read **Developer Walkthrough Series** and omit episode and use-case counts.
 > *(Regenerate anytime via `python3 docs/youtube-series/scripts/generate_branding_assets.py`.)*
 
 ---
@@ -25,11 +26,11 @@ Keep your IDE. Choose your intelligence. Control your costs.
 
 Antigravity Bridge (agy-bridge) is an open-source, zero-dependency Python bridge that connects Google Antigravity (CLI, IDE & Desktop App) with NEAR AI Cloud (including TEE-classified, open-weight, abliterated, and frontier models), local/LAN servers (Ollama, MLX, LM Studio, llama-server), Google Colab GPUs & Hugging Face, Codex CLI, Claude Code, Grok (xAI), Two-Layer DLP, and stdio MCP.
 
-Every video in the 26-episode developer series pairs plain-English Antigravity prompts with a permanent GitHub Use-Case Playbook (commands, trust boundaries, and cost accounting).
+Every video in the 27-episode developer series pairs plain-English Antigravity prompts with a permanent GitHub Use-Case Playbook (commands, trust boundaries, and cost accounting).
 
 Start here:
 • GitHub Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
-• Living Use-Case Matrix & 13 Playbooks: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
+• Living Use-Case Matrix & 14 Playbooks: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 
 Disclaimer: Antigravity Bridge is an independent, unofficial, MIT-licensed community project and is not affiliated with, endorsed by, or sponsored by Google LLC or NEAR AI.
 ```
@@ -39,7 +40,7 @@ Disclaimer: Antigravity Bridge is an independent, unofficial, MIT-licensed commu
 | Link Title | URL |
 | :--- | :--- |
 | `GitHub Repository` | `https://github.com/seamusclawbot/antigravity-bridge` |
-| `13 Use-Case Playbooks` | `https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md` |
+| `14 Use-Case Playbooks` | `https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md` |
 | `User Guide` | `https://github.com/seamusclawbot/antigravity-bridge/blob/main/UserGuide.md` |
 
 ---
@@ -49,7 +50,7 @@ Disclaimer: Antigravity Bridge is an independent, unofficial, MIT-licensed commu
 1. **Feature Eligibility (`Settings → Channel → Feature eligibility`):**
    - Complete **Intermediate features** (phone verification) **before uploading** — this unlocks **custom `1280×720` thumbnails** and higher daily upload limits.
 2. **Upload Defaults (`Settings → Upload defaults`):**
-   - **Visibility:** `Unlisted` *(switch to `Public` after all 23 URLs are synced into GitHub)*
+   - **Visibility** — Keep Ep 00–25 public. Upload Ep 26 as `Unlisted` for review.
    - **Category:** `Science & Technology`
    - **Video language:** `English (United States)`
    - **Audience:** `No, set this channel as not made for kids`
@@ -58,10 +59,10 @@ Disclaimer: Antigravity Bridge is an independent, unofficial, MIT-licensed commu
      antigravity bridge, agy-bridge, google antigravity, near ai, ai coding, llm routing, local llm, ollama, google colab gpu, hugging face, mcp server, confidential computing, python
      ```
 3. **Channel Homepage (`Customization → Home tab`):**
-   - **Channel trailer for people who haven't subscribed:** `Episode 00 — What Is Antigravity Bridge?`
+   - **Channel trailer for people who haven't subscribed:** `Episode 00 — What Is Antigravity Bridge? — Original Overview`
    - **Featured video for returning subscribers:** `Episode 00` (or `Episode 16 — Browse Hugging Face & Run Any Model on a Colab GPU`)
    - **Featured sections:**
-     1. Single Playlist: `Antigravity Bridge — Complete 26-Episode Guide`
+     1. Single Playlist: `Antigravity Bridge — Complete 27-Episode Guide`
      2. Single Playlist: `Google Colab GPUs & Hugging Face Lab`
      3. Single Playlist: `Private AI, Two-Layer DLP & TEE Attestation`
 
@@ -71,22 +72,22 @@ Disclaimer: Antigravity Bridge is an independent, unofficial, MIT-licensed commu
 
 | Playlist Title | Episodes | Notes |
 | :--- | :--- | :--- |
-| **Antigravity Bridge — Complete 26-Episode Guide** | `00` → `25` (in order) | Enable **"Set as official series for this playlist"** in Playlist Settings |
+| **Antigravity Bridge — Complete 27-Episode Guide** | `00` → `26` (in order) | Enable **"Set as official series for this playlist"** in Playlist Settings |
 | **Google Colab GPUs & Hugging Face Lab** | `00`, `16`, `17`, `18`, `19`, `20` | Great standalone shareable arc for HF/Colab users |
 | **Private AI, Two-Layer DLP, TEE Attestation & E2EE** | `00`, `11`, `12`, `13`, `14` | Security & privacy-focused viewers |
-| **Local LLMs, Multi-Model Review & Peer Subscriptions** | `00`, `06`, `07`, `08`, `09`, `10`, `21` | Everyday multi-model coding workflows |
+| **Local LLMs, Multi-Model Review & Peer Subscriptions** | `00`, `06`, `07`, `08`, `09`, `10`, `21`, `26` | Everyday multi-model coding workflows |
 
 ---
 
 ## 4. Upload & Two-Way Linking Checklist
 
-1. Upload `docs/youtube-series/renders/ep00..ep22-*.mp4` in batches of 5–10 as **`Unlisted`** using titles, descriptions, chapters, and tags from [`YOUTUBE_METADATA.md`](YOUTUBE_METADATA.md).
-2. Attach each episode's matching thumbnail from `docs/youtube-series/renders/thumbnails/epXX-*.png`.
-3. Add each video to the **Complete 26-Episode Guide** playlist (and its topic playlist).
-4. Copy the playlist URL and the 23 `https://youtu.be/...` URLs into `docs/youtube-series/published_urls.json` (see `published_urls.example.json`).
+1. For v2.3.0, upload only `docs/youtube-series/renders/ep26-lightweight-side-pane-ui.mp4` as **Unlisted**. Use [the exported metadata](YOUTUBE_METADATA.md) and verify chapters against the final cut. Preserve the recordings and URLs for Ep 00–25.
+2. Attach `renders/thumbnails/ep26-lightweight-side-pane-ui.png` and review playback and captions.
+3. After approval, make Ep 26 **Public** and add it to the Complete 27-Episode Guide and the Local LLMs playlist.
+4. Keep the playlist and all 27 public video URLs in the private local URL file. See [the example](published_urls.example.json) for its format.
 5. Run:
    ```bash
    python3 docs/youtube-series/scripts/sync_youtube_urls.py --urls docs/youtube-series/published_urls.json
    ./.venv/bin/pytest -q
    ```
-6. Commit & push the updated GitHub docs, set the GitHub repo website to the playlist URL, upload `github-social-preview-1280x640.png` under GitHub *Settings → General → Social preview*, tag/publish `v2.1.0`, and flip all 23 videos from `Unlisted` → `Public`.
+6. Review the synced links before publishing the docs for v2.3.0. Keep the playlist as the repository website and upload the evergreen banner and GitHub social preview.
