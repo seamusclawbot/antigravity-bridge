@@ -4,6 +4,12 @@
 
 A reviewer can miss a failure path that looks obvious to someone else. Give independent reviewers the same proposal or patch, then check both the findings they share and the ones only one reviewer spotted.
 
+## [Assistant v1.1](14-lightweight-side-pane-ui.md) · Choose a review panel
+
+> Which reviewers can independently check my staged patch for race conditions?
+
+In **Team**, choose **Council** and validate 2–4 distinct callable models. Codex is Swarm-only and cannot attach to Council. Saving or attaching a panel never submits a prompt or runs a review. Explicitly request the review through the skill or supply the panel to `agy-bridge council` for text or `agy-bridge diff-review` for a patch.
+
 ## Prompt vs. Automated Work Quick Reference
 
 | What the user actually prompts (1–2 lines) | Everything `agy-bridge` automates behind the scenes (so the user doesn't have to) |

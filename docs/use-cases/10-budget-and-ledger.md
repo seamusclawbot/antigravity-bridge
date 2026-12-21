@@ -4,6 +4,14 @@
 
 A long build log can cost more to process than the design question it raises. Start with a cheap summary, escalate only the hard question and check which costs the bridge can actually see.
 
+## [Assistant v1.1](14-lightweight-side-pane-ui.md) · Compare spend and set a session limit
+
+> Which reviewer cost the most this week, and how much might local calls have saved?
+
+In **Usage**, choose `24h`, `7d` or `30d` and group by `peer` or `model`. Check for missing records, unpriced calls and gaps in provider coverage before interpreting totals. Local savings estimate what comparable paid calls might have cost.
+
+The saved `budget_target_usd` is advisory. For runtime enforcement, set `--max-spend-usd` when launching a supported proxy session. Its `SpendFuse` applies to that session alone.
+
 ## Prompt vs. Automated Work Quick Reference
 
 | What the user actually prompts (1–2 lines) | Everything `agy-bridge` automates behind the scenes (so the user doesn't have to) |

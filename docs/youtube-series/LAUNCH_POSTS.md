@@ -1,11 +1,108 @@
-# Antigravity Bridge (`v2.2.0` & `v2.1.0`) — Public Launch & Announcement Posts
+# v2.3.0 — Antigravity Bridge Assistant
 
-> Replace `https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ` and `https://youtu.be/trCqh86R9NE` with the live YouTube URLs after Phase 4 URL sync.  
-> All posts preserve the mandatory independence disclaimer and accurate trust-boundary framing.
+**Draft — Pending Gate R5**
+
+The v2.3.0 release tag URL is pending Gate R5. Ep 26 is planned. Update the Python counts if the Gate R2 full suite changes them and refresh all counts at Gate R5 before publishing.
+
+## 1. GitHub Release (`v2.3.0` Draft)
+
+### v2.3.0 — Antigravity Bridge Assistant
+
+- **Team, Usage and Checks** bring reviewer selection, spend history and readiness into an opt-in App/IDE pane. The v1.1 contract stores UI preferences in `ui_state.json` (schema `1`). Only explicit **Attach** updates conversation context. You send the prompt.
+- **Install and manage** with `agy-bridge ui {setup,status,uninstall}`. The wheel bundles self-contained HTML and `assets/logo.svg`. For manual MCP integration, use `mcp-serve --enable-ui` with an optional trusted `--ui-html` override.
+- **Know the limits.** Quota and gateway attestation probes are manual. Hardware evidence remains `overall: unverified` pending upstream verification contracts. UI budget and DLP preferences express intent. Runtime controls include a per-session SpendFuse.
+- **Try [UC14](https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/14-lightweight-side-pane-ui.md)** in the [14-playbook Use-Case Matrix](https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md). The [27-episode series](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ) starts with [Ep 00](https://youtu.be/trCqh86R9NE) and concludes with Ep 26 (Planned).
+
+**Gate R1.5 verification**
+
+- Offline Python suite — 347 passed, 1 skipped, 4 subtests passed
+- Strict mocked-host Chromium E2E — 7/7 (AT-1–AT-7)
+- Separate live host acceptance verified on Antigravity Desktop App 2.42.0 and Antigravity IDE 2.8.0 (`agy` CLI 1.6.1, macOS 15.8.3)
+- CI run `50687144853` — 6/6 green
+
+Independent, unofficial MIT project. No affiliation with, endorsement by or sponsorship from Google LLC or NEAR AI.
+
+## 2. Reddit Release Note / Announcement Post — r/LocalLLaMA and developer communities
+
+### How do you pick two AI reviewers and check your quota without leaving Antigravity?
+
+I’m about to merge a retry fix. I want a local model to look for duplicate writes and a second reviewer to check the backoff logic. How much have I spent this week? Do I have quota left? Is the route ready for private code? I’d like to answer all three before I send the diff, without leaving Antigravity.
+
+That’s the idea behind **v2.3.0 — Antigravity Bridge Assistant**. It’s an opt-in `agy-bridge-ui` side pane for Antigravity Desktop App and IDE.
+
+**Open it in two steps**
+
+1. Run `agy-bridge ui setup` in the Python environment you plan to keep.
+2. Enable the plugin in App or IDE, reload the host and ask Antigravity to invoke `open_agy_bridge_assistant`.
+
+**Choose → check → attach**
+
+- **Choose** Council in Team and select two reviewers. For a private diff, check where each route sends code before committing to the pair.
+- **Check** the last week of ledger spend in Usage. Refresh quota manually. In Checks, local auth indicators show configuration presence only. The optional manual attestation preflight checks the gateway/default route. It cannot verify individual models. Hardware TEE attestation is evidence-only (`overall: unverified` until upstream verification contracts are published).
+- **Attach** after you validate and save in Team. Attach calls `updateModelContext` with zero automatic `sendMessage` calls. Inspect the context pill, then send your own request, for example “Can a timeout after a successful write cause this retry to charge twice?”
+
+**What’s behind the pane? The Version 2 story, v2.0–v2.3.0**
+
+1. **Build a review workflow.** The modular `agy-bridge` CLI uses only the Python standard library. Dynamic frontier refresh updates model choices as catalogs change. Two-Layer DLP guards outbound work to non-TEE services. Ask several models the same question with `council` or focus them on a patch with `diff-review`.
+2. **Mix local and hosted tools.** Use `connect` presets for Ollama, MLX, LM Studio, llama-server, OpenRouter, OpenAI or Anthropic. Bring in Codex, Claude or Grok as external peers. Private TEE routes support `vision`, `search` and `transcribe`. Hosted providers can bill per request or token, and subscriptions still have usage limits. Local inference avoids provider token fees but uses your own memory and power. Model size and context length affect speed and what fits.
+3. **Track usage across tools.** Outbound stdio MCP exposes Bridge tools to MCP clients. A single `quota` command collects reports from agy, Colab and Grok. For a hard cap, `--max-spend-usd` activates SpendFuse for one GatewayProxy session. Other sessions have independent budgets.
+4. **Coordinate a team.** For native `/swarm`, run `doctor --swarm`, write reports with `--out PATH --ack-json` and get a small acknowledgment back. Advisory `colab lease` locks never auto-delete VMs. The `agy-swarm` skill is opt-in. The multi-upstream Virtual Router puts several providers behind one picker with `swarm-tee`, `swarm-budget` and `swarm-hybrid` profiles. The Assistant brings team selection and checks beside the conversation.
+
+One important distinction before trying it out. Saved `ui_state.json` preferences are UI-scoped. CLI and skill consumption is deferred to Assistant v2. The `budget_target_usd` field is advisory, and the DLP preference records intent. Configure runtime enforcement separately.
+
+[Repo](https://github.com/seamusclawbot/antigravity-bridge) · [Try the two-reviewer walkthrough](https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/14-lightweight-side-pane-ui.md)
+
+Independent, unofficial MIT project. No affiliation with, endorsement by or sponsorship from Google LLC or NEAR AI.
+
+For those running local reviewers, which checks would you keep on your machine even when you have hosted quota left?
+
+## 3. NEAR AI Community / Discord
+
+**v2.3.0 — Antigravity Bridge Assistant**
+
+Reviewing private code through NEAR AI? Pick reviewers in Team, inspect ledger spend in Usage and request gateway attestation evidence in Checks, all beside your Antigravity conversation.
+
+The manual preflight covers the gateway/default route only. Individual models remain unverified. Hardware TEE evidence stays `overall: unverified` pending upstream verification contracts. Attach adds preferences to context and leaves sending to you.
+
+Run `agy-bridge ui setup`, enable the plugin, reload App or IDE and invoke `open_agy_bridge_assistant`.
+
+[UC14 walkthrough](https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/14-lightweight-side-pane-ui.md) · [Source](https://github.com/seamusclawbot/antigravity-bridge)
+
+Independent, unofficial MIT project. No affiliation with or endorsement by Google or NEAR AI.
+
+## 4. Show HN
+
+### Show HN: Antigravity Bridge – pick local and hosted reviewers in an MCP side pane
+
+The interesting part of getting local models and NEAR AI into Antigravity was figuring out why a model could appear in a catalog yet fail before the first prompt.
+
+- The gateway list has a 32-model cap. Tier slots count too, so the builder budgets for them before the host silently drops entries.
+- Missing token limits can produce a negative context budget and `ErrNoMessagesFit`. Bridge syncs positive limits into `settings.json` and `jetski_state.pbtxt`.
+- For `anthropic/*` routes on NEAR AI, a loopback proxy strips the injected `reasoning_effort` field that triggers HTTP 400.
+
+The v2.3.0 Assistant adds another boundary. MCP `visibility: ["app"]` controls presentation. The server still validates inputs. Explicit Attach updates context and leaves the prompt unsent. The Python runtime is stdlib-only, with HTML and SVG bundled in the wheel.
+
+[Source](https://github.com/seamusclawbot/antigravity-bridge) · [Integration examples](https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md)
+
+Independent, unofficial MIT project. No affiliation with or endorsement by Google or NEAR AI.
+
+## 5. X / Twitter Thread (4 Short Posts)
+
+1/4 Which two models should review this diff? How much quota is left? Is the route ready? Antigravity Bridge Assistant (v2.3.0) puts Team, Usage and Checks beside your conversation in App or IDE.
+
+2/4 Run `agy-bridge ui setup`. Enable the plugin, reload and invoke `open_agy_bridge_assistant`. Choose two reviewers, check spend, then Attach. Inspect the context pill before you hit Send.
+
+3/4 Quota and gateway checks run on request. Hardware TEE evidence remains unverified. The pane’s budget target is advisory. For a hard cap on one proxy session, use `--max-spend-usd`.
+
+4/4 Explore 14 playbooks or start with Ep 00. Ep 26 is planned. Independent, unofficial MIT project with no Google or NEAR AI affiliation or endorsement.
+https://github.com/seamusclawbot/antigravity-bridge
+https://youtu.be/trCqh86R9NE
 
 ---
 
-## 0. `v2.2.0` Release Announcement (Draft — Ready for Gate R5)
+## Historical Archive
+
+### [v2.2.0 Release Announcement](https://github.com/seamusclawbot/antigravity-bridge/releases/tag/v2.2.0)
 
 **Title:** `v2.2.0 — Quotas, Hard Session Spend Caps, Native /swarm Integration & Virtual Router`
 
@@ -38,97 +135,4 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 
 ### Trust & Independence Note
 Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed community project not affiliated with, endorsed by, or sponsored by Google LLC or NEAR AI. Hardware TEE attestation remains evidence-only (`overall: unverified` until upstream verification contracts are published); Google Colab, Grok (xAI), OpenAI/Codex, and Anthropic/Claude are external non-TEE services.
-```
-
----
-
-## 2. NEAR AI Community / Discord
-
-```text
-Hey everyone — I just shipped **v2.2.0** of **Antigravity Bridge** (`agy-bridge`), an open-source, stdlib-only Python bridge connecting Google Antigravity (CLI, IDE & Desktop App) to NEAR AI Cloud (plus local LLMs, Colab GPUs, Codex, Claude Code, Grok, and stdio MCP).
-
-What's new in v2.2.0 for NEAR AI users:
-• Unified quotas & hard per-session spend cap (`agy-bridge quota` with reset-aware snapshot diffs + `--max-spend-usd` `SpendFuse` per `GatewayProxy` session)
-• Native `/swarm` workflow helpers: read-only `doctor --swarm`, streaming atomic `--out PATH --ack-json` reports (`<= 2 KiB` redacted ack), worktree/session ledger attribution (`--by-worktree`, `--session <ID>`), and opt-in `agy-swarm` skill (`pro setup --with-swarm`)
-• Virtual Router profiles (`swarm-tee`, `swarm-budget`, `swarm-hybrid`) mixing NEAR AI TEE-classified models, free local Ollama, and frontier APIs behind one picker with strict `tee -> tee` trust policy and flat non-recursive failover
-• Opt-in extended MCP tools (`mcp-serve --enable-swarm-tools --search-root .`): `quota_status` and root-jailed read-only `semantic_search`
-
-Also included from v2.x:
-• Full catalog discovery & 32-slot profile management (1M-context workhorses, open-weight Qwen/DeepSeek, abliterated security-review variants, and frontier models)
-• Hardened loopback proxy with `reasoning_effort` shimming, context-budget sync, and fail-closed `private` profile (evidence-only TDX/NRAS/OHTTP attestation, `overall: unverified` until upstream verification contracts are published) plus opt-in E2EE v4 and private TEE `vision`, `search`, and `transcribe`
-• 13 reader-facing Use-Case Playbooks + a 26-episode YouTube walkthrough series (`Ep 00`–`Ep 25`)
-
-Repo (MIT): https://github.com/seamusclawbot/antigravity-bridge
-Release v2.2.0: https://github.com/seamusclawbot/antigravity-bridge/releases/tag/v2.2.0
-26-Episode Playlist: https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ
-
-(Independent, unofficial community project — not affiliated with Google LLC or NEAR AI.)
-```
-
----
-
-## 3. Show HN / Reddit (`r/LocalLLaMA` / Developer Communities)
-
-**Title:** `Show HN: Antigravity Bridge v2.2 – Quotas, Spend Caps, Multi-Provider Routing & /swarm Tools for Google Antigravity`
-
-```text
-I built Antigravity Bridge (`agy-bridge`), an MIT-licensed, zero-dependency Python 3.10+ CLI and loopback gateway proxy that lets you use alternative cloud models, local/LAN OpenAI-compatible servers (Ollama, MLX, LM Studio, llama-server), Google Colab GPUs, and peer CLIs (Codex, Claude Code, Grok) inside Google Antigravity (CLI, IDE, and Desktop App).
-
-Why it exists — three real integration snags it solves automatically:
-1. Antigravity caps `AGY_LLM_GATEWAY_MODELS` at 32 entries and silently drops extras (`plan_slots` curates profiles cleanly within cap).
-2. Models missing from `settings.json` / `jetski_state.pbtxt` compute a negative compaction budget (`ErrNoMessagesFit`) — the bridge atomically syncs clamped token limits.
-3. Antigravity injects `reasoning_effort` for certain routes, triggering HTTP 400 on strict OpenAI-compatible gateways — the local loopback proxy strips/retries dynamically and enforces Two-Layer DLP (local regex/entropy scanning + optional TEE semantic filtering) on non-TEE routes.
-
-New in v2.2.0:
-- `agy-bridge quota` & `--max-spend-usd` (`SpendFuse`): probe sanctioned CLIs with honest `null` failure reporting and attach a `Decimal` reservation-based spend cap to any `GatewayProxy` session
-- Virtual Router profiles (`swarm-tee`, `swarm-budget`, `swarm-hybrid`): combine private TEE-classified models, free local Ollama, and frontier APIs behind one picker with strict `tee -> tee` trust policy and flat non-recursive failover
-- Native `/swarm` helpers: `doctor --swarm`, atomic `--out PATH --ack-json` reports (`<= 2 KiB` ack), advisory local `colab lease` locks, worktree/session ledger attribution, and opt-in `agy-swarm` skill (`pro setup --with-swarm`)
-- Extended opt-in stdio MCP (`mcp-serve --enable-swarm-tools --search-root .`): `quota_status` and root-jailed `semantic_search` (on top of `tee_attestation_preflight`, `privacy_filter`, and `council_review`)
-
-Everything is backed by 13 prompt-first playbooks, a living CLI coverage matrix verified in CI (`275+` offline tests), and a 26-episode walkthrough series (2–3 min each):
-- GitHub: https://github.com/seamusclawbot/antigravity-bridge
-- Release v2.2.0: https://github.com/seamusclawbot/antigravity-bridge/releases/tag/v2.2.0
-- Use-Case Matrix: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
-- Video Series: https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ
-
-(Independent, unofficial community project; not affiliated with Google LLC or NEAR AI. Hardware TEE attestation checks are currently evidence-only / `overall: unverified`; `SpendFuse` is per-session; advisory Colab leases never auto-delete remote VMs.)
-```
-
----
-
-## 4. X / Twitter Thread (4 Short Posts)
-
-**Post 1:**
-```text
-Just released Antigravity Bridge v2.2.0 (MIT, pure Python stdlib) + a 26-episode YouTube series.
-
-Keep Google Antigravity (CLI, IDE & App) — now with unified quotas, per-session SpendFuse caps, native /swarm helpers & multi-provider Virtual Router profiles.
-
-Repo: https://github.com/seamusclawbot/antigravity-bridge
-Series: https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ
-```
-
-**Post 2:**
-```text
-What's new in v2.2.0 (Ep 23–25):
-• `agy-bridge quota` + `--max-spend-usd` SpendFuse per session
-• `doctor --swarm`, `--out --ack-json` (<=2 KiB ack) & advisory `colab lease`
-• Virtual Router (`swarm-tee`, `swarm-budget`, `swarm-hybrid`) with strict `tee -> tee` trust policy
-```
-
-**Post 3:**
-```text
-From the 13 Use-Case Playbooks:
-• Multi-model `diff-review --staged` (Consensus Issues vs. Unique Catches)
-• Trust-tier-preserving failover on 429/5xx outages
-• Local/LAN `ollama`, `mlx`, `lmstudio`, `llama-server` with zero-cost savings tracking
-• Opt-in stdio `mcp-serve` (incl. `quota_status` & root-jailed `semantic_search`)
-```
-
-**Post 4:**
-```text
-Every episode is 2–3 minutes, prompt-first, and paired with a parser-validated GitHub playbook — plus a CI drift test so docs never fall behind the CLI.
-
-Start with Episode 00: https://youtu.be/trCqh86R9NE
-(Independent MIT project; not affiliated with Google LLC or NEAR AI.)
 ```

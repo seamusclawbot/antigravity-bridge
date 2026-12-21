@@ -4,6 +4,15 @@
 
 ---
 
+## Version 2 for developers
+
+- **v2.0** introduced the modular CLI, provider presets, Codex and Claude Code bridges, frontier routing with trust-tier fallback, DLP, Council reviews, a shared ledger and private non-chat utilities.
+- **v2.1** exposed bridge workflows to external agents through a stdio MCP server.
+- **v2.2** added quota reports, per-session spend caps, worktree accounting, review artifacts, native Swarm integration, Colab leases and virtual routing.
+- **v2.3.0** adds the opt-in Antigravity Bridge Assistant. Developers can compare teams, inspect recorded costs and check readiness beside the conversation. Run `agy-bridge ui setup` and invoke `open_agy_bridge_assistant` in the Desktop App or IDE.
+
+Preferences stay UI-scoped. Explicit **Attach** adds context without submitting work. Quota and gateway/default attestation probes are manual. TEE evidence alone leaves `overall: unverified` and cannot certify each selected model. The budget target is advisory. Configure `--max-spend-usd` for per-session SpendFuse enforcement.
+
 ## 1. The Core Dilemma in Agentic Development
 
 Autonomous coding assistants (like Google Antigravity, Claude Code, and Cursor) represent a fundamental shift in software development:

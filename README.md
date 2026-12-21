@@ -11,6 +11,23 @@ Pure Python 3.10+ standard library core (`dependencies = []`; optional `[verifie
 
 ---
 
+## Antigravity Bridge Assistant (`v2.3.0`)
+
+The opt-in `agy-bridge-ui` companion puts team selection, usage and readiness checks beside your conversation. Live tests verified the `aux_pane` in Antigravity Desktop App `2.42.0` and IDE `2.8.0`. Use `agy` CLI `1.6.1` for installation, management and terminal workflows.
+
+With the bridge installed, run
+
+```sh
+agy-bridge ui setup
+agy-bridge ui status --json
+```
+
+Invoke `open_agy_bridge_assistant` in the App or IDE. Choose a team and click **Attach** to add context. You send the prompt yourself.
+
+![Antigravity Bridge Assistant Team tab in Antigravity Desktop App (dark theme, Swarm mode with attached context pill)](docs/assets/assistant/app-team.png)
+
+*Reproduce the captures with `cd ui && npm run screenshots` against disposable, sanitized fixtures.*
+
 ## Why developers use Antigravity Bridge
 
 **Keep your IDE. Choose your intelligence. Control your costs.**
@@ -92,9 +109,9 @@ NEAR AI currently lists ~65 models and updates its catalog frequently, while Ant
 | Document | Read it when you want… |
 |---|---|
 | [`UserGuide.md`](UserGuide.md) | step-by-step onboarding, CLI/IDE/App workflows, Method 2 subagents, and troubleshooting |
-| [📺 26-Episode YouTube Series](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ) | 2–3 minute prompt-first walkthroughs for all 13 Use Cases (`Ep 00`–`Ep 25`) |
-| [`docs/USE_CASE_MATRIX.md`](docs/USE_CASE_MATRIX.md) | living Use-Case & Command Coverage Matrix (`UC01`–`UC13`, full CLI/profile/plugin/MCP reconciliation, 26-episode series tracker) |
-| [`docs/use-cases/`](docs/use-cases/) | 13 prompt-first Use Case playbooks (`01`–`13`) with concrete developer prompts, commands, and trust/cost boundaries |
+| [📺 27-Episode YouTube Series](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ) | 2–3 minute prompt-first walkthroughs for 14 playbooks (Ep 00–25 available, Ep 26 Planned) |
+| [`docs/USE_CASE_MATRIX.md`](docs/USE_CASE_MATRIX.md) | living Use-Case & Command Coverage Matrix (`UC01`–`UC14`, full CLI/profile/plugin/MCP reconciliation, 27-episode series tracker) |
+| [`docs/use-cases/`](docs/use-cases/) | 14 prompt-first Use Case playbooks (`01`–`14`) with concrete developer prompts, commands, and trust/cost boundaries |
 | [`ExecutiveBrief.md`](ExecutiveBrief.md) | a one-page overview of private TEE coding, guarantees, and deployment modes |
 | [`SECURITY.md`](SECURITY.md) | security boundary, vulnerability reporting, incident response, and attestation policy |
 | [`ArchitectureGuide.md`](ArchitectureGuide.md) | internals, engineering invariants, proxy hardening, and testing strategy |
@@ -126,6 +143,7 @@ Each playbook pairs plain-English Antigravity prompts with what `agy-bridge` aut
 | [`11-onboarding-and-diagnostics.md`](docs/use-cases/11-onboarding-and-diagnostics.md) | First setup (`init`, `doctor`, `sync-settings`), `--isolated` sessions, `probe`, `smoke-test`, `systems-test` |
 | [`12-outbound-mcp-server.md`](docs/use-cases/12-outbound-mcp-server.md) | Exposing `tee_attestation_preflight`, `privacy_filter`, and `council_review` via `mcp-serve` |
 | [`13-swarm-and-virtual-router.md`](docs/use-cases/13-swarm-and-virtual-router.md) | Native `/swarm` integration (`doctor --swarm`, `quota`, `--ack-json`, `colab lease`) & multi-upstream Virtual Router (`swarm-tee`, `swarm-budget`, `swarm-hybrid`) |
+| [`14-lightweight-side-pane-ui.md`](docs/use-cases/14-lightweight-side-pane-ui.md) | Choose a team, review usage and checks, then attach preferences. |
 
 ---
 

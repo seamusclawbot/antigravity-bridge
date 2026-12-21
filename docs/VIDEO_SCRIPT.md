@@ -1,3 +1,7 @@
+> **Historical Script Archive**
+>
+> This legacy 4.5-minute standalone script is archived. Follow the [27-episode series tracker](USE_CASE_MATRIX.md) (Ep 26 Planned), read the [Assistant playbook](use-cases/14-lightweight-side-pane-ui.md) or watch [Ep 00–25 on YouTube](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ).
+
 # Video Storyboard & Voiceover Script: Private Agentic Coding with Antigravity Bridge (`v2.1.0`)
 
 **Target Length:** ~4 minutes 30 seconds  

@@ -1,8 +1,14 @@
 # Antigravity Bridge Assistant v1
 
+The original v1 scope below now reflects the Assistant **v1.1** contract. The wheel includes the plugin logo installed as `assets/logo.svg`. Uninstall removes the owned logo while preserving unrelated assets and UI preferences. `agy-bridge mcp-serve --print-config --enable-ui` forwards an explicit `--ui-html` path to the generated command.
+
+## Verified Host Versions (Gate R1.5, 2026-12-21)
+
+Live `aux_pane` acceptance passed in Antigravity Desktop App `2.42.0` and Antigravity IDE `2.8.0` on macOS 15.8.3 (x86_64). Management used `agy` CLI `1.6.1`. CI `50687144853` was 6/6 green.
+
 ## Scope and delivery
 
-Team selects, validates and saves defaults. Usage summarizes local spend and offers manual quota refresh. Checks shows local readiness and explicit attestation preflight. No Colab lease management.
+Team selects, validates and saves defaults. Usage summarizes local spend and offers manual quota refresh. Checks shows local readiness and explicit gateway/default attestation preflight. It does not verify each selected model. No Colab lease management.
 
 Install the opt-in companion with `agy-bridge ui setup`. Use `ui status` and `ui uninstall` for inspection and removal. The directory defaults to `~/.gemini/config/plugins/agy-bridge-ui/`. An explicit `--plugin-dir` takes priority over `AGY_BRIDGE_UI_PLUGIN_DIR`. The plugin starts the installing Python interpreter with `-m agy_bridge.cli.main mcp-serve --enable-ui`.
 

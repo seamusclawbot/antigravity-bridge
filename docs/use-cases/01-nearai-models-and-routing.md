@@ -4,6 +4,9 @@
 
 A long build log and an architecture review call for different models. Use Method 1 to switch the whole Antigravity session. Use Method 2 to keep Gemini in charge and send a specialist just the relevant excerpt.
 
+> In **Team**, browse cached NEAR AI models by source in [Assistant v1.1](14-lightweight-side-pane-ui.md).
+> Distinguish `NEAR AI · TEE-hosted` from `NEAR AI · Cloud proxy` before routing. The label alone cannot verify a request.
+
 ## Prompt vs. Automated Work Quick Reference
 
 | What the user actually prompts (1–2 lines) | Everything `agy-bridge` automates behind the scenes (so the user doesn't have to) |

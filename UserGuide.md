@@ -1,7 +1,7 @@
 # User Guide: Antigravity Bridge (`agy-bridge`) — NEAR AI, Local & Multi-Peer Models in Antigravity (CLI, IDE & Desktop App)
 
 A practical guide to running **Antigravity CLI (`agy`)**, **Antigravity IDE**,
-and **Antigravity Desktop App** against **NEAR AI Cloud** (v2.0 `agy-bridge`,
+and **Antigravity Desktop App** against **NEAR AI Cloud** (`agy-bridge`,
 with backwards-compatible `nearai-agy` / `./nearai_agy.py` shims) as well as
 universal provider presets (`ollama`, `mlx`, `lmstudio`, `llama-server`,
 `openrouter`, `openai`, `anthropic`), Google Colab GPUs, Grok, Codex, and Claude Code.
@@ -10,8 +10,8 @@ universal provider presets (`ollama`, `mlx`, `lmstudio`, `llama-server`,
 - **Time to first launch:** about two minutes.
 - **Companion docs:** [`ArchitectureGuide.md`](ArchitectureGuide.md) explains how
   the tool works internally, testing strategy, and architecture; [`docs/USE_CASE_MATRIX.md`](docs/USE_CASE_MATRIX.md)
-  tracks all 13 prompt-first playbooks under [`docs/use-cases/`](docs/use-cases/)
-  (`01`–`13`) and the [26-episode YouTube walkthrough series](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ).
+  tracks all 14 prompt-first playbooks under [`docs/use-cases/`](docs/use-cases/)
+  (`01`–`14`) and the [27-episode YouTube walkthrough series](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ) (Ep 00–25 available, Ep 26 Planned).
 
 > [!TIP]
 > **60-Second Out-of-the-Box Start (Zero Learning Curve):**
@@ -29,6 +29,18 @@ universal provider presets (`ollama`, `mlx`, `lmstudio`, `llama-server`,
 > segment — see [§10](#10-turning-this-into-a-short-video).
 
 ---
+
+## Antigravity Bridge Assistant (v1.1 in v2.3.0)
+
+1. **Install and open.** Run `agy-bridge ui setup`, then check `agy-bridge ui status --json` for missing files. If you move or remove the installing interpreter or venv, install the bridge in the replacement environment and run `agy-bridge ui setup --force` there to refresh the wrapper. Invoke `open_agy_bridge_assistant` in Antigravity Desktop App or IDE.
+2. **Build a Team.** Choose Swarm for routing preferences or Council for concurrent review by 2–4 distinct callable models. Search by ID, provider, host or source. Source labels distinguish NEAR AI TEE-hosted and cloud proxy routes, self-hosted models and Codex subscriptions. Codex is Swarm-only. Local labels such as **OAuth login** and **Key set** cannot confirm remote authentication, entitlement or balance. TEE-only filters by catalog eligibility and cannot verify execution.
+3. **Review Usage.** Group local ledger entries by `peer` or `model` over `24h`, `7d` or `30d`. Local savings are estimates. Check missing records and unpriced usage before interpreting totals as complete. Refresh quota manually for provider-reported limits, separate from local spend and subscription availability. The saved `budget_target_usd` is advisory. For a hard per-session SpendFuse, launch e.g. `agy-bridge run swarm-budget --max-spend-usd 2.0`.
+4. **Run Checks.** Inspect local readiness first. Explicitly request gateway/default attestation preflight (`ui_attestation_check`) to fetch evidence. Optional `verify_crypto` requests cryptographic checks. Retrieval alone, failure or unavailable evidence leaves execution unverified. This preflight does not verify each selected model.
+5. **Save and attach.** Save records defaults for the chosen mode. **Attach** uses `updateModelContext` to share the validated selection. Inspect the context pill before sending. Editing or saving can leave the attached context stale. Use **Clear**, then **Reattach** and confirm the new pill. Nothing sends a prompt or starts a Swarm or Council automatically. DLP preferences express intent and require enforcement on the execution path.
+
+Run `agy-bridge ui uninstall` to remove the companion. It retains `~/.config/nearai-agy/ui_state.json` (schema `1`). Close the pane and delete only that file if you want to discard both modes’ defaults. Preferences are UI-scoped until Assistant v2 adds CLI and skill consumption.
+
+For a custom build, trusted operators can supply `agy-bridge mcp-serve --enable-ui --ui-html PATH` or set `AGY_BRIDGE_UI_HTML` (UTF-8, maximum 10 MiB). For terminal-only work use `agy-bridge doctor --swarm`, `agy-bridge ledger` and `agy-bridge quota`. Manage Colab leases through the CLI. See [playbook 14](docs/use-cases/14-lightweight-side-pane-ui.md).
 
 ## 1. Why NEAR AI with `agy`?
 

@@ -4,6 +4,10 @@
 
 A subscription can cover a second opinion through a signed-in CLI. A direct API session uses a separate key and can screen outbound requests through the bridge. Choose the route before sharing any context.
 
+> In [Assistant v1.1](14-lightweight-side-pane-ui.md), peer sign-in indicators show only local configuration or credential presence. Codex is Swarm-only.
+> They cannot confirm remote authentication, entitlement, balance or successful inference.
+> Saved or attached DLP preferences express intent. Check that the runtime route enforces DLP before sharing code.
+
 ## Prompt vs. Automated Work Quick Reference
 
 | What the user actually prompts (1–2 lines) | Everything `agy-bridge` automates behind the scenes (so the user doesn't have to) |

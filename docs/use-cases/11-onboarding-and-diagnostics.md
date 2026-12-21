@@ -4,6 +4,19 @@
 
 Start with a working client and a known model. Antigravity Bridge deploys in transparent Python standard-library source so every developer and every AI tool can inspect exactly what it does—and a plain-English prompt to Antigravity can run the initial setup for you. If a request fails, check local token limits, test the model directly, then test streaming through the proxy. Expand to a profile only when you need to compare failures.
 
+## [Assistant v1.1](14-lightweight-side-pane-ui.md) · Check local readiness
+
+> Can I open the Assistant and check my setup without contacting quota providers?
+
+The opt-in `agy-bridge-ui` plugin opens in an `aux_pane` via `open_agy_bridge_assistant` in Antigravity Desktop App (verified on `2.42.0`) and IDE (verified on `2.8.0`). Terminal-only users (`agy` CLI `1.6.1` tested) can manage the plugin and run diagnostics without a graphical pane.
+
+```sh
+agy-bridge ui setup
+agy-bridge ui status
+```
+
+Setup pins the Python interpreter. After moving the interpreter or virtual environment, run `agy-bridge ui setup --force` from the new environment. Use **Checks** for local readiness without quota probes or Colab lease operations. Network attestation requires explicit action. Remove the plugin with `agy-bridge ui uninstall`.
+
 ## Prompt vs. Automated Work Quick Reference
 
 | What the user actually prompts (1–2 lines) | Everything `agy-bridge` automates behind the scenes (so the user doesn't have to) |

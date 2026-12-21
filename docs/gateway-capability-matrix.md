@@ -2,6 +2,8 @@
 
 **Sources checked:** Gateway OpenAPI at `https://cloud-api.near.ai/api-docs/openapi.json`, gateway base `https://cloud-api.near.ai/v1`, and local implementation. Checked 2026-11-13/14. This document distinguishes documented behavior from local observations; presence of an attestation field is not verification.
 
+The [Assistant Checks tab](use-cases/14-lightweight-side-pane-ui.md) runs an explicit gateway/default attestation preflight through `ui_attestation_check`. It does **not** verify every selected model individually.
+
 | Capability | Status | Notes |
 |---|---|---|
 | Model discovery | Documented/observed | `GET /v1/models`; local catalog handling also merges provider/privacy metadata where available. |

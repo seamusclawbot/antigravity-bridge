@@ -42,3 +42,25 @@ for f in bin/nearai-* examples/*.sh; do bash -n "$f"; done
 - **Never** commit API keys, JWTs, private keys, raw live attestation responses, or personal `/Users/<name>` / `/home/<name>` paths.
 - `tests/test_secret_hygiene.py` runs automatically in CI to catch accidental credential or personal-path leaks.
 - For security vulnerabilities, **do not open a public issue** — follow the private reporting instructions in [`SECURITY.md`](SECURITY.md).
+
+## Verify the Assistant
+
+Use Node 22 and the project Python environment. From the repository root run
+
+```sh
+cd ui && npm ci
+npm run typecheck && npm run build
+npx playwright install chromium
+export CHROME_EXECUTABLE_PATH=playwright
+npm run test:e2e
+npm run test:e2e -- --require-browser
+npm run screenshots -- --require-browser
+cd ..
+git diff --exit-code -- src/agy_bridge/resources/assistant.html
+```
+
+Normal E2E skips when Chromium is missing. Strict E2E fails and is required for release verification. Inspect the six sanitized fixture captures in `docs/assets/assistant/`. Include intentional tracked HTML changes with frontend edits and repeat the build on a clean checkout to check drift.
+
+Follow the [CI dist-test job](.github/workflows/ci.yml) to install the wheel in a fresh environment outside the checkout. With disposable configuration, check the installed logo and read `ui://agy-bridge/assistant.html` over stdio with UI enabled. Confirm the MIME type and packaged content.
+
+Repeat the [live acceptance checks](docs/plans/LIGHTWEIGHT_GUI_MCP_APP_ACCEPTANCE_TESTS.md) in both Desktop App and IDE. Record versions, plugin lifecycle, pane rendering, stale attachment recovery and manual probe behavior separately from mocked browser results.

@@ -607,6 +607,21 @@ In `v2.2.0`, `src/agy_bridge/` adds opt-in `/swarm` coordination primitives and 
 - **Sidecar-Locked Worktree/Session Ledger (`src/agy_bridge/core/ledger.py`):** Serializes concurrent appends via a persistent `LEDGER_PATH.lock` sidecar (`fcntl.flock`), caches process-local git worktree/branch metadata lazily, and preserves full backwards compatibility with v1/v2 entries.
 - **Unified Quota Telemetry & Advisory Colab Leases (`src/agy_bridge/core/quota.py`, `src/agy_bridge/peers/colab.py`):** Probes sanctioned CLIs under a shared monotonic deadline with honest `null` reporting on failure/unsupported plans, reset-aware snapshot diffing, and advisory local `colab_leases.json` locks (`expired_unverified` never auto-deletes remote VMs).
 
+## 19. Antigravity Bridge Assistant (MCP App Side Pane)
 
+The companion starts `mcp-serve --enable-ui` over stdio. Invoking `open_agy_bridge_assistant` gives the host initial state and a reference to `ui://agy-bridge/assistant.html`. The host reads the resource as `text/html;profile=mcp-app` and renders it in the `aux_pane`.
 
+| enable_ui | enable_swarm_tools | Additions to the base server |
+| --- | --- | --- |
+| false | false | None |
+| false | true | `quota_status` and `semantic_search` |
+| true | false | Assistant resource, opener and seven app tools |
+| true | true | Both sets |
 
+The seven tools are `ui_team_state`, `ui_team_validate`, `ui_team_save`, `ui_usage_summary`, `ui_quota_refresh`, `ui_readiness` and `ui_attestation_check`. Hosts use `visibility: ["app"]` for presentation only. The server validates every call independently of host filtering. Quota refresh and gateway/default evidence retrieval require explicit actions. Attach updates model context without sending a message.
+
+A sandboxed opaque-origin iframe runs the self-contained page. CSP starts with `default-src 'none'` and allows inline scripts and styles by build-generated hashes. The page uses no external assets, direct network access or `localStorage`. Trusted operators can replace the packaged page with UTF-8 HTML up to 10 MiB. Explicit `--ui-html` takes precedence over `AGY_BRIDGE_UI_HTML`, then the bundled default. Neither override enables the UI.
+
+The server stores UI defaults in schema `1` of `~/.config/nearai-agy/ui_state.json`. Writers serialize, compare `expected_revision` with the current global revision and reject stale saves. A successful write increments the revision once and atomically replaces the file. Reload after a conflict before retrying.
+
+The wheel packages the prebuilt `src/agy_bridge/resources/assistant.html` and companion logo installed as `assets/logo.svg`. Python runs on the standard library alone. Development in `ui/` uses TypeScript and Vite for the single-file build and Playwright for strict Chromium E2E and sanitized screenshot capture.

@@ -4,6 +4,23 @@ All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - Unreleased
+
+### Added
+
+- Antigravity Bridge Assistant (v1.1 contract) with Team, Usage and Checks. The wheel ships self-contained HTML and the plugin logo (`assets/logo.svg`). Manage the companion with `agy-bridge ui {setup,status,uninstall}` or use `mcp-serve --enable-ui`. Configuration output via `--print-config` forwards an explicit trusted `--ui-html` override when enabled.
+- [UC14](docs/use-cases/14-lightweight-side-pane-ui.md), reconciled coverage matrix and six reproducible sanitized screenshots from `ui/scripts/capture_screenshots.mjs`.
+
+### Compatibility and safeguards
+
+Default MCP, CLI and existing plugins remain unchanged. Schema `1` of `ui_state.json` stores UI-only preferences. Explicit Attach updates context without sending prompts. App visibility grants no authority. The server validates calls independently. Quota refresh and gateway/default preflight are manual. Evidence cannot certify every model. DLP depends on runtime enforcement and the advisory budget leaves hard per-session limits to SpendFuse.
+
+### Gate R1 verification
+
+[Recorded acceptance](docs/plans/LIGHTWEIGHT_GUI_MCP_APP_ACCEPTANCE_TESTS.md) includes Python `347 passed, 1 skipped, 4 subtests passed`, strict Chromium E2E 7/7 and CI `50687144853` (6/6 green). Live pane acceptance passed on Antigravity Desktop App `2.42.0` and IDE `2.8.0`, with `agy` CLI `1.6.1` for management.
+
+Known non-blocking wording issue — `ui_team_validate` emits `"Swarm · 1 models"` for one model.
+
 ## [2.2.0] - 2026-12-20
 
 ### Added

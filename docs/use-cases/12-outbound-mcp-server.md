@@ -4,6 +4,21 @@
 
 You’re reviewing a patch in another editor and want to check the route, screen a prompt or ask several models for feedback. Register the bridge once and call the same three tools from your MCP client.
 
+## [Assistant v1.1](14-lightweight-side-pane-ui.md) · Choose what the MCP server exposes
+
+> How can I open the Assistant in my editor and keep swarm tools optional?
+
+| Flags for `agy-bridge mcp-serve` | Exposed tools and resources |
+| --- | --- |
+| Default (no flags) | 3 base tools |
+| `--enable-swarm-tools` | Base plus 2 swarm tools (5 total) |
+| `--enable-ui` | Base plus `open_agy_bridge_assistant` and 7 tools with `visibility: ["app"]` (11 total), plus `ui://agy-bridge/assistant.html` |
+| `--enable-swarm-tools --enable-ui` | Union of both sets (13 tools, no duplicates) and the same UI resource |
+
+In a compatible host, invoke `open_agy_bridge_assistant` to open the pane. Host visibility controls presentation only. The server validates requests independently of host filtering.
+
+Use the bundled HTML unless a trusted operator supplies an override via `--ui-html PATH` or `AGY_BRIDGE_UI_HTML` with UI enabled. The file must be UTF-8 HTML within the 10 MiB limit.
+
 ## Prompt vs. Automated Work Quick Reference
 
 | What the user actually prompts (1–2 lines) | Everything `agy-bridge` automates behind the scenes (so the user doesn't have to) |

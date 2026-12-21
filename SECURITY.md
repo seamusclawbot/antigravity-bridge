@@ -68,3 +68,13 @@ pytest -q
 ```
 
 The first command collects evidence only. The second intentionally fails closed when authoritative verification is unavailable.
+
+## Assistant UI security
+
+The host uses `visibility: ["app"]` as a presentation hint only. The server treats callers as untrusted and validates every call independently. Model listings expose public catalog metadata only. Local credential-presence labels cannot establish remote authentication, entitlement, balance or successful inference. Responses exclude credentials, environment variables, raw probe output and ledger paths.
+
+Only explicit **Attach** shares validated preferences through `updateModelContext`. The pane never calls `sendMessage`. Check the context pill after edits. A saved or attached DLP preference expresses intent. Enforcement depends on the actual execution path.
+
+Quota refresh and gateway/default attestation preflight require explicit action. Evidence retrieval and optional cryptographic checks do not verify each selected model or prove individual request execution.
+
+Treat `--ui-html` and `AGY_BRIDGE_UI_HTML` as trusted operator controls. They replace the executable page. Use only reviewed files under your control. The UTF-8 and 10 MiB limits provide no assurance of trust.

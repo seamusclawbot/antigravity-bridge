@@ -4,6 +4,8 @@
 
 From the repository root, with UI dependencies and the browser harness installed, run `cd ui && npm run test:e2e`. For strict execution, run `cd ui && npm run test:e2e -- --require-browser` from the repository root. A missing browser fails the strict run and skips the normal run. Use mocked host events, catalog, auth, ledger, quota and evidence for deterministic results.
 
+Run `cd ui && npm run screenshots` from the repository root to generate the six sanitized documentation screenshots in `docs/assets/assistant/`.
+
 For a quick manual check in an Antigravity test profile with the UI plugin enabled, invoke `open_agy_bridge_assistant`. Toggle the host theme, search for Codex, select it with a catalog model and switch from Swarm to Council. Return to Swarm, attach once and edit the selection. Inspect the context pill, Usage and Checks before closing and reopening the pane. Leave the prompt unsent. Exercise persistence only in a disposable profile.
 
 ## AT-1 Launch & Theme

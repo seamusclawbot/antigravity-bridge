@@ -4,6 +4,9 @@
 
 A model already running on your laptop or a spare workstation can handle development tasks. Connect Antigravity to the server and match the client’s token limits to the loaded model.
 
+> Look for `Local / Self-hosted ($0)` in **Team** and **Usage** in [Assistant v1.1](14-lightweight-side-pane-ui.md).
+> This group includes LAN servers. Selecting a model grants no network access. Explicitly pass `--allow-lan` for LAN routing.
+
 ## Prompt vs. Automated Work Quick Reference
 
 | What the user actually prompts (1–2 lines) | Everything `agy-bridge` automates behind the scenes (so the user doesn't have to) |

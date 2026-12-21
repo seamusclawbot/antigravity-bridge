@@ -4,6 +4,9 @@
 
 Gemini keeps changing the retry delay, but the same test still fails. Give another model the evidence without the proposed fix. Use a test to decide which explanation fits.
 
+> Before prompting, switch between **Swarm** and **Council** in the [Assistant v1.1](14-lightweight-side-pane-ui.md) **Team** tab.
+> Use **Attach** for a second opinion, inspect the context pill and send the failing test yourself. Attach never sends a prompt.
+
 ## Prompt vs. Automated Work Quick Reference
 
 | What the user actually prompts (1–2 lines) | Everything `agy-bridge` automates behind the scenes (so the user doesn't have to) |

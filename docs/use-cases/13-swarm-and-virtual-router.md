@@ -6,6 +6,16 @@ When running multi-agent `/swarm` sessions in Antigravity, you often need two di
 
 `antigravity-bridge` rides 100% on native Antigravity `/swarm`—it does not duplicate message boards, schedulers, worktrees, or `@monitor`. All swarm-specific features and router profiles are opt-in so default orchestrator sessions pay zero extra prompt or MCP schema overhead.
 
+## [Assistant v1.1](14-lightweight-side-pane-ui.md) · Prepare a Swarm prompt
+
+> Which peers should check the router change before I start a swarm?
+
+In **Team**, select **Swarm** and choose peers. **Save** writes UI-scoped defaults to `~/.config/nearai-agy/ui_state.json` (schema `1`). Automatic CLI and skill consumption is deferred to Assistant v2.
+
+Explicit **Attach** calls `updateModelContext`. Editing the current team can leave the attached context stale even after saving. **Clear** the old context, **Reattach** and inspect the pill. Attach never calls `sendMessage`, submits a prompt or launches a swarm or council.
+
+Start `/swarm` yourself or launch the virtual router as described below. Assistant v1.1 does not manage Colab leases. Keep using `agy-bridge colab lease`.
+
 ## Prompt vs. Automated Work Quick Reference
 
 | What the user actually prompts (1–2 lines) | Everything `agy-bridge` automates behind the scenes (so the user doesn't have to) |

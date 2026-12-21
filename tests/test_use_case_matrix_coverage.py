@@ -147,7 +147,7 @@ class TestUseCaseMatrixCoverage(unittest.TestCase):
 
     def test_all_use_case_playbooks_linked_and_present(self) -> None:
         on_disk = sorted(p.name for p in USE_CASES_DIR.glob("*.md"))
-        self.assertGreaterEqual(len(on_disk), 12)
+        self.assertGreaterEqual(len(on_disk), 14)
         matrix_links = sorted(set(re.findall(r"\(use-cases/([0-9a-z-]+\.md)\)", self.matrix_text)))
         self.assertEqual(matrix_links, on_disk)
         for name in on_disk:

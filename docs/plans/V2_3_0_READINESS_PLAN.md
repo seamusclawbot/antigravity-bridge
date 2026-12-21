@@ -31,8 +31,8 @@ The release makes the bridge's existing capabilities discoverable through a ligh
 | :---: | :--- | :---: |
 | **R0** | Release decisions, scope & approved execution plan | **Done** |
 | **R1** | Product hardening, packaging, CI, matrix tests & live host acceptance | **Done** |
-| **R2** | UC14, documentation, screenshots & launch copy | Pending |
-| **R3** | Episode 26 script approval, production preparation & render handoff | Pending |
+| **R2** | UC14, documentation, screenshots & launch copy | **Done** |
+| **R3** | Episode 26 script approval, production preparation & render handoff | **Next** |
 | **R4** | MP4 verification, Unlisted upload, metadata staging & URL sync | Pending |
 | **R5** | Version bump, verification, CI, tag, release & public launch | Pending |
 
@@ -175,8 +175,8 @@ git diff --check
 
 #### R2.1 — New Playbook: UC14
 
-- [ ] Create `docs/use-cases/14-lightweight-side-pane-ui.md` — **Choose Your AI Team, Check Usage and Attach Preferences in Antigravity**.
-- [ ] Lead with a realistic developer prompt, a screenshot and a short happy path. Include prerequisites, expected results, trust boundaries, recovery steps and related playbooks.
+- [x] Create `docs/use-cases/14-lightweight-side-pane-ui.md` — **Choose Your AI Team, Check Usage and Attach Preferences in Antigravity**.
+- [x] Lead with a realistic developer prompt, a screenshot and a short happy path. Include prerequisites, expected results, trust boundaries, recovery steps and related playbooks.
 
 | Flow | Prompt-First Entry Point | Required Coverage |
 | :--- | :--- | :--- |
@@ -189,12 +189,12 @@ git diff --check
 
 #### R2.2 — `docs/USE_CASE_MATRIX.md` Reconciliation
 
-- [ ] Update the release baseline to `v2.3.0`, trust table, plugin inventory, UI resource, CLI command ownership and **14-playbook** index.
-- [ ] Assign primary ownership of `ui setup`, `ui status`, `ui uninstall` and `open_agy_bridge_assistant` to UC14.
-- [ ] Assign all seven app tools to UC14 — `ui_team_state`, `ui_team_validate`, `ui_team_save`, `ui_usage_summary`, `ui_quota_refresh`, `ui_readiness`, `ui_attestation_check`.
-- [ ] Cross-reference UC12 for MCP exposure, `ui://agy-bridge/assistant.html`, flag combinations and protocol boundaries. Cross-reference UC11 for installation and diagnostics.
-- [ ] Update Section 4C to the **27-Episode Blueprint**. Add Episode 26 as **Planned** with UC14 ownership and accurate related links.
-- [ ] Raise the minimum playbook baseline from `12` to `14` in `tests/test_use_case_matrix_coverage.py:129`. Preserve on-disk/index equality and backlink assertions.
+- [x] Update the release baseline to `v2.3.0`, trust table, plugin inventory, UI resource, CLI command ownership and **14-playbook** index.
+- [x] Assign primary ownership of `ui setup`, `ui status`, `ui uninstall` and `open_agy_bridge_assistant` to UC14.
+- [x] Assign all seven app tools to UC14 — `ui_team_state`, `ui_team_validate`, `ui_team_save`, `ui_usage_summary`, `ui_quota_refresh`, `ui_readiness`, `ui_attestation_check`.
+- [x] Cross-reference UC12 for MCP exposure, `ui://agy-bridge/assistant.html`, flag combinations and protocol boundaries. Cross-reference UC11 for installation and diagnostics.
+- [x] Update Section 4C to the **27-Episode Blueprint**. Add Episode 26 as **Planned** with UC14 ownership and accurate related links.
+- [x] Raise the minimum playbook baseline from `12` to `14` in `tests/test_use_case_matrix_coverage.py:129`. Preserve on-disk/index equality and backlink assertions.
 
 #### R2.3 — Existing Playbooks
 
@@ -206,7 +206,7 @@ git diff --check
 | **Callout** | `01` Models & Routing · `04` Debugging · `06` Local/LAN · `09` Subscriptions & DLP | Short contextual UC14 link and relevant source, privacy or workflow caveat. |
 | **Unchanged** | `02` Colab/Hugging Face Lab · `08` Private Non-Chat Utilities | Preserve existing content. No Assistant expansion. |
 
-- [ ] Update all **seven Primary** and **four Callout** playbooks. Verify command examples against the parser and avoid duplicating the entire UC14 tutorial.
+- [x] Update all **seven Primary** and **four Callout** playbooks. Verify command examples against the parser and avoid duplicating the entire UC14 tutorial.
 
 #### R2.4 — Nine Core Documents & Acceptance Records
 
@@ -222,24 +222,24 @@ git diff --check
 | `docs/gateway-capability-matrix.md` | Add the P2 Assistant cross-link and distinguish gateway preflight from per-model evidence. |
 | `docs/VIDEO_SCRIPT.md` | Clearly archive the historical script or refresh its active navigation to the current series and UC14. |
 
-- [ ] Reconcile `docs/plans/LIGHTWEIGHT_GUI_MCP_APP_V1_SPEC.md` with contract `v1.1`. Preserve historical context and add the actual verified host versions from R1.
-- [ ] Replace stale “no `test:e2e` script yet” text at `docs/plans/LIGHTWEIGHT_GUI_MCP_APP_ACCEPTANCE_TESTS.md:5` with current normal/strict commands and recorded coverage.
-- [ ] Capture **Team, Usage and Checks in both App and IDE** using disposable, sanitized data. Remove account identifiers, paths, keys, private prompts and sensitive ledger details.
-- [ ] Store six optimized screenshots under a consistent tracked documentation asset directory. Supply meaningful alt text and use representative images in README and UC14.
+- [x] Reconcile `docs/plans/LIGHTWEIGHT_GUI_MCP_APP_V1_SPEC.md` with contract `v1.1`. Preserve historical context and add the actual verified host versions from R1.
+- [x] Replace stale “no `test:e2e` script yet” text at `docs/plans/LIGHTWEIGHT_GUI_MCP_APP_ACCEPTANCE_TESTS.md:5` with current normal/strict commands and recorded coverage.
+- [x] Capture **Team, Usage and Checks in both App and IDE** using disposable, sanitized data. Remove account identifiers, paths, keys, private prompts and sensitive ledger details.
+- [x] Store six optimized screenshots under a consistent tracked documentation asset directory. Supply meaningful alt text and use representative images in README and UC14.
 
 #### R2.5 — Dedicated GPT-6.3 Astra Deliverable: Reddit Release Note & Launch Posts
 
-- [ ] Delegate a standalone, engaging **Reddit Release Note / Announcement Post** in `docs/youtube-series/LAUNCH_POSTS.md`. Lead with the problem of choosing a team and understanding cost without leaving Antigravity.
-- [ ] Introduce the new `agy-bridge-ui` App/IDE plugin with a concrete choose → check → attach example and a short installation/opening path.
-- [ ] Tell the **complete Version 2 story (`v2.0`–`v2.3.0`)** in accessible language, including all of the following capability groups.
+- [x] Delegate a standalone, engaging **Reddit Release Note / Announcement Post** in `docs/youtube-series/LAUNCH_POSTS.md`. Lead with the problem of choosing a team and understanding cost without leaving Antigravity.
+- [x] Introduce the new `agy-bridge-ui` App/IDE plugin with a concrete choose → check → attach example and a short installation/opening path.
+- [x] Tell the **complete Version 2 story (`v2.0`–`v2.3.0`)** in accessible language, including all of the following capability groups.
   - Modular stdlib-only `agy-bridge`, dynamic frontier refresh, Two-Layer DLP, council and diff-review workflows.
   - `connect` presets, Codex/Claude/Grok peers, private TEE vision, search and transcription.
   - Outbound stdio MCP, unified quota visibility and per-session `SpendFuse`.
   - Native `/swarm` helpers and the multi-upstream Virtual Router alongside the new Assistant.
-- [ ] Include accurate provider costs, subscription limits, local-model trade-offs, TEE evidence boundaries, manual probes, attachment behavior and advisory budget semantics.
-- [ ] Replace stale `275+` claims with verified contemporaneous test counts. Refresh the numbers again at R5 and distinguish Chromium tests from live host acceptance.
-- [ ] Refresh the **GitHub Release**, **NEAR AI Discord**, **Show HN** and **four-post X thread** for their respective audiences. Archive v2.2.0 copy and preserve v2.1.0 history.
-- [ ] Review all drafts for technical accuracy, community relevance, working links and transparent limitations. Keep publication pending through R5.
+- [x] Include accurate provider costs, subscription limits, local-model trade-offs, TEE evidence boundaries, manual probes, attachment behavior and advisory budget semantics.
+- [x] Replace stale `275+` claims with verified contemporaneous test counts. Refresh the numbers again at R5 and distinguish Chromium tests from live host acceptance.
+- [x] Refresh the **GitHub Release**, **NEAR AI Discord**, **Show HN** and **four-post X thread** for their respective audiences. Archive v2.2.0 copy and preserve v2.1.0 history.
+- [x] Review all drafts for technical accuracy, community relevance, working links and transparent limitations. Keep publication pending through R5.
 
 #### Gate R2 Verification Commands
 
@@ -259,8 +259,8 @@ git diff --exit-code a6c47ac -- docs/use-cases/02-colab-hugging-face-lab.md docs
 git diff --check
 ```
 
-- [ ] Parser-check every new or materially changed CLI example without executing real provider requests. Inspect rendered Markdown, relative links, screenshot alt text and historical count exceptions.
-- [ ] Record an Astra documentation review against the product truth table and resolve material discrepancies before R3.
+- [x] Parser-check every new or materially changed CLI example without executing real provider requests. Inspect rendered Markdown, relative links, screenshot alt text and historical count exceptions.
+- [x] Record an Astra documentation review against the product truth table and resolve material discrepancies before R3.
 
 ### Gate R3 — YouTube Series Expansion (Ep 26) — Two-Step With Mandatory Human Script Approval
 

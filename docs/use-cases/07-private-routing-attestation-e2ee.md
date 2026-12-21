@@ -4,6 +4,14 @@
 
 Before sending a patch for review, check which models can receive it, what evidence the gateway returns and how the request travels. If your project requires proof of enclave execution, stop before sharing the patch.
 
+## [Assistant v1.1](14-lightweight-side-pane-ui.md) · Check evidence before sharing a patch
+
+> Does this team qualify for TEE routing, and what can I verify before sending code?
+
+**Team** and **Checks** show TEE eligibility. Explicitly run `ui_attestation_check` to fetch network evidence for the gateway/default preflight. Optional `verify_crypto` checks the evidence cryptographically. Treat failed or unavailable checks as unresolved.
+
+Even a valid gateway quote cannot verify every selected model individually or prove execution of a specific request. Expect `overall: unverified` until upstream verification contracts exist. The `private` profile still fails closed by default.
+
 ## Prompt vs. Automated Work Quick Reference
 
 | What the user actually prompts (1–2 lines) | Everything `agy-bridge` automates behind the scenes (so the user doesn't have to) |

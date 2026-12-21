@@ -4,6 +4,14 @@
 
 A rate limit on one model can interrupt a working session. Keep a compatible backup ready. If the whole provider is down, start a separate session on a reachable endpoint.
 
+## [Assistant v1.1](14-lightweight-side-pane-ui.md) · Check quota before switching routes
+
+> Can I retry this model, or should I switch providers?
+
+Opening **Usage** makes no quota probe. Click **Refresh quota** for provider-reported limits. Treat `Unavailable` or `Unsupported` as unknown quota. Local ledger spend tells you neither the remaining allowance nor whether a subscription works.
+
+For a temporary limit, use the retry or proxy failover steps below. For a provider outage, start a new session on a reachable alternate endpoint.
+
 ## Prompt vs. Automated Work Quick Reference
 
 | What the user actually prompts (1–2 lines) | Everything `agy-bridge` automates behind the scenes (so the user doesn't have to) |
