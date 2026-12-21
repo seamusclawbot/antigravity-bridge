@@ -1,19 +1,15 @@
 # v2.3.0 — Antigravity Bridge Assistant
 
-**Draft — Pending Gate R5**
-
-The v2.3.0 release tag URL is pending Gate R5. Ep 26 is planned. Update the Python counts if the Gate R2 full suite changes them and refresh all counts at Gate R5 before publishing.
-
-## 1. GitHub Release (`v2.3.0` Draft)
+## 1. GitHub Release (`v2.3.0`)
 
 ### v2.3.0 — Antigravity Bridge Assistant
 
 - **Team, Usage and Checks** bring reviewer selection, spend history and readiness into an opt-in App/IDE pane. The v1.1 contract stores UI preferences in `ui_state.json` (schema `1`). Only explicit **Attach** updates conversation context. You send the prompt.
 - **Install and manage** with `agy-bridge ui {setup,status,uninstall}`. The wheel bundles self-contained HTML and `assets/logo.svg`. For manual MCP integration, use `mcp-serve --enable-ui` with an optional trusted `--ui-html` override.
 - **Know the limits.** Quota and gateway attestation probes are manual. Hardware evidence remains `overall: unverified` pending upstream verification contracts. UI budget and DLP preferences express intent. Runtime controls include a per-session SpendFuse.
-- **Try [UC14](https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/14-lightweight-side-pane-ui.md)** in the [14-playbook Use-Case Matrix](https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md). The [27-episode series](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ) starts with [Ep 00](https://youtu.be/trCqh86R9NE) and concludes with Ep 26 (Planned).
+- **Try [UC14](https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/use-cases/14-lightweight-side-pane-ui.md)** in the [14-playbook Use-Case Matrix](https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md). The [27-episode series](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ) starts with [Ep 00](https://youtu.be/trCqh86R9NE) and concludes with [Ep 26](https://youtu.be/UsvspOwGE_Q).
 
-**Gate R1.5 verification**
+**Release verification**
 
 - Offline Python suite — 347 passed, 1 skipped, 4 subtests passed
 - Strict mocked-host Chromium E2E — 7/7 (AT-1–AT-7)
@@ -94,9 +90,9 @@ Independent, unofficial MIT project. No affiliation with or endorsement by Googl
 
 3/4 Quota and gateway checks run on request. Hardware TEE evidence remains unverified. The pane’s budget target is advisory. For a hard cap on one proxy session, use `--max-spend-usd`.
 
-4/4 Explore 14 playbooks or start with Ep 00. Ep 26 is planned. Independent, unofficial MIT project with no Google or NEAR AI affiliation or endorsement.
+4/4 Explore 14 playbooks, start with Ep 00, or watch Ep 26. Independent, unofficial MIT project with no Google or NEAR AI affiliation or endorsement.
 https://github.com/seamusclawbot/antigravity-bridge
-https://youtu.be/trCqh86R9NE
+https://youtu.be/UsvspOwGE_Q
 
 ---
 
