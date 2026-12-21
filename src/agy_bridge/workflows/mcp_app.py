@@ -273,10 +273,11 @@ def _validate(args, catalog):
         warnings.append("External models may receive unredacted data.")
     summary = dict(selected_count=len(panel), tee_eligible_count=count, tee_hosted_count=count, models=trust,
                    attestation_status="unchecked")
+    noun = "model" if len(panel) == 1 else "models"
     return dict(valid=not errors, errors=errors, warnings=warnings, enforcement_note=NOTE,
                 panel=panel, trust_summary=summary,
                 attachment=None if errors else dict(values, mode=mode, panel=panel),
-                attachment_label=f"{mode.title()} · {len(panel)} models")
+                attachment_label=f"{mode.title()} · {len(panel)} {noun}")
 
 
 def _usage(args):

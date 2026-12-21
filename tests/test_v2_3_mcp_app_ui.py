@@ -352,6 +352,13 @@ def test_team_sources(call, monkeypatch):
     assert call("ui_team_state", search="Codex · Sub")["models"] == [codex]
 
 
+def test_swarm_attachment_label(call):
+    single = call("ui_team_validate", mode="swarm", panel=["private"])
+    pair = call("ui_team_validate", mode="swarm", panel=["private", "codex:gpt-6.3-astra"])
+    assert single["attachment_label"] == "Swarm · 1 model"
+    assert pair["attachment_label"] == "Swarm · 2 models"
+
+
 def test_peer_policy(call):
     panel = ["private", "codex:gpt-6.3-astra"]
     council = call("ui_team_validate", mode="council", panel=panel)
