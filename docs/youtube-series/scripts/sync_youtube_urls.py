@@ -112,7 +112,7 @@ def sync_matrix(playlist_url: str, episodes: dict[str, str], dry_run: bool) -> b
             raise RuntimeError(f"Failed to match {uc_id} row in {MATRIX_PATH.relative_to(REPO_ROOT)}")
 
     if _is_real_url(playlist_url, kind="playlist"):
-        pl_line = f"> **YouTube Series Playlist:** [Complete 27-Episode Walkthrough]({playlist_url})  \n"
+        pl_line = f"> **YouTube Series Playlist:** [Complete 27-Episode Walkthrough]({playlist_url})<br>\n"
         if "YouTube Series Playlist:" in new:
             new = re.sub(
                 r"^> \*\*YouTube Series Playlist:\*\* .*?\n",

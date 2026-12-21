@@ -167,4 +167,4 @@ Uninstall removes owned files including `assets/logo.svg` and prunes empty direc
 
 | Episode | Topic | Status |
 |---|---|---|
-| 26 | Choose Your AI Team & Check Usage in Antigravity App & IDE | Planned |
+| 26 | Choose Your AI Team & Check Usage in Antigravity App & IDE | [Watch Ep 26](https://youtu.be/UsvspOwGE_Q) |

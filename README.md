@@ -109,7 +109,7 @@ NEAR AI currently lists ~65 models and updates its catalog frequently, while Ant
 | Document | Read it when you want… |
 |---|---|
 | [`UserGuide.md`](UserGuide.md) | step-by-step onboarding, CLI/IDE/App workflows, Method 2 subagents, and troubleshooting |
-| [📺 27-Episode YouTube Series](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ) | 2–3 minute prompt-first walkthroughs for 14 playbooks (Ep 00–25 available, Ep 26 Planned) |
+| [📺 27-Episode YouTube Series](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ) | 2–3 minute prompt-first walkthroughs for all 14 Use Cases (`Ep 00`–`Ep 26`) |
 | [`docs/USE_CASE_MATRIX.md`](docs/USE_CASE_MATRIX.md) | living Use-Case & Command Coverage Matrix (`UC01`–`UC14`, full CLI/profile/plugin/MCP reconciliation, 27-episode series tracker) |
 | [`docs/use-cases/`](docs/use-cases/) | 14 prompt-first Use Case playbooks (`01`–`14`) with concrete developer prompts, commands, and trust/cost boundaries |
 | [`ExecutiveBrief.md`](ExecutiveBrief.md) | a one-page overview of private TEE coding, guarantees, and deployment modes |

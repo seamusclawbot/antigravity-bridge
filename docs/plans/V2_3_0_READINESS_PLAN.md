@@ -314,16 +314,16 @@ git diff --check
 
 **STOP — Terminal render handoff:** Record the approved production state and hand off `./docs/youtube-series/scripts/render_pending.sh --only 26` for local execution. Resume at R4 when the MP4 exists.
 
-### Gate R4 — Verify Ep 26 MP4, Upload Unlisted, Stage Comment Drafts & Two-Way URL Sync
+### Gate R4 — Verify Ep 26 MP4, Upload Unlisted, Stage Comment Drafts & Two-Way URL Sync *(Completed 2026-12-21)*
 
-- [ ] **R4.1** Locate the rendered Ep 26 MP4. Use `ffprobe` to verify playable video/audio streams, duration, resolution and frame rate. Watch the complete result with sound.
-- [ ] Check narration alignment, opening/closing frames, readable pane text, transitions, thumbnail, chapter markers and absence of credentials, personal paths, private conversations or account details.
-- [ ] **R4.2** Upload Ep 26 **Unlisted** to `@antigravity-bridge`, apply approved metadata and thumbnail, add it to the series playlist and verify playback.
-- [ ] **Do not flip Public before R5 pushes `main`.** Preserve all existing videos, recordings, playlist links and permanent URLs.
-- [ ] **R4.3** Record the new URL in the gitignored `docs/youtube-series/published_urls.json` through the authorized publishing workflow. Confirm ignore coverage before use and never stage the file.
-- [ ] Run `sync_youtube_urls.py` twice. Verify the second run produces no additional tracked changes, including when the playlist URL already exists.
-- [ ] Verify both directions — GitHub README/UserGuide/matrix/UC14 → Episode 26, and Episode 26 description → GitHub UC14, project and related playbooks.
-- [ ] **R4.4** Stage refreshed descriptions and pinned-comment drafts for `00`, `01`, `03`, `06`, `13`, `15`, `21`, `23`, `24`, `25`. Hold public edits until R5.
+- [x] **R4.1** Locate the rendered Ep 26 MP4. Use `ffprobe` to verify playable video/audio streams, duration, resolution and frame rate. Watch the complete result with sound.
+- [x] Check narration alignment, opening/closing frames, readable pane text, transitions, thumbnail, chapter markers and absence of credentials, personal paths, private conversations or account details.
+- [x] **R4.2** Upload Ep 26 **Unlisted** to `@antigravity-bridge`, apply approved metadata and thumbnail, add it to the series playlist and verify playback.
+- [x] **Do not flip Public before R5 pushes `main`.** Preserve all existing videos, recordings, playlist links and permanent URLs.
+- [x] **R4.3** Record the new URL in the gitignored `docs/youtube-series/published_urls.json` through the authorized publishing workflow. Confirm ignore coverage before use and never stage the file.
+- [x] Run `sync_youtube_urls.py` twice. Verify the second run produces no additional tracked changes, including when the playlist URL already exists.
+- [x] Verify both directions — GitHub README/UserGuide/matrix/UC14 → Episode 26, and Episode 26 description → GitHub UC14, project and related playbooks.
+- [x] **R4.4** Stage refreshed descriptions and pinned-comment drafts for `00`, `01`, `03`, `06`, `13`, `15`, `21`, `23`, `24`, `25`. Hold public edits until R5.
 
 ```bash
 set -euo pipefail
@@ -336,7 +336,7 @@ test "$FIRST_SYNC" = "$(git diff HEAD --binary | git hash-object --stdin)"
 git diff --check
 ```
 
-- [ ] Record playback evidence, Unlisted status, URL-sync results and outstanding publication actions in the baton without exposing unpublished URLs.
+- [x] Record playback evidence, Unlisted status, URL-sync results and outstanding publication actions in the baton without exposing unpublished URLs.
 
 ### Gate R5 — `v2.3.0` Version Bump, Rebuild/Validate, Full Verification, CI, Tag, Release, Flip Ep 26 Public & Launch
 
