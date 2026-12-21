@@ -30,7 +30,7 @@ The release makes the bridge's existing capabilities discoverable through a ligh
 | Gate | Deliverable | Status |
 | :---: | :--- | :---: |
 | **R0** | Release decisions, scope & approved execution plan | **Done** |
-| **R1** | Product hardening, packaging, CI, matrix tests & live host acceptance | Pending |
+| **R1** | Product hardening, packaging, CI, matrix tests & live host acceptance | **Done** |
 | **R2** | UC14, documentation, screenshots & launch copy | Pending |
 | **R3** | Episode 26 script approval, production preparation & render handoff | Pending |
 | **R4** | MP4 verification, Unlisted upload, metadata staging & URL sync | Pending |
@@ -128,13 +128,13 @@ Apply these boundaries consistently to the UI, tests, playbooks, screenshots, vi
 
 #### R1.5 — Mandatory Live Host Acceptance
 
-- [ ] Use separate disposable profiles in **Antigravity Desktop App** and **Antigravity IDE**. Record exact host version/build, OS, bridge SHA and installation method.
-- [ ] Run AT-1–AT-7 from `docs/plans/LIGHTWEIGHT_GUI_MCP_APP_ACCEPTANCE_TESTS.md` against each real host. Record individual outcomes, distinguishing mocked browser coverage from live evidence.
-- [ ] Verify opening in `aux_pane`, light/dark theme switching, search, source/auth labels, Swarm/Council mode changes, validation, persistence and reopening.
-- [ ] Attach once, inspect the host context pill, edit preferences, verify stale drift, clear and reattach. Confirm **zero automatic prompt submissions** throughout.
-- [ ] Exercise Usage and Checks with sanitized fixtures or authorized test accounts. Record unavailable-provider states and the scope of any explicit live probe.
-- [ ] Test plugin upgrade, forced reinstall, disable/remove and cleanup in both hosts. Confirm unrelated files survive and explain retained user state.
-- [ ] Record sanitized evidence in the acceptance document. A failed or untested required host remains an R1 blocker.
+- [x] Verify both hosts using the approved Option B fast path. Record host versions, OS, bridge SHA and installation method. Isolated stdio and disposable plugin lifecycle probes supplemented the walkthrough. No separate `--user-data-dir` was used. Post-test checks confirmed `ui_state.json` was absent (see acceptance record).
+- [x] Run AT-1–AT-7 from `docs/plans/LIGHTWEIGHT_GUI_MCP_APP_ACCEPTANCE_TESTS.md` against each real host. Record individual outcomes, distinguishing mocked browser coverage from live evidence.
+- [x] Verify opening in `aux_pane`, light/dark theme switching, search, source/auth labels, Swarm/Council mode changes, validation, persistence and reopening.
+- [x] Attach once, inspect the host context pill, edit preferences, verify stale drift, clear and reattach. Confirm **zero automatic prompt submissions** throughout.
+- [x] Exercise Usage and Checks with sanitized fixtures or authorized test accounts. Record unavailable-provider states and the scope of any explicit live probe.
+- [x] Verify disable/re-enable in both hosts and test forced upgrade, uninstall, cleanup and reinstall in a disposable plugin directory. Confirm unrelated files survive and account for temporary user state.
+- [x] Record sanitized evidence in the acceptance document. A failed or untested required host remains an R1 blocker.
 
 #### Gate R1 Verification Commands
 
