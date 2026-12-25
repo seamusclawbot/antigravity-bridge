@@ -5,15 +5,16 @@ from pathlib import Path
 
 from agy_bridge.peers import colab as colab_hf
 from agy_bridge.peers.nearai import PRO_PLUGIN_GLOBAL_DIR, _evaluate_attestation_route
-from .catalog import _extract_models
+from .catalog import _extract_models, load_catalog
 from .config import DEFAULT_GATEWAY, PROFILE_DIR, LAUNCHER_DIR, load_config, _validate_gateway_url
 from .quota import collect_quota_snapshot
 from .settings_sync import validate_custom_models_configured
+from .trust import compile_execution_plan
 
 
 def collect_swarm_readiness(
     *, offline=False, profile_name=None, include_quota: bool = True,
-    include_colab_leases: bool = True, launcher_dir=None, cfg=None,
+    include_colab_leases: bool = True, launcher_dir=None, cfg=None, catalog=None,
 ) -> dict:
     launcher_dir = launcher_dir or LAUNCHER_DIR
     if cfg is None and profile_name and not offline:
@@ -112,26 +113,80 @@ def collect_swarm_readiness(
             att_req = bool(profile_data.get("attestation_required"))
             preflight_res = None
             p_status = "ok"
+            if catalog is not None:
+                eff_catalog = catalog
+            else:
+                try:
+                    eff_catalog = load_catalog(cfg or {}, offline=True)
+                except (Exception, SystemExit):
+                    eff_catalog = {"models": []}
+            gw = _validate_gateway_url((cfg or {}).get("gateway_url") or DEFAULT_GATEWAY)
+            exec_plan = compile_execution_plan(
+                profile_data,
+                profile_name=profile_name,
+                catalog=eff_catalog,
+                offline=offline,
+                gateway_url=gw,
+                cfg=cfg,
+            )
+            if exec_plan.blocking_reasons:
+                p_status = "failed"
+                for reason in exec_plan.blocking_reasons:
+                    blocking.append(f"profile_check: {reason}")
             if att_req:
                 if offline:
-                    p_status = "skipped_offline"
+                    if p_status != "failed":
+                        p_status = "skipped_offline"
                     preflight_res = {"status": "skipped_offline"}
                 else:
-                    gw = _validate_gateway_url(cfg.get("gateway_url") or DEFAULT_GATEWAY)
-                    first_model = target_models[0] if target_models else ""
-                    gate = _evaluate_attestation_route(gateway=gw, model=first_model)
-                    preflight_res = gate
-                    if gate.get("failed"):
-                        p_status = "failed"
-                        blocking.append(
-                            f"profile_check: attestation_required preflight failed ({', '.join(gate['failed'])})"
-                        )
+                    tee_models: list[str] = []
+                    for r in exec_plan.routes:
+                        if (
+                            r.trust.execution_location == "provider_tee"
+                            and r.readiness != "unavailable"
+                            and r.physical_model
+                            and r.physical_model not in tee_models
+                        ):
+                            tee_models.append(r.physical_model)
+                    if not tee_models:
+                        tee_models = [target_models[0]] if target_models else [""]
+                    if len(tee_models) == 1:
+                        gate = _evaluate_attestation_route(gateway=gw, model=tee_models[0])
+                        preflight_res = gate
+                        if gate.get("failed"):
+                            p_status = "failed"
+                            blocking.append(
+                                f"profile_check: attestation_required preflight failed ({', '.join(gate['failed'])})"
+                            )
+                    else:
+                        route_gates: dict[str, dict] = {}
+                        failed_models: list[str] = []
+                        combined_failed: list[str] = []
+                        for phys_model in tee_models:
+                            gate = _evaluate_attestation_route(gateway=gw, model=phys_model)
+                            route_gates[phys_model] = gate
+                            if gate.get("failed"):
+                                p_status = "failed"
+                                failed_models.append(phys_model)
+                                for item in gate["failed"]:
+                                    if item not in combined_failed:
+                                        combined_failed.append(item)
+                                blocking.append(
+                                    f"profile_check: attestation_required preflight failed for {phys_model} ({', '.join(gate['failed'])})"
+                                )
+                        preflight_res = {
+                            "mode": "opt_in_attestation_route_check",
+                            "status": "fail_closed" if failed_models else "eligible",
+                            "failed": combined_failed,
+                            "models": route_gates,
+                        }
             profile_check = {
                 "profile": profile_name,
                 "path": str(profile_path) if profile_path else None,
                 "status": p_status,
                 "attestation_required": att_req,
                 "preflight": preflight_res,
+                "execution_plan": exec_plan.to_dict(),
             }
 
     ready = len(blocking) == 0

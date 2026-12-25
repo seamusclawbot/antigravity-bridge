@@ -39,6 +39,10 @@ Re-enable private routing only after: the credential is rotated; affected caches
 
 Retain sanitized summaries only: endpoint, timestamp, model/provider identifiers, correlation identifiers, boolean check results, status codes, and short redacted diagnostics. Apply the project's retention policy and securely delete temporary evidence. Never commit raw live gateway output.
 
+## Local artifact retention & disclosure
+
+Derivative local artifacts (`.agy_search_index.sqlite` raw code chunks, `usage_ledger.jsonl`, opt-in proxy debug logs, `ArtifactSink` reports / `ack.py` tiny-acks containing `path`/`worktree` metadata, catalog caches, `ui_state.json`, and `colab_leases.json`) follow the exclusions, permissions, disclosure caveats, and deletion procedures in [`docs/ARTIFACT_RETENTION_POLICY.md`](docs/ARTIFACT_RETENTION_POLICY.md).
+
 ## Verification contract blockers
 
 Independent verification still requires authoritative answers for:

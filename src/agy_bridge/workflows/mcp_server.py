@@ -1111,6 +1111,8 @@ class McpServer:
                 return self._error_response(req_id, _ERR_INVALID_PARAMS, "Missing tool 'name'")
             if not self.enable_swarm_tools and tool_name in _SWARM_TOOL_HANDLERS:
                 return self._error_response(req_id, _ERR_INVALID_PARAMS, f"Unknown tool: {tool_name}")
+            if not self.enable_ui and (tool_name == "open_agy_bridge_assistant" or tool_name.startswith("ui_")):
+                return self._error_response(req_id, _ERR_INVALID_PARAMS, f"Unknown tool: {tool_name}")
             handler = self.tool_handlers.get(tool_name)
             if handler is None:
                 return self._error_response(req_id, _ERR_INVALID_PARAMS, f"Unknown tool: {tool_name}")

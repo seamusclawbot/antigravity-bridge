@@ -13,6 +13,7 @@ from agy_bridge.core.ledger import load_ledger_entries, summarize_ledger, get_le
 from agy_bridge.core.privacy import DLP_MODES, scan_text_for_secrets
 from agy_bridge.core.quota import collect_quota_snapshot
 from agy_bridge.core.readiness import collect_swarm_readiness
+from agy_bridge.core.trust import ATTESTATION_STATES
 from agy_bridge.core.ui_state import (
     DEFAULT_UI_STATE, UiStateConflictError, load_ui_state, save_ui_mode_default,
     valid_id, validate_mode,
@@ -382,6 +383,58 @@ def _dispatch(name, args, default_gateway):
         raise
 
 
+def _format_open_fallback_summary(data: dict) -> str:
+    """Return a bounded, allowlisted plain-text summary safe for mobile/CLI fallback."""
+    raw_tab = data.get("initial_tab") if isinstance(data, dict) else None
+    tab = raw_tab if raw_tab in ("team", "usage", "checks") else "team"
+
+    readiness = data.get("readiness") if isinstance(data, dict) and isinstance(data.get("readiness"), dict) else {}
+    raw_selected = readiness.get("selected_count")
+    selected = raw_selected if (type(raw_selected) is int and raw_selected >= 0) else 0
+    raw_tee = readiness.get("tee_eligible_count")
+    tee_cnt = raw_tee if (type(raw_tee) is int and raw_tee >= 0) else 0
+    models_map = readiness.get("models") if isinstance(readiness.get("models"), dict) else None
+    if models_map:
+        ext_cnt = sum(1 for v in models_map.values() if v == "external")
+        local_cnt = sum(1 for v in models_map.values() if v == "local")
+    else:
+        ext_cnt = max(0, selected - tee_cnt)
+        local_cnt = 0
+    raw_att = readiness.get("attestation_status")
+    att_state = raw_att if (isinstance(raw_att, str) and raw_att in ATTESTATION_STATES) else "unchecked"
+
+    usage = data.get("usage") if isinstance(data, dict) and isinstance(data.get("usage"), dict) else {}
+    raw_calls = usage.get("calls")
+    calls = raw_calls if (type(raw_calls) is int and raw_calls >= 0) else 0
+    raw_spend = usage.get("spend_usd")
+    spend = float(raw_spend) if (type(raw_spend) in (int, float) and math.isfinite(raw_spend) and raw_spend >= 0) else 0.0
+
+    team = data.get("team") if isinstance(data, dict) and isinstance(data.get("team"), dict) else {}
+    mode = team.get("mode") if team.get("mode") in ("swarm", "council") else "swarm"
+    defaults = team.get("defaults") if isinstance(team.get("defaults"), dict) else {}
+    mode_defaults = defaults.get(mode) if isinstance(defaults.get(mode), dict) else {}
+    raw_target = mode_defaults.get("budget_target_usd")
+    if type(raw_target) in (int, float) and math.isfinite(raw_target) and raw_target >= 0:
+        target_str = f"${float(raw_target):.2f}"
+    else:
+        target_str = "unset"
+
+    if local_cnt > 0:
+        breakdown = f"{tee_cnt} TEE-eligible, {local_cnt} local, {ext_cnt} external"
+    else:
+        breakdown = f"{tee_cnt} TEE-eligible, {ext_cnt} external"
+    summary = (
+        f"Assistant opened on {tab}. "
+        f"Team: {selected} selected ({breakdown}; attestation: {att_state}). "
+        f"24h: {calls} calls, ${spend:.2f} recorded (advisory target: {target_str})."
+    )
+    if len(summary) > 320:
+        summary = summary[:317] + "..."
+    if scan_text_for_secrets(summary):
+        return f"Assistant opened on {tab}. Summary redacted."
+    return summary
+
+
 def _call(tool, args, *, default_gateway=None, **unused):
     schema = tool["inputSchema"]
     name = tool["name"]
@@ -401,7 +454,7 @@ def _call(tool, args, *, default_gateway=None, **unused):
     if data.get("valid") is False:
         message = "Team validation failed" if name.startswith("ui_team_") else message
     if name == OPEN and not failed:
-        message = f"Assistant opened on {data['initial_tab']}. {data['usage']['calls']} calls in 24h."
+        message = _format_open_fallback_summary(data)
     return dict(content=[dict(type="text", text=message)], structuredContent=data, isError=failed)
 
 
