@@ -1460,7 +1460,7 @@ def main(argv=None) -> int:
     p_run.add_argument("--allow-unverified", action="store_true",
                        help="explicitly bypass fail-closed attestation preflight on attestation_required profiles (keeps tee_only model filtering)")
     p_run.add_argument("--e2ee", action="store_true",
-                       help="enable opt-in E2EE v4 enclave encryption via GatewayProxy (requires nearai-inference-sdk>=0.4.0)")
+                       help="enable opt-in E2EE v4 enclave encryption via GatewayProxy (requires nearai-inference-sdk>=0.5.0)")
     p_run.add_argument("--e2ee-version", type=int, choices=[3, 4], default=None,
                        help="E2EE protocol version when --e2ee is active (default: profile or 4)")
     p_run.add_argument("--debug-proxy", action="store_true",
@@ -1721,7 +1721,7 @@ def main(argv=None) -> int:
     p_pro_exec.add_argument("--artifact-root", dest="artifact_root", metavar="DIR", default=None, help="restrict --out destination to DIR")
     p_pro_exec.add_argument("--stream", action="store_true", default=True, help="stream SSE output (default: True)")
     p_pro_exec.add_argument("--no-stream", dest="stream", action="store_false", help="buffer response and print all at once")
-    p_pro_exec.add_argument("--e2ee", action="store_true", help="enable opt-in E2EE v4 enclave encryption (requires nearai-inference-sdk>=0.4.0)")
+    p_pro_exec.add_argument("--e2ee", action="store_true", help="enable opt-in E2EE v4 enclave encryption (requires nearai-inference-sdk>=0.5.0)")
     p_pro_exec.add_argument("--e2ee-version", type=int, choices=[3, 4], default=4, help="E2EE protocol version (default: 4)")
     p_pro_exec.add_argument("--show-reasoning", action="store_true", help="stream reasoning_content deltas to stderr")
     p_pro_exec.add_argument("--reasoning-effort", dest="reasoning_effort", choices=["none", "low", "medium", "high"], default=None, help="optional reasoning effort hint (auto-stripped if rejected by model)")
@@ -2087,7 +2087,7 @@ def main(argv=None) -> int:
     p_connect = sub.add_parser(
         "connect",
         parents=[common],
-        help="connect a universal provider preset (ollama, mlx, lmstudio, llama-server, openrouter, openai, anthropic) to Antigravity",
+        help="connect a universal provider preset (ollama, mlx, lmstudio, llama-server, openrouter, openai, anthropic, grok) to Antigravity",
     )
     p_connect.add_argument("preset", choices=CONNECT_PRESET_NAMES, help="provider preset name")
     p_connect.add_argument("--url", help="override preset upstream OpenAI-compatible base URL")
@@ -2129,6 +2129,7 @@ def main(argv=None) -> int:
     p_grok_status = grok_sub.add_parser("status", parents=[common], help="inspect xAI OAuth/grok-cli, XAI_API_KEY, and grok peer plugin")
     p_grok_status.add_argument("--workspace", action="store_true", help="check workspace (.agents/plugins/grok)")
     p_grok_status.add_argument("--path", help="custom plugin directory to inspect")
+    p_grok_status.add_argument("--probe", action="store_true", help="opt-in live GET https://api.x.ai/v1/models check using XAI_API_KEY")
     p_grok_status.add_argument("--json", dest="json_out", action="store_true", help="emit status as JSON")
     p_grok_status.set_defaults(func=grok_peer.cmd_grok_status)
 

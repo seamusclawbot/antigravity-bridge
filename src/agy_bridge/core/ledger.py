@@ -30,6 +30,7 @@ from agy_bridge.core.config import (
     green,
     load_config,
 )
+from agy_bridge.core.providers import known_peers
 
 _LEDGER_WARN_LOCK = threading.Lock()
 _LEDGER_IO_LOCK = threading.Lock()
@@ -38,7 +39,7 @@ _WORKTREE_CACHE: dict[str, tuple[str | None, str | None]] = {}
 _LEDGER_DROPPED_RECORDS = 0
 _LAST_LEDGER_WARN_AT = 0.0
 
-KNOWN_PEERS = ("nearai", "grok", "local", "openrouter", "openai", "anthropic")
+KNOWN_PEERS = known_peers()
 
 # Conservative cloud workhorse baseline ($0.10/M prompt, $0.30/M completion) used to
 # estimate savings when requests run zero-cost on local/LAN peers (e.g. lobster, Ollama).
@@ -206,6 +207,7 @@ def record_ledger_entry(
     branch: str | None = None,
     attribution_source: str | None = None,
     virtual_model: str | None = None,
+    ttft_ms: int | None = None,
 ) -> dict[str, Any]:
     """Record an invocation transaction in the usage ledger (best-effort, never blocks on network)."""
     try:
@@ -266,6 +268,8 @@ def record_ledger_entry(
             entry["attribution_source"] = resolved_source
         if virtual_model is not None:
             entry["virtual_model"] = virtual_model
+        if ttft_ms is not None:
+            entry["ttft_ms"] = max(0, int(ttft_ms))
 
         line = json.dumps(entry) + "\n"
         with _ledger_lock(LEDGER_PATH):

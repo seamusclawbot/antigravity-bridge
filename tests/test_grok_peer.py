@@ -239,6 +239,173 @@ class TestGrokCliAndDoctorIntegration(unittest.TestCase):
         self.assertTrue(auth_unauth["oauth_cli"]["installed"])
         self.assertFalse(auth_unauth["oauth_cli"]["authenticated"])
 
+    def test_connect_grok_dry_run_and_origin_binding(self):
+        from agy_bridge.core import providers, router
+
+        grok_desc = providers.get_provider("grok")
+        self.assertIsNotNone(grok_desc)
+        assert grok_desc is not None
+        self.assertEqual(grok_desc.trusted_origin, ("https", "api.x.ai", 443))
+        self.assertIn("grok", router.TRUSTED_PRESET_ORIGINS)
+        self.assertEqual(
+            router.TRUSTED_PRESET_ORIGINS["grok"],
+            (("https", "api.x.ai", 443), "XAI_API_KEY", "https://api.x.ai/v1"),
+        )
+
+        buf = io.StringIO()
+        with (
+            mock.patch.dict("os.environ", {"XAI_API_KEY": "xai-dummy-dryrun"}, clear=False),
+            redirect_stdout(buf),
+        ):
+            rc = nearai_agy.main(
+                ["connect", "grok", "--model", "grok-4.7", "--dry-run", "--json"]
+            )
+        self.assertEqual(rc, 0)
+        plan = json.loads(buf.getvalue())
+        self.assertEqual(plan["peer"], "grok")
+        self.assertEqual(plan["upstream_url"], "https://api.x.ai/v1")
+        self.assertEqual(plan["default_model"], "grok-4.7")
+        self.assertTrue(plan["auth_configured"])
+
+    def test_local_status_includes_grok_env_key(self):
+        from agy_bridge.peers import local
+
+        with mock.patch.dict("os.environ", {"XAI_API_KEY": "xai-dummy-present"}, clear=False):
+            st_set = local.status()
+        self.assertIn("grok", st_set["env_keys"])
+        self.assertTrue(st_set["env_keys"]["grok"])
+
+        with mock.patch.dict("os.environ", {"XAI_API_KEY": ""}, clear=False):
+            st_unset = local.status()
+        self.assertIn("grok", st_unset["env_keys"])
+        self.assertFalse(st_unset["env_keys"]["grok"])
+
+    def test_grok_status_warns_on_missing_xai_prefix_without_leaking_key(self):
+        bad_key = "notxai-sensitive-placeholder-999"
+        buf = io.StringIO()
+        with (
+            mock.patch.dict("os.environ", {"XAI_API_KEY": bad_key}, clear=False),
+            mock.patch("grok_peer.shutil.which", return_value=None),
+            redirect_stdout(buf),
+        ):
+            rc = nearai_agy.main(["grok", "status", "--path", str(self.plugin_dir)])
+        self.assertEqual(rc, 0)
+        out = buf.getvalue()
+        self.assertIn("warning: XAI_API_KEY does not start with 'xai-'", out)
+        self.assertNotIn(bad_key, out)
+        self.assertNotIn("notxai-sensitive", out)
+
+        buf_json = io.StringIO()
+        with (
+            mock.patch.dict("os.environ", {"XAI_API_KEY": bad_key}, clear=False),
+            mock.patch("grok_peer.shutil.which", return_value=None),
+            redirect_stdout(buf_json),
+        ):
+            rc = nearai_agy.main(["grok", "status", "--path", str(self.plugin_dir), "--json"])
+        self.assertEqual(rc, 0)
+        raw_json = buf_json.getvalue()
+        self.assertFalse(json.loads(raw_json)["auth"]["api_key"]["prefix_valid"])
+        self.assertNotIn(bad_key, raw_json)
+
+    def test_grok_status_probe_mocked_ok_and_401(self):
+        import urllib.error
+
+        class _FakeResp:
+            def __init__(self, payload: dict):
+                self._b = json.dumps(payload).encode("utf-8")
+
+            def read(self, n: int = -1) -> bytes:
+                d = self._b if n < 0 else self._b[:n]
+                self._b = b"" if n < 0 else self._b[n:]
+                return d
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return None
+
+        # Default grok status (no --probe) makes zero network calls.
+        with (
+            mock.patch.dict("os.environ", {"XAI_API_KEY": "xai-dummy-probe"}, clear=False),
+            mock.patch("agy_bridge.peers.grok._NO_REDIRECT_OPENER.open") as open_mock,
+            redirect_stdout(io.StringIO()),
+        ):
+            rc = nearai_agy.main(["grok", "status", "--path", str(self.plugin_dir), "--json"])
+        self.assertEqual(rc, 0)
+        open_mock.assert_not_called()
+
+        # --probe OK filters non-chat models before counting.
+        ok_payload = {
+            "data": [
+                {"id": "grok-imagine-image"},
+                {"id": "grok-4.7"},
+                {"id": "grok-4"},
+            ]
+        }
+        buf_ok = io.StringIO()
+        with (
+            mock.patch.dict("os.environ", {"XAI_API_KEY": "xai-dummy-probe"}, clear=False),
+            mock.patch("agy_bridge.peers.grok._NO_REDIRECT_OPENER.open", return_value=_FakeResp(ok_payload)),
+            redirect_stdout(buf_ok),
+        ):
+            rc = nearai_agy.main(["grok", "status", "--path", str(self.plugin_dir), "--probe", "--json"])
+        self.assertEqual(rc, 0)
+        res_ok = json.loads(buf_ok.getvalue())
+        self.assertEqual(res_ok["probe"], {"ok": True, "chat_models_count": 2, "error": ""})
+
+        # --probe HTTP 401 returns redacted error without leaking key.
+        secret_key = "xai-dummy-401"
+        http_err = urllib.error.HTTPError(
+            "https://api.x.ai/v1/models", 401, f"Unauthorized ({secret_key})", {}, None
+        )
+        buf_401 = io.StringIO()
+        with (
+            mock.patch.dict("os.environ", {"XAI_API_KEY": secret_key}, clear=False),
+            mock.patch("agy_bridge.peers.grok._NO_REDIRECT_OPENER.open", side_effect=http_err),
+            redirect_stdout(buf_401),
+        ):
+            rc = nearai_agy.main(["grok", "status", "--path", str(self.plugin_dir), "--probe", "--json"])
+        self.assertEqual(rc, 0)
+        raw_401 = buf_401.getvalue()
+        res_401 = json.loads(raw_401)
+        self.assertFalse(res_401["probe"]["ok"])
+        self.assertEqual(res_401["probe"]["chat_models_count"], 0)
+        self.assertIn("401", res_401["probe"]["error"])
+        self.assertNotIn(secret_key, raw_401)
+
+    def test_grok_profile_validates_as_non_tee_general_policy(self):
+        from agy_bridge.core import router
+
+        profile_path = ROOT / "profiles" / "grok.json"
+        profile_data = router.load_router_profile_file(profile_path)
+        compiled = router.compile_router_profile(
+            profile_data,
+            env={"XAI_API_KEY": "xai-dummy-profile"},
+            offline=True,
+        )
+        self.assertFalse(compiled.attestation_required)
+        self.assertFalse(compiled.has_nearai_upstream)
+        self.assertFalse(compiled.has_e2ee_route)
+        self.assertGreaterEqual(len(compiled.route_table.active_routes), 1)
+        for route in compiled.route_table.active_routes.values():
+            self.assertEqual(route.policy, "general")
+            self.assertEqual(route.effective_trust, "external")
+            self.assertFalse(route.e2ee)
+            self.assertIsNone(route.prompt_price)
+            self.assertIsNone(route.completion_price)
+            self.assertFalse(route.free)
+
+        # Attempting to label a Grok route tee_required must fail compilation.
+        bad_profile = json.loads(json.dumps(profile_data))
+        bad_profile["routes"][0]["policy"] = "tee_required"
+        with self.assertRaises(ValueError):
+            router.compile_router_profile(
+                bad_profile,
+                env={"XAI_API_KEY": "xai-dummy-profile"},
+                offline=True,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

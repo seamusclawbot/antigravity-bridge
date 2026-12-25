@@ -27,10 +27,19 @@ import stat
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any, Optional
 
-from agy_bridge.core.config import VERSION
+from agy_bridge.attestation.evidence import redact_secrets
+from agy_bridge.core.config import (
+    MAX_API_RESPONSE_BYTES,
+    VERSION,
+    _NO_REDIRECT_OPENER,
+    _read_http_bounded,
+)
+from agy_bridge.peers.local import _filter_chat_capable_models
 
 GROK_PLUGIN_NAME = "grok"
 XAI_API_BASE_URL = "https://api.x.ai/v1"
@@ -249,6 +258,7 @@ def detect_grok_auth(
 
     raw_api_key = (environ.get(XAI_API_KEY_ENV) or "").strip()
     api_key_present = bool(raw_api_key)
+    prefix_valid = raw_api_key.startswith("xai-") if api_key_present else None
 
     if oauth_authenticated and api_key_present:
         preferred_mode = "dual"
@@ -274,15 +284,54 @@ def detect_grok_auth(
         "api_key": {
             "env_var": XAI_API_KEY_ENV,
             "present": api_key_present,
+            "prefix_valid": prefix_valid,
             "base_url": XAI_API_BASE_URL,
             "default_model": DEFAULT_GROK_MODEL,
+            "connect_command": "agy-bridge connect grok --dlp redact",
             "local_model_command": (
-                f"./nearai_agy.py local-model run --url {XAI_API_BASE_URL} "
-                f"--model {DEFAULT_GROK_MODEL} --context {DEFAULT_GROK_CONTEXT} "
-                f"--api-key-env {XAI_API_KEY_ENV} --target cli"
+                f"agy-bridge connect grok --api-key-env {XAI_API_KEY_ENV} --dlp redact"
             ),
         },
     }
+
+
+def probe_grok_api(
+    api_key: str,
+    *,
+    base_url: str = XAI_API_BASE_URL,
+    timeout: float = 6.0,
+) -> dict[str, Any]:
+    """Perform one bounded opt-in GET <base_url>/models check using ``api_key``."""
+    url = base_url.rstrip("/") + "/models"
+    headers = {
+        "Accept": "application/json",
+        "Accept-Encoding": "identity",
+        "Authorization": "Bearer " + api_key,
+    }
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
+            raw = _read_http_bounded(resp, MAX_API_RESPONSE_BYTES)
+        data = json.loads(raw.decode("utf-8"))
+        items = data.get("data") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            return {"ok": False, "chat_models_count": 0, "error": "unexpected /models response shape"}
+        chat_models = _filter_chat_capable_models(items)
+        return {"ok": True, "chat_models_count": len(chat_models), "error": ""}
+    except urllib.error.HTTPError as exc:
+        try:
+            exc.close()
+        except Exception:
+            pass
+        msg = redact_secrets(f"HTTP {exc.code}: {exc.reason}")
+        if api_key:
+            msg = msg.replace(api_key, "[REDACTED]")
+        return {"ok": False, "chat_models_count": 0, "error": msg[:200]}
+    except Exception as exc:
+        msg = redact_secrets(str(exc))
+        if api_key:
+            msg = msg.replace(api_key, "[REDACTED]")
+        return {"ok": False, "chat_models_count": 0, "error": msg[:200]}
 
 
 def render_grok_plugin_json(version: str = VERSION) -> str:
@@ -336,7 +385,7 @@ def render_grok_agents_rules() -> str:
         "- **Path B (API Key / Native Gateway):** Use `XAI_API_KEY` against `https://api.x.ai/v1` (OpenAI-compatible). "
         "Note that consumer SuperGrok / X Premium subscriptions do **not** automatically include free xAI Console API credits.\n"
         "- To chat directly in Antigravity (`agy`, IDE, or Desktop App) against `https://api.x.ai/v1`, route through "
-        "hardened `GatewayProxy` via `./nearai_agy.py local-model run --url https://api.x.ai/v1 --model grok-4 --api-key-env XAI_API_KEY`.\n\n"
+        "hardened `GatewayProxy` via `agy-bridge connect grok --dlp redact` (or `--strict-dlp` to block secret-bearing prompts).\n\n"
         "## 4. Wrapper Cost-Preservation Rule\n\n"
         "- When delegating multi-step Grok lookups or second-opinion reviews via `invoke_subagent` to `grok-live`, pass "
         "`Model: \"flash_lite\"` so the Antigravity wrapper stays lightweight while Grok performs the reasoning.\n"
@@ -403,14 +452,9 @@ def render_grok_second_opinion_skill() -> str:
         "        -H \"Content-Type: application/json\" \\\n"
         "        --json '{\"model\":\"grok-4\",\"messages\":[{\"role\":\"user\",\"content\":\"<sanitized prompt>\"}]}'\n"
         "    ```\n"
-        "  - Native Antigravity session routed through hardened `GatewayProxy`:\n"
+        "  - Native Antigravity session routed through hardened `GatewayProxy` (use `--strict-dlp` for stricter blocking):\n"
         "    ```bash\n"
-        "    ./nearai_agy.py local-model run \\\n"
-        "      --url https://api.x.ai/v1 \\\n"
-        "      --model grok-4 \\\n"
-        "      --context 131072 \\\n"
-        "      --api-key-env XAI_API_KEY \\\n"
-        "      --target cli\n"
+        "    agy-bridge connect grok --dlp redact\n"
         "    ```\n\n"
         "## Step 3: Synthesize Back to Antigravity\n\n"
         "Summarize Grok's response concisely alongside Gemini and NEAR AI findings, calling out "
@@ -493,6 +537,7 @@ def get_grok_status(
     home_dir: Optional[Path] = None,
     cli_binary: Optional[str] = None,
     probe_version: bool = True,
+    probe: bool = False,
 ) -> dict[str, Any]:
     """Collect read-only status for Grok auth paths (OAuth/CLI + XAI_API_KEY) and peer plugin."""
     auth = detect_grok_auth(
@@ -516,7 +561,7 @@ def get_grok_status(
         else []
     )
 
-    return {
+    result: dict[str, Any] = {
         "auth": auth,
         "external_cli_plugin": str(cli_plugin) if cli_plugin else None,
         "grok_plugin": {
@@ -527,6 +572,14 @@ def get_grok_status(
             "rules": rules_file.is_file(),
         },
     }
+    if probe:
+        environ = env if env is not None else os.environ
+        raw_api_key = (environ.get(XAI_API_KEY_ENV) or "").strip()
+        if raw_api_key:
+            result["probe"] = probe_grok_api(raw_api_key)
+        else:
+            result["probe"] = {"ok": False, "chat_models_count": 0, "error": f"{XAI_API_KEY_ENV} is not set"}
+    return result
 
 
 def print_grok_doctor_section(
@@ -572,6 +625,7 @@ def cmd_grok_status(args) -> int:
     st = get_grok_status(
         workspace=getattr(args, "workspace", False),
         custom_path=getattr(args, "path", None),
+        probe=bool(getattr(args, "probe", False)),
     )
     if getattr(args, "json_out", False):
         print(json.dumps(st, indent=2))
@@ -603,9 +657,19 @@ def cmd_grok_status(args) -> int:
 
     if api["present"]:
         print(f"  XAI_API_KEY      : {_green('set')} (endpoint: {api['base_url']})")
+        if api.get("prefix_valid") is False:
+            warn_msg = "warning: XAI_API_KEY does not start with 'xai-' (check console.x.ai key)"
+            print(f"                     {_yellow(warn_msg)}")
         print(f"                     bridge: {api['local_model_command']}")
     else:
         print(f"  XAI_API_KEY      : {_dim('not set')} (optional API key from console.x.ai; separate from SuperGrok/X Premium)")
+
+    if "probe" in st:
+        pr = st["probe"]
+        if pr.get("ok"):
+            print(f"  API probe        : {_green('ok')} ({pr.get('chat_models_count', 0)} chat model(s))")
+        else:
+            print(f"  API probe        : {_red('failed')} ({pr.get('error', 'unknown error')})")
 
     if plug["installed"]:
         print(

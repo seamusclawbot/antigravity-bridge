@@ -118,6 +118,7 @@ NEAR AI currently lists ~65 models and updates its catalog frequently, while Ant
 | [`docs/gateway-capability-matrix.md`](docs/gateway-capability-matrix.md) | confirmed Gateway endpoints, evidence semantics, and verification limits |
 | [`docs/verification-contract-answers.md`](docs/verification-contract-answers.md) | researched cryptographic verification specifications (TDX, NRAS, OHTTP, signatures) |
 | [`docs/verification-contract-questions.md`](docs/verification-contract-questions.md) | remaining upstream verification contract questions for NEAR AI |
+| [NEAR AI Stats](https://near.ai/stats) | live NEAR AI model uptime, latency, and throughput dashboard |
 | [`docs/LLM_SHRINKING_GUIDE.md`](docs/LLM_SHRINKING_GUIDE.md) | beginner-friendly guide to LLM sizing, quantization, `imatrix`, KV cache, LoRA, and edge shrinking |
 | [`docs/plans/COLAB_HF_MULTI_PEER_PLAN.md`](docs/plans/COLAB_HF_MULTI_PEER_PLAN.md) | multi-peer architecture & roadmap across NEAR AI, Colab/HF, local edge, and Grok |
 | [`docs/plans/V2_ANTIGRAVITY_BRIDGE_PLAN.md`](docs/plans/V2_ANTIGRAVITY_BRIDGE_PLAN.md) | v2.0 (`antigravity-bridge` / `agy-bridge`) clean-sheet architecture, fallback, DLP, council & peer roadmap |

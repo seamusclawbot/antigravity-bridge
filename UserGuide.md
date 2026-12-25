@@ -781,3 +781,4 @@ For a step-by-step walkthrough of quantization, `imatrix`, KV cache, and LoRA sh
 - NEAR AI: <https://near.ai> · API docs: <https://cloud-api.near.ai/docs>
 - Private inference (the source for §1.1): <https://docs.near.ai/cloud/private-inference>
 - Verification Center: <https://cloud.near.ai/verify>
+- Live model stats & uptime: <https://near.ai/stats>

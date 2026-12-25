@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "kind": "router",
+  "description": "Grok (xAI) direct API router profile (external non-TEE, XAI_API_KEY, pricing unknown)",
+  "attestation_required": false,
+  "upstreams": {
+    "grok": {
+      "preset": "grok",
+      "api_key_env": "XAI_API_KEY",
+      "upstream_timeout": 180
+    }
+  },
+  "routes": [
+    {
+      "virtual_model_id": "grok/grok-4.7",
+      "upstream": "grok",
+      "physical_model_id": "grok-4.7",
+      "policy": "general",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 262144,
+      "max_output_tokens": 32768,
+      "free": false,
+      "fallback_models": []
+    },
+    {
+      "virtual_model_id": "grok/grok-4",
+      "upstream": "grok",
+      "physical_model_id": "grok-4",
+      "policy": "general",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 131072,
+      "max_output_tokens": 32768,
+      "free": false,
+      "fallback_models": []
+    }
+  ],
+  "tiers": {
+    "pro": "grok/grok-4.7",
+    "flash": "grok/grok-4.7",
+    "flash_lite": "grok/grok-4"
+  },
+  "launch": {
+    "model": "grok/grok-4.7"
+  }
+}

@@ -1,4 +1,4 @@
-"""Optional NEAR AI E2EE v4 transport adapter backed by nearai-inference-sdk>=0.4.0.
+"""Optional NEAR AI E2EE v4 transport adapter backed by nearai-inference-sdk>=0.5.0.
 
 This module is strictly optional so core nearai_agy.py remains Python 3.9+
 stdlib-only. Install with:
@@ -17,8 +17,8 @@ from typing import Dict, Iterator, Optional, Tuple
 
 
 _INSTALL_HINT = (
-    "E2EE v4 requires optional package 'nearai-inference-sdk>=0.4.0' (Python 3.12+).\n"
-    "  Install with: pip install 'antigravity-bridge[e2ee]'  (or: pip install 'nearai-inference-sdk>=0.4.0')"
+    "E2EE v4 requires optional package 'nearai-inference-sdk>=0.5.0' (Python 3.12+).\n"
+    "  Install with: pip install 'antigravity-bridge[e2ee]'  (or: pip install 'nearai-inference-sdk>=0.5.0')"
 )
 
 E2EE_SUPPORTED_SUFFIXES = (
@@ -116,16 +116,20 @@ class E2EETransport:
         e2ee_version: int = 4,
         signing_algo: str = "ed25519",
         timeout: float = 120.0,
+        max_retries: int = 0,
     ):
         if not is_e2ee_available():
             raise E2EEUnavailableError(_INSTALL_HINT)
         if e2ee_version not in (3, 4):
             raise ValueError("e2ee_version must be 3 or 4, got: %r" % (e2ee_version,))
+        if isinstance(max_retries, bool) or not isinstance(max_retries, int) or max_retries < 0:
+            raise ValueError("max_retries must be a non-negative integer, got: %r" % (max_retries,))
         self.base_url = _validate_e2ee_url(base_url).rstrip("/")
         self._base_parts = urllib.parse.urlsplit(self.base_url)
         self.e2ee_version = int(e2ee_version)
         self.signing_algo = signing_algo
         self.timeout = float(timeout)
+        self.max_retries = max_retries
 
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(
@@ -269,8 +273,26 @@ class E2EETransport:
             status_code, content_type = await meta_fut
             return status_code, content_type, chunk_q, task
 
-        start_fut = asyncio.run_coroutine_threadsafe(_start_stream(), self._loop)
-        status_code, content_type, chunk_q, task = start_fut.result(timeout=req_timeout + 5.0)
+        # Opt-in retries apply ONLY before response headers arrive; never replay once
+        # status/headers or stream chunks have started.
+        attempts = self.max_retries + 1
+        last_exc: Optional[BaseException] = None
+        status_code = 0
+        content_type = ""
+        chunk_q = None
+        task = None
+        for attempt_idx in range(attempts):
+            start_fut = asyncio.run_coroutine_threadsafe(_start_stream(), self._loop)
+            try:
+                status_code, content_type, chunk_q, task = start_fut.result(timeout=req_timeout + 5.0)
+                last_exc = None
+                break
+            except Exception as exc:
+                last_exc = exc
+                if attempt_idx + 1 >= attempts:
+                    raise
+        if last_exc is not None:
+            raise last_exc
 
         def _iter_chunks() -> Iterator[bytes]:
             try:

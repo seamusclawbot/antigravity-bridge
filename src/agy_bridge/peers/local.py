@@ -37,6 +37,7 @@ from agy_bridge.core.config import (
     bold, cyan, die, dim, green, info, load_config, resolve_api_key, warn,
 )
 from agy_bridge.core.privacy import DEFAULT_DLP_MODE, normalize_dlp_mode
+from agy_bridge.core.providers import PROVIDERS, connect_presets
 from agy_bridge.core.launchers import (
     LAUNCH_TARGETS, TARGET_DISPLAY_NAMES, build_target_command,
     is_gui_target_running, resolve_target_executable,
@@ -45,8 +46,100 @@ from agy_bridge.core.proxy import GatewayProxy
 from agy_bridge.core.router import SpendFuse, _require_finite_decimal
 from agy_bridge.core.settings_sync import _clamp_token_limits, sync_custom_models
 
+_NON_CHAT_MODEL_TOKENS = (
+    "grok-imagine-image",
+    "grok-imagine-video",
+    "dall-e",
+    "whisper",
+    "tts-",
+    "text-embedding",
+    "embedding",
+    "rerank",
+    "moderation",
+    "omni-moderation",
+    "bge-",
+)
+
+_NON_CHAT_MODEL_TYPES = frozenset({
+    "image",
+    "video",
+    "audio",
+    "embedding",
+    "embeddings",
+    "rerank",
+    "moderation",
+    "tts",
+    "stt",
+    "transcription",
+})
+
+
+def _is_non_chat_metadata(item: dict) -> bool:
+    """Return True when explicit OpenAI-compatible model metadata excludes text/chat."""
+    out_mods = item.get("output_modalities")
+    if not out_mods:
+        arch = item.get("architecture")
+        if isinstance(arch, dict):
+            out_mods = arch.get("output_modalities")
+    if not out_mods:
+        out_mods = item.get("modalities")
+    if isinstance(out_mods, (list, tuple, set)) and out_mods:
+        norm_mods = {str(m).strip().lower() for m in out_mods if str(m).strip()}
+        if norm_mods and not (norm_mods & {"text", "chat"}):
+            return True
+
+    for key in ("type", "task", "mode", "model_type"):
+        val = item.get(key)
+        if isinstance(val, str) and val.strip().lower() in _NON_CHAT_MODEL_TYPES:
+            return True
+
+    caps = item.get("capabilities")
+    if isinstance(caps, dict):
+        if caps.get("chat") is False:
+            return True
+        if caps.get("completions") is False and caps.get("chat") is not True:
+            return True
+    return False
+
+
+def _filter_chat_capable_models(items: list[dict | str]) -> list[str]:
+    """Filter out non-chat media/embedding/rerank models while preserving order and deduplicating.
+
+    If filtering removes every valid model ID, falls back to the unfiltered deduplicated list
+    with a warning so custom local servers with unusual naming never break unexpectedly.
+    """
+    unfiltered: list[str] = []
+    filtered: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        if isinstance(item, dict):
+            mid = item.get("id")
+            if not isinstance(mid, str):
+                continue
+            clean = mid.strip()
+            meta_excluded = _is_non_chat_metadata(item)
+        elif isinstance(item, str):
+            clean = item.strip()
+            meta_excluded = False
+        else:
+            continue
+        if not clean or clean in seen:
+            continue
+        seen.add(clean)
+        unfiltered.append(clean)
+        low = clean.lower()
+        if meta_excluded or any(tok in low for tok in _NON_CHAT_MODEL_TOKENS):
+            continue
+        filtered.append(clean)
+
+    if unfiltered and not filtered:
+        warn("all %d discovered models matched non-chat filters; keeping unfiltered list" % len(unfiltered))
+        return unfiltered
+    return filtered
+
+
 def _discover_openai_models(base_url: str, api_key: str = "", timeout: int = 5) -> list[str]:
-    """Query GET <base_url>/models on an OpenAI-compatible server to auto-discover served model IDs."""
+    """Query GET <base_url>/models on an OpenAI-compatible server to auto-discover served chat model IDs."""
     url = base_url.rstrip("/") + "/models"
     headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
     if api_key:
@@ -58,14 +151,7 @@ def _discover_openai_models(base_url: str, api_key: str = "", timeout: int = 5) 
     items = data.get("data") if isinstance(data, dict) else None
     if not isinstance(items, list):
         return []
-    out: list[str] = []
-    seen = set()
-    for item in items:
-        mid = item.get("id") if isinstance(item, dict) else None
-        if isinstance(mid, str) and mid.strip() and mid.strip() not in seen:
-            seen.add(mid.strip())
-            out.append(mid.strip())
-    return out
+    return _filter_chat_capable_models(items)
 
 
 def _discover_ollama_models(base_url: str, api_key: str = "", timeout: int = 5) -> list[str]:
@@ -122,71 +208,7 @@ def _ollama_default_url() -> str:
     return f"{scheme}://{host_port}/v1"
 
 
-PROVIDER_PRESETS: dict[str, dict[str, object]] = {
-    "ollama": {
-        "default_url": "http://127.0.0.1:11434/v1",
-        "api_key_env": "",
-        "default_context": 32768,
-        "peer": "local",
-        "discovery": "ollama",
-        "force_strip_effort": False,
-        "description": "Local Ollama server (auto-discovers via /api/tags)",
-    },
-    "mlx": {
-        "default_url": "http://127.0.0.1:8080/v1",
-        "api_key_env": "",
-        "default_context": 32768,
-        "peer": "local",
-        "discovery": "openai",
-        "force_strip_effort": False,
-        "description": "Apple Silicon mlx_lm.server OpenAI-compatible endpoint",
-    },
-    "lmstudio": {
-        "default_url": "http://127.0.0.1:1234/v1",
-        "api_key_env": "",
-        "default_context": 32768,
-        "peer": "local",
-        "discovery": "openai",
-        "force_strip_effort": False,
-        "description": "LM Studio local OpenAI-compatible server",
-    },
-    "llama-server": {
-        "default_url": "http://127.0.0.1:8080/v1",
-        "api_key_env": "",
-        "default_context": 4096,
-        "peer": "local",
-        "discovery": "openai",
-        "force_strip_effort": False,
-        "description": "llama.cpp llama-server (local or LAN with --allow-lan, e.g. lobster)",
-    },
-    "openrouter": {
-        "default_url": "https://openrouter.ai/api/v1",
-        "api_key_env": "OPENROUTER_API_KEY",
-        "default_context": 131072,
-        "peer": "openrouter",
-        "discovery": "openai",
-        "force_strip_effort": False,
-        "description": "OpenRouter unified cloud gateway (OPENROUTER_API_KEY)",
-    },
-    "openai": {
-        "default_url": "https://api.openai.com/v1",
-        "api_key_env": "OPENAI_API_KEY",
-        "default_context": 131072,
-        "peer": "openai",
-        "discovery": "openai",
-        "force_strip_effort": False,
-        "description": "OpenAI API platform (OPENAI_API_KEY)",
-    },
-    "anthropic": {
-        "default_url": "https://api.anthropic.com/v1",
-        "api_key_env": "ANTHROPIC_API_KEY",
-        "default_context": 200000,
-        "peer": "anthropic",
-        "discovery": "openai",
-        "force_strip_effort": True,
-        "description": "Anthropic API / compatible gateway (ANTHROPIC_API_KEY)",
-    },
-}
+PROVIDER_PRESETS: dict[str, dict[str, object]] = connect_presets()
 
 CONNECT_PRESET_NAMES = tuple(PROVIDER_PRESETS.keys())
 
@@ -472,9 +494,11 @@ def _run_bridge_session(
         ) as proxy:
             env["AGY_LLM_GATEWAY_URL"] = proxy.gateway_url
             env["AGY_LLM_GATEWAY_API_KEY"] = proxy.session_token
-            for _var in ("NEAR_AI_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", api_key_env):
-                if _var:
-                    env.pop(_var, None)
+            scrub_vars = {p.api_key_env for p in PROVIDERS.values() if p.api_key_env}
+            if api_key_env:
+                scrub_vars.add(api_key_env)
+            for _var in scrub_vars:
+                env.pop(_var, None)
             try:
                 return subprocess.call(cmd, env=env)
             except KeyboardInterrupt:
@@ -504,7 +528,7 @@ def cmd_local_model_run(args) -> int:
 
 
 def cmd_connect(args) -> int:
-    """Connect a built-in provider preset (ollama, mlx, lmstudio, llama-server, openrouter, openai, anthropic)."""
+    """Connect a built-in provider preset (ollama, mlx, lmstudio, llama-server, openrouter, openai, anthropic, grok)."""
     preset = getattr(args, "preset", "") or ""
     try:
         cfg = resolve_connect_preset(preset, args)
@@ -531,9 +555,9 @@ name = "local"
 def status() -> dict[str, object]:
     """Return local/provider preset readiness without network calls."""
     env_keys = {
-        "openrouter": bool((os.environ.get("OPENROUTER_API_KEY") or "").strip()),
-        "openai": bool((os.environ.get("OPENAI_API_KEY") or "").strip()),
-        "anthropic": bool((os.environ.get("ANTHROPIC_API_KEY") or "").strip()),
+        pid: bool((os.environ.get(p.api_key_env) or "").strip())
+        for pid, p in PROVIDERS.items()
+        if p.connect_preset and p.api_key_env
     }
     return {
         "presets": list(CONNECT_PRESET_NAMES),

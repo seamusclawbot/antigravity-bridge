@@ -827,12 +827,15 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     self.end_headers()
                     deadline = time.monotonic() + MAX_PROXY_SSE_SECONDS
                     streamed = 0
+                    ttft_ms: Optional[int] = None
                     sse_tail = bytearray()
                     read_fn = getattr(resp, "read1", None) or resp.read
                     while time.monotonic() < deadline:
                         chunk = read_fn(4096)
                         if not chunk:
                             break
+                        if ttft_ms is None:
+                            ttft_ms = int((time.monotonic() - t0) * 1000)
                         streamed += len(chunk)
                         if streamed > MAX_PROXY_SSE_BYTES:
                             break
@@ -843,29 +846,33 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                         self.wfile.write(chunk)
                         self.wfile.flush()
                     sse_bytes = bytes(sse_tail)
-                    self._record_proxy_usage_sse(sse_bytes, meta)
+                    self._record_proxy_usage_sse(sse_bytes, meta, ttft_ms=ttft_ms)
                     if getattr(self.server, "spend_fuse", None) is not None:
                         self._capture_forward_usage(sse_bytes, meta, is_sse=True)
-                    self._debug_log({
+                    log_rec = {
                         "method": method, "path": self.path, "status": resp.status,
                         "sse_bytes": streamed, "ms": int((time.monotonic() - t0) * 1000), **meta,
-                    })
+                    }
+                    if ttft_ms is not None:
+                        log_rec["ttft_ms"] = ttft_ms
+                    self._debug_log(log_rec)
                 else:
                     data = _read_bounded_stream(
                         resp, MAX_PROXY_UPSTREAM_BODY, time.monotonic() + PROXY_UPSTREAM_TIMEOUT
                     )
+                    ttft_ms = int((time.monotonic() - t0) * 1000)
                     self.send_response(resp.status)
                     self.send_header("Content-Type", ct)
                     self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
                     self.wfile.write(data)
                     if method == "POST" and "application/json" in ct.lower():
-                        self._record_proxy_usage_json(data, meta)
+                        self._record_proxy_usage_json(data, meta, ttft_ms=ttft_ms)
                         if getattr(self.server, "spend_fuse", None) is not None:
                             self._capture_forward_usage(data, meta, is_sse=False)
                     self._debug_log({
                         "method": method, "path": self.path, "status": resp.status,
-                        "bytes": len(data), "ms": int((time.monotonic() - t0) * 1000), **meta,
+                        "bytes": len(data), "ms": ttft_ms, "ttft_ms": ttft_ms, **meta,
                     })
         except urllib.error.HTTPError as exc:
             try:
@@ -985,7 +992,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     break
         self._last_forward_usage = (ptok, ctok, used_model)
 
-    def _record_proxy_usage_json(self, data: bytes, meta: dict) -> None:
+    def _record_proxy_usage_json(self, data: bytes, meta: dict, *, ttft_ms: Optional[int] = None) -> None:
         peer = getattr(self.server, "ledger_peer", "")
         if not peer:
             return
@@ -1003,9 +1010,9 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         model = str(payload.get("model") or meta.get("model") or "").strip()
         if model and (ptok or ctok):
             caller = getattr(self.server, "ledger_caller", "") or "connect"
-            record_ledger_entry(model, ptok, ctok, caller=caller, peer=peer)
+            record_ledger_entry(model, ptok, ctok, caller=caller, peer=peer, ttft_ms=ttft_ms)
 
-    def _record_proxy_usage_sse(self, tail: bytes, meta: dict) -> None:
+    def _record_proxy_usage_sse(self, tail: bytes, meta: dict, *, ttft_ms: Optional[int] = None) -> None:
         peer = getattr(self.server, "ledger_peer", "")
         if not peer or not tail:
             return
@@ -1028,7 +1035,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 model = str(payload.get("model") or meta.get("model") or "").strip()
                 if model and (ptok or ctok):
                     caller = getattr(self.server, "ledger_caller", "") or "connect"
-                    record_ledger_entry(model, ptok, ctok, caller=caller, peer=peer)
+                    record_ledger_entry(model, ptok, ctok, caller=caller, peer=peer, ttft_ms=ttft_ms)
                 return
 
     def _decide_effort_retry(self, body_bytes: bytes, err_text: str):
@@ -1104,11 +1111,14 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 deadline = time.monotonic() + MAX_PROXY_SSE_SECONDS
                 streamed = 0
+                ttft_ms: Optional[int] = None
                 sse_tail = bytearray()
                 track_usage = getattr(self.server, "spend_fuse", None) is not None
                 for chunk in chunks:
                     if time.monotonic() >= deadline:
                         break
+                    if chunk and ttft_ms is None:
+                        ttft_ms = int((time.monotonic() - t0) * 1000)
                     streamed += len(chunk)
                     if streamed > MAX_PROXY_SSE_BYTES:
                         break
@@ -1120,10 +1130,13 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     self.wfile.flush()
                 if track_usage:
                     self._capture_forward_usage(bytes(sse_tail), meta, is_sse=True)
-                self._debug_log({
+                log_rec = {
                     "method": method, "path": self.path, "status": status,
                     "sse_bytes": streamed, "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
-                })
+                }
+                if ttft_ms is not None:
+                    log_rec["ttft_ms"] = ttft_ms
+                self._debug_log(log_rec)
             else:
                 buf = bytearray()
                 body_deadline = time.monotonic() + PROXY_UPSTREAM_TIMEOUT
@@ -1134,6 +1147,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                         raise _UpstreamBodyTooLarge()
                     buf.extend(chunk)
                 data = bytes(buf)
+                ttft_ms = int((time.monotonic() - t0) * 1000)
                 self.send_response(status)
                 self.send_header("Content-Type", ct)
                 self.send_header("Content-Length", str(len(data)))
@@ -1143,7 +1157,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     self._capture_forward_usage(data, meta, is_sse=False)
                 self._debug_log({
                     "method": method, "path": self.path, "status": status,
-                    "bytes": len(data), "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
+                    "bytes": len(data), "ms": ttft_ms, "ttft_ms": ttft_ms, **e2ee_meta,
                 })
         except _UpstreamBodyTooLarge:
             if not getattr(self, "_response_started", False):
@@ -1355,6 +1369,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         ctok: int,
         *,
         cost_usd: Optional[Decimal] = None,
+        ttft_ms: Optional[int] = None,
     ) -> None:
         if not (ptok or ctok):
             return
@@ -1369,6 +1384,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             session_id=session_id,
             virtual_model=plan.route.virtual_model_id,
             cost_usd=float(cost_usd) if cost_usd is not None else None,
+            ttft_ms=ttft_ms,
         )
 
     def _execute_single_attempt(
@@ -1443,10 +1459,13 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     self.end_headers()
                     sse_deadline = min(request_deadline, time.monotonic() + MAX_PROXY_SSE_SECONDS)
                     streamed = 0
+                    ttft_ms: Optional[int] = None
                     sse_tail = bytearray()
                     for chunk in chunks:
                         if time.monotonic() >= sse_deadline:
                             break
+                        if chunk and ttft_ms is None:
+                            ttft_ms = int((time.monotonic() - t0) * 1000)
                         streamed += len(chunk)
                         if streamed > MAX_PROXY_SSE_BYTES:
                             break
@@ -1455,14 +1474,18 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                             del sse_tail[: len(sse_tail) - 16384]
                         self.wfile.write(chunk)
                         self.wfile.flush()
-                    self._debug_log({
+                    log_rec = {
                         "method": "POST", "path": self.path, "status": status,
                         "sse_bytes": streamed, "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
-                    })
+                    }
+                    if ttft_ms is not None:
+                        log_rec["ttft_ms"] = ttft_ms
+                    self._debug_log(log_rec)
                     return {
                         "status": "ok",
                         "response_started": True,
                         "usage": _extract_usage_tokens(bytes(sse_tail), is_sse=True),
+                        "ttft_ms": ttft_ms,
                     }
                 buf = bytearray()
                 body_deadline = min(request_deadline, time.monotonic() + eff_timeout)
@@ -1473,6 +1496,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                         return {"status": "too_large", "error_msg": "Upstream response too large", "response_started": False, "usage": None}
                     buf.extend(chunk)
                 data = bytes(buf)
+                ttft_ms = int((time.monotonic() - t0) * 1000)
                 self.send_response(status)
                 self.send_header("Content-Type", ct)
                 self.send_header("Content-Length", str(len(data)))
@@ -1480,12 +1504,13 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(data)
                 self._debug_log({
                     "method": "POST", "path": self.path, "status": status,
-                    "bytes": len(data), "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
+                    "bytes": len(data), "ms": ttft_ms, "ttft_ms": ttft_ms, **e2ee_meta,
                 })
                 return {
                     "status": "ok",
                     "response_started": True,
                     "usage": _extract_usage_tokens(data, is_sse=False) if "application/json" in ct.lower() else None,
+                    "ttft_ms": ttft_ms,
                 }
             except (BrokenPipeError, ConnectionResetError):
                 return {"status": "client_disconnect", "response_started": getattr(self, "_response_started", False), "usage": None}
@@ -1524,12 +1549,15 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     self.end_headers()
                     sse_deadline = min(request_deadline, time.monotonic() + MAX_PROXY_SSE_SECONDS)
                     streamed = 0
+                    ttft_ms: Optional[int] = None
                     sse_tail = bytearray()
                     read_fn = getattr(resp, "read1", None) or resp.read
                     while time.monotonic() < sse_deadline:
                         chunk = read_fn(4096)
                         if not chunk:
                             break
+                        if ttft_ms is None:
+                            ttft_ms = int((time.monotonic() - t0) * 1000)
                         streamed += len(chunk)
                         if streamed > MAX_PROXY_SSE_BYTES:
                             break
@@ -1538,18 +1566,23 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                             del sse_tail[: len(sse_tail) - 16384]
                         self.wfile.write(chunk)
                         self.wfile.flush()
-                    self._debug_log({
+                    log_rec = {
                         "method": "POST", "path": self.path, "status": resp.status,
                         "sse_bytes": streamed, "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
-                    })
+                    }
+                    if ttft_ms is not None:
+                        log_rec["ttft_ms"] = ttft_ms
+                    self._debug_log(log_rec)
                     return {
                         "status": "ok",
                         "response_started": True,
                         "usage": _extract_usage_tokens(bytes(sse_tail), is_sse=True),
+                        "ttft_ms": ttft_ms,
                     }
                 data = _read_bounded_stream(
                     resp, MAX_PROXY_UPSTREAM_BODY, min(request_deadline, time.monotonic() + eff_timeout)
                 )
+                ttft_ms = int((time.monotonic() - t0) * 1000)
                 self.send_response(resp.status)
                 self.send_header("Content-Type", ct)
                 self.send_header("Content-Length", str(len(data)))
@@ -1557,12 +1590,13 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(data)
                 self._debug_log({
                     "method": "POST", "path": self.path, "status": resp.status,
-                    "bytes": len(data), "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
+                    "bytes": len(data), "ms": ttft_ms, "ttft_ms": ttft_ms, **e2ee_meta,
                 })
                 return {
                     "status": "ok",
                     "response_started": True,
                     "usage": _extract_usage_tokens(data, is_sse=False) if "application/json" in ct.lower() else None,
+                    "ttft_ms": ttft_ms,
                 }
         except urllib.error.HTTPError as exc:
             try:
@@ -1791,7 +1825,9 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                         if usage is not None:
                             ptok, ctok = usage
                             settled_cost = _compute_route_cost(cand_route, ptok, ctok)
-                            self._record_router_ledger(plan, ptok, ctok, cost_usd=settled_cost)
+                            self._record_router_ledger(
+                                plan, ptok, ctok, cost_usd=settled_cost, ttft_ms=outcome.get("ttft_ms")
+                            )
 
                         status_kind = outcome.get("status")
                         if status_kind == "ok":

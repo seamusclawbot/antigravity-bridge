@@ -35,6 +35,10 @@ from agy_bridge.core.privacy import (
     _is_tee_model,
     evaluate_router_fallback_allowed,
 )
+from agy_bridge.core.providers import (
+    PROVIDERS,
+    trusted_cloud_origins,
+)
 
 # ---------------------------------------------------------------------------
 # Constants & schema allowlists
@@ -43,8 +47,12 @@ from agy_bridge.core.privacy import (
 ROUTER_SCHEMA_VERSION = 1
 ROUTER_KIND = "router"
 
-LOCAL_PRESETS: frozenset[str] = frozenset({"ollama", "mlx", "lmstudio", "llama-server"})
-CLOUD_PRESETS: frozenset[str] = frozenset({"nearai", "openai", "anthropic", "grok", "openrouter"})
+LOCAL_PRESETS: frozenset[str] = frozenset(
+    pid for pid, p in PROVIDERS.items() if p.kind == "local"
+)
+CLOUD_PRESETS: frozenset[str] = frozenset(
+    pid for pid, p in PROVIDERS.items() if p.kind == "cloud"
+)
 ALL_PRESETS: frozenset[str] = LOCAL_PRESETS | CLOUD_PRESETS
 
 VALID_POLICIES: frozenset[str] = frozenset({"tee_required", "local_restricted", "general"})
@@ -53,34 +61,18 @@ VALID_TRANSPORT_CLASSES: frozenset[str] = frozenset({"loopback", "lan", "remote_
 
 # Official credential-to-origin bindings for built-in cloud presets.
 # Repo profiles may NEVER pair these env vars with arbitrary URLs.
-TRUSTED_PRESET_ORIGINS: dict[str, tuple[tuple[str, str, int], str, str]] = {
-    "openai": (("https", "api.openai.com", 443), "OPENAI_API_KEY", "https://api.openai.com/v1"),
-    "anthropic": (("https", "api.anthropic.com", 443), "ANTHROPIC_API_KEY", "https://api.anthropic.com/v1"),
-    "grok": (("https", "api.x.ai", 443), "XAI_API_KEY", "https://api.x.ai/v1"),
-    "openrouter": (("https", "openrouter.ai", 443), "OPENROUTER_API_KEY", "https://openrouter.ai/api/v1"),
-}
+TRUSTED_PRESET_ORIGINS: dict[str, tuple[tuple[str, str, int], str, str]] = trusted_cloud_origins()
 
 BOUND_KEY_ENV_TO_PRESET: dict[str, str] = {
     env_var: preset for preset, (_origin, env_var, _url) in TRUSTED_PRESET_ORIGINS.items()
 }
 
 DEFAULT_LOCAL_URLS: dict[str, str] = {
-    "ollama": "http://127.0.0.1:11434/v1",
-    "mlx": "http://127.0.0.1:8080/v1",
-    "lmstudio": "http://127.0.0.1:1234/v1",
-    "llama-server": "http://127.0.0.1:8080/v1",
+    pid: p.default_url for pid, p in PROVIDERS.items() if p.kind == "local"
 }
 
 PRESET_DEFAULT_PEER: dict[str, str] = {
-    "nearai": "nearai",
-    "openai": "openai",
-    "anthropic": "anthropic",
-    "grok": "grok",
-    "openrouter": "openrouter",
-    "ollama": "local",
-    "mlx": "local",
-    "lmstudio": "local",
-    "llama-server": "local",
+    pid: p.peer for pid, p in PROVIDERS.items()
 }
 
 # Offline fallback list of known NEAR AI TEE model IDs (lowercase), used ONLY when
@@ -90,8 +82,12 @@ KNOWN_TEE_MODELS_OFFLINE: frozenset[str] = frozenset({
     "qwen/qwen3.8-27b-abliterated",
     "deepseek-ai/deepseek-v4.1-flash-1017",
     "deepseek/deepseek-v4.1-flash-1017",
+    "deepseek-ai/deepseek-v4.1-flash-1214",
+    "deepseek-ai/deepseek-v4.1-flash-1214-abliterated",
     "z-ai/glm-5.3-flash",
     "moonshotai/kimi-k3",
+    "moonshotai/kimi-k3.1-pro",
+    "moonshotai/kimi-k3.1-pro-abliterated",
     "qwen/qwen3-vl-30b-a3b-instruct",
     "qwen/qwen3-embedding-0.6b",
     "qwen/qwen3-reranker-0.6b",
