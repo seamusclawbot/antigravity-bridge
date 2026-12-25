@@ -2091,7 +2091,7 @@ def main(argv=None) -> int:
     p_connect = sub.add_parser(
         "connect",
         parents=[common],
-        help="connect a universal provider preset (ollama, mlx, lmstudio, llama-server, openrouter, openai, anthropic, grok) to Antigravity",
+        help="connect a universal provider preset (ollama, mlx, lmstudio, llama-server, openrouter, openai, anthropic, grok, gemini) to Antigravity",
     )
     p_connect.add_argument("preset", choices=CONNECT_PRESET_NAMES, help="provider preset name")
     p_connect.add_argument("--url", help="override preset upstream OpenAI-compatible base URL")
@@ -2611,6 +2611,87 @@ def main(argv=None) -> int:
     p_priv_val.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow private/LAN HTTP upstreams for router profiles")
     p_priv_val.add_argument("--json", dest="json_out", action="store_true", help="emit validation result as JSON")
     p_priv_val.set_defaults(func=cmd_privacy)
+
+    def cmd_statusline(args) -> int:
+        from agy_bridge.workflows.statusline import (
+            INVALID_INPUT_LINE,
+            MAX_INPUT_BYTES,
+            render_statusline,
+            render_statusline_settings_snippet,
+        )
+
+        json_out = bool(getattr(args, "json_out", False))
+        if bool(getattr(args, "snippet", False)):
+            snippet = render_statusline_settings_snippet(
+                stack_with_default=bool(getattr(args, "stack_with_default", False))
+            )
+            print(json.dumps(snippet, indent=2))
+            return 0
+
+        def _emit_invalid() -> int:
+            if json_out:
+                print(json.dumps({"line": INVALID_INPUT_LINE, "fields": {"error": "invalid_input"}}))
+            else:
+                print(INVALID_INPUT_LINE)
+            return 0
+
+        payload: dict = {}
+        input_arg = getattr(args, "input", None)
+        if input_arg:
+            try:
+                p = Path(input_arg).expanduser()
+                with open(p, "rb") as fh:
+                    raw_bytes = fh.read(MAX_INPUT_BYTES + 1)
+                if len(raw_bytes) > MAX_INPUT_BYTES:
+                    return _emit_invalid()
+                parsed = json.loads(raw_bytes.decode("utf-8"))
+                if not isinstance(parsed, dict):
+                    return _emit_invalid()
+                payload = parsed
+            except (OSError, ValueError, UnicodeDecodeError):
+                return _emit_invalid()
+        elif not sys.stdin.isatty():
+            try:
+                raw_text = sys.stdin.read(MAX_INPUT_BYTES + 1)
+                if len(raw_text) > MAX_INPUT_BYTES:
+                    return _emit_invalid()
+                if raw_text.strip():
+                    parsed = json.loads(raw_text)
+                    if not isinstance(parsed, dict):
+                        return _emit_invalid()
+                    payload = parsed
+            except (OSError, ValueError, UnicodeDecodeError):
+                return _emit_invalid()
+
+        try:
+            result = render_statusline(
+                payload,
+                window=getattr(args, "window", "24h") or "24h",
+                cap_usd=getattr(args, "cap_usd", None),
+                max_width=getattr(args, "max_width", None),
+            )
+        except Exception:
+            return _emit_invalid()
+
+        if json_out:
+            print(json.dumps(result))
+        else:
+            print(result["line"])
+        return 0
+
+    p_statusline = sub.add_parser(
+        "statusline",
+        parents=[common],
+        help="zero-network live CLI statusLine widget (context %, quota, trust, spend, Colab leases)",
+    )
+    p_statusline.add_argument("--input", default=None, help="optional JSON payload file (otherwise reads stdin when piped)")
+    p_statusline.add_argument("--window", choices=("24h", "7d", "30d"), default="24h", help="ledger spend window (default: 24h)")
+    p_statusline.add_argument("--cap-usd", dest="cap_usd", type=float, default=None, help="optional advisory USD cap display")
+    p_statusline.add_argument("--max-width", dest="max_width", type=int, default=None, help="optional max line width override")
+    p_statusline.add_argument("--snippet", action="store_true", help="print settings.json statusLine snippet and exit")
+    p_statusline.add_argument("--stack-with-default", dest="stack_with_default", action="store_true", help="set stack_with_default=true in --snippet output")
+    p_statusline.add_argument("--json", dest="json_out", action="store_true", help="emit full {'line', 'fields'} JSON")
+    p_statusline.set_defaults(func=cmd_statusline)
 
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     run_passthrough_after_sep = None

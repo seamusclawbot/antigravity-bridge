@@ -22,6 +22,7 @@ class TestProviderRegistry(unittest.TestCase):
             "openai",
             "anthropic",
             "grok",
+            "gemini",
         }
         self.assertEqual(set(all_providers.keys()), expected_ids)
 

@@ -174,6 +174,22 @@ PROVIDERS: dict[str, ProviderDescriptor] = {
         connect_preset=True,
         description="Grok / xAI API platform (XAI_API_KEY, non-TEE)",
     ),
+    "gemini": ProviderDescriptor(
+        provider_id="gemini",
+        display_name="Google Gemini",
+        peer="gemini",
+        kind="cloud",
+        default_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        trusted_origin=("https", "generativelanguage.googleapis.com", 443),
+        api_key_env="GEMINI_API_KEY",
+        default_context=1048576,
+        discovery_mode="openai",
+        force_strip_effort=False,
+        tee_capable=False,
+        pricing_source="unknown",
+        connect_preset=True,
+        description="Google AI / Gemini OpenAI-compatible API (GEMINI_API_KEY, non-TEE)",
+    ),
 }
 
 

@@ -77,6 +77,8 @@ def infer_peer(model: str = "", caller: str = "", peer: str | None = None) -> st
         return "openai"
     if "anthropic" in caller_low and "nearai" not in caller_low:
         return "anthropic"
+    if "gemini" in caller_low and "nearai" not in caller_low:
+        return "gemini"
     return "nearai"
 
 

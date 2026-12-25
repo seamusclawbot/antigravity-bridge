@@ -53,11 +53,15 @@ _NON_CHAT_MODEL_TOKENS = (
     "whisper",
     "tts-",
     "text-embedding",
+    "gemini-embedding",
     "embedding",
     "rerank",
     "moderation",
     "omni-moderation",
     "bge-",
+    "imagen",
+    "veo",
+    "aqa",
 )
 
 _NON_CHAT_MODEL_TYPES = frozenset({
@@ -528,7 +532,7 @@ def cmd_local_model_run(args) -> int:
 
 
 def cmd_connect(args) -> int:
-    """Connect a built-in provider preset (ollama, mlx, lmstudio, llama-server, openrouter, openai, anthropic, grok)."""
+    """Connect a built-in provider preset (ollama, mlx, lmstudio, llama-server, openrouter, openai, anthropic, grok, gemini)."""
     preset = getattr(args, "preset", "") or ""
     try:
         cfg = resolve_connect_preset(preset, args)

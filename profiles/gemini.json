@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "kind": "router",
+  "description": "Google AI / Gemini direct API router profile (external non-TEE, GEMINI_API_KEY, pricing unknown)",
+  "attestation_required": false,
+  "upstreams": {
+    "gemini": {
+      "preset": "gemini",
+      "api_key_env": "GEMINI_API_KEY",
+      "upstream_timeout": 180
+    }
+  },
+  "routes": [
+    {
+      "virtual_model_id": "gemini/gemini-2.5-pro",
+      "upstream": "gemini",
+      "physical_model_id": "gemini-2.5-pro",
+      "policy": "general",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 1048576,
+      "max_output_tokens": 65536,
+      "free": false,
+      "fallback_models": [
+        "gemini/gemini-2.5-flash"
+      ]
+    },
+    {
+      "virtual_model_id": "gemini/gemini-2.5-flash",
+      "upstream": "gemini",
+      "physical_model_id": "gemini-2.5-flash",
+      "policy": "general",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 1048576,
+      "max_output_tokens": 65536,
+      "free": false,
+      "fallback_models": []
+    }
+  ],
+  "tiers": {
+    "pro": "gemini/gemini-2.5-pro",
+    "flash": "gemini/gemini-2.5-flash",
+    "flash_lite": "gemini/gemini-2.5-flash"
+  },
+  "launch": {
+    "model": "gemini/gemini-2.5-pro"
+  }
+}
