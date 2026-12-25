@@ -327,19 +327,17 @@ def _run_bridge_session(
     }
 
     max_spend_raw = getattr(args, "max_spend_usd", None)
-    max_spend_usd = None
     if max_spend_raw is not None:
-        try:
-            max_spend_usd = _require_finite_decimal(
-                max_spend_raw, "max_spend_usd", allow_zero=False, strictly_positive=True
-            )
-        except ValueError as exc:
-            sys.stderr.write("nearai: invalid --max-spend-usd: %s\n" % exc)
+        if bool(getattr(args, "direct", False)):
+            sys.stderr.write("nearai: --max-spend-usd cannot be combined with --direct/--no-proxy\n")
             return 2
-    if max_spend_usd is not None and bool(getattr(args, "direct", False)):
-        sys.stderr.write("nearai: --max-spend-usd cannot be combined with --direct/--no-proxy\n")
+        sys.stderr.write(
+            "agy-bridge: --max-spend-usd is not supported for connect/local-model without a pricing table; "
+            "use a router profile or standard NEAR AI profile\n"
+        )
         return 2
-    spend_fuse = SpendFuse(max_spend_usd) if max_spend_usd is not None else None
+    max_spend_usd = None
+    spend_fuse = None
 
     if dry_run:
         plan_summary = {

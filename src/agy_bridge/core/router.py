@@ -524,6 +524,9 @@ class SpendFuse:
                 "Pricing unavailable for non-free route %r under active SpendFuse" % route.virtual_model_id
             )
 
+        # Conservative text/multimodal upper-bound heuristic: treat ~2 bytes as 1 token
+        # plus fixed framing overhead, clamped to route.context_length so large base64
+        # image/audio payloads stay finite and never overflow Decimal or over-reserve.
         body_bytes = max(0, int(request_body_bytes))
         in_tok = min(route.context_length, max(1, (body_bytes // 2) + 256))
         max_cost = (Decimal(in_tok) * route.prompt_price) + (Decimal(eff_max_out) * route.completion_price)

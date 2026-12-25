@@ -165,10 +165,11 @@ Profiles may set `"attestation_required": true` (enabled in [`profiles/private.j
 ### Run (CLI, IDE, and Desktop App)
 
 ```bash
-# Antigravity CLI (default)
-./nearai_agy.py run qwen                  # launch agy directly using profiles/qwen.json
-./nearai_agy.py run frontier models       # pass subcommands through to agy
-./nearai_agy.py run anthropic --model ... # override default model
+# Antigravity CLI (default — place Bridge flags BEFORE `--`, agy flags AFTER `--`)
+./nearai_agy.py run qwen                                      # launch agy using profiles/qwen.json
+./nearai_agy.py run frontier --max-spend-usd 2.0 -- --print hi # enforce SpendFuse on standard or router profiles
+./nearai_agy.py run frontier --isolated --dlp block -- --target custom # flags after `--` pass untouched to agy
+./nearai_agy.py run anthropic --model ...                     # override default model
 
 # Antigravity IDE (Antigravity IDE.app)
 ./nearai_agy.py run qwen --target ide               # launch Antigravity IDE with NEAR AI models
@@ -191,6 +192,7 @@ Profiles may set `"attestation_required": true` (enabled in [`profiles/private.j
 >   so you can run a NEAR AI session side-by-side with a standard Google session).
 > - Custom install paths can be configured with `AGY_IDE_APP` / `AGY_IDE_BIN` and
 >   `AGY_DESKTOP_APP` / `AGY_DESKTOP_BIN`.
+> - **Flag grammar & `--max-spend-usd`:** Put Bridge flags (`--isolated`, `--dlp`, `--target`, `--direct`, `--max-spend-usd`, etc.) **before** `--`; everything **after** `--` is forwarded untouched to `agy`. `--max-spend-usd` is enforced on standard `run <profile>` and virtual router profiles (failing closed with HTTP `503` on missing pricing and HTTP `429` on budget exhaustion). `connect` and `local-model run` exit with code `2` if `--max-spend-usd` is passed without a pricing table.
 
 ### Inspect
 
@@ -540,6 +542,10 @@ never written into a generated launcher.
   `probe` instead — it is the only reliable health check.
 - Model ids are **case-sensitive** (`Qwen/Qwen3.8-27B` ≠ `qwen/qwen3.8-27b`) and
   the catalog contains both, so ids are passed through verbatim.
+- **Platform & Security Boundaries (Dec 2026):**
+  - **Lifecycle hooks (`hooks.json`):** User and workspace hooks **fail open** on errors since Antigravity CLI `1.5.25` (Dec 5, 2026); only org-required `PreToolUse` hooks fail closed. Mandatory DLP enforcement remains inside `GatewayProxy`.
+  - **Mobile & Remote Control:** **Method 2** works end-to-end over encrypted WebRTC Remote Control (Android hardware-verified; iOS/iPadOS unverified), and `aux_pane` UIs fall back to plain text on mobile. **Method 1** custom-gateway sessions are excluded from the shared CLI server (`agy remote-control serve`). **Remote Agents** cloud VMs are non-TEE and isolated from `127.0.0.1` loopback proxies, private LAN servers, and local `stdio` MCP servers.
+  - **ACP (`agy acp`) & `agy --hub`:** ACP supports the **`genai` wire protocol only** (OpenAI-gateway configs fail to connect, with separate config precedence). `agy --hub` does not start scheduled/background sidecars, treats opened workspaces as trusted, and excludes `--print` and shared-server flags.
 - Only Python's standard library is used, and the core package targets Python 3.10+.
 - The generated bash avoids `"${arr[@]}"` on empty arrays because bash 3.2 (the
   macOS default) treats that as an unbound-variable error under `set -u`.

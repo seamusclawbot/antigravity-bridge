@@ -26,6 +26,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from decimal import Decimal
 from pathlib import Path
 from agy_bridge.attestation.evidence import redact_secrets
 from agy_bridge.peers import claude as claude_peer
@@ -202,6 +203,44 @@ def _extract_max_spend_usd(agy_args: list[str], initial_val=None):
     except ValueError as exc:
         return None, out, str(exc)
     return dec, out, None
+
+
+def _build_model_pricing_map(models: list[dict]) -> dict[str, tuple[Decimal, Decimal, int, int]]:
+    """Map lowercase model IDs to (prompt_price, completion_price, context_len, max_out).
+
+    Models with missing, non-numeric, or invalid pricing are omitted so SpendFuse
+    fails closed with HTTP 503 instead of coercing unknown pricing to $0.00.
+    """
+    pricing_map: dict[str, tuple[Decimal, Decimal, int, int]] = {}
+    for m in models:
+        if not isinstance(m, dict):
+            continue
+        mid = str(m.get("id") or "").strip().lower()
+        if not mid:
+            continue
+        raw_p = m.get("prompt_price")
+        raw_c = m.get("completion_price")
+        if raw_p is None or raw_c is None:
+            continue
+        if isinstance(raw_p, bool) or isinstance(raw_c, bool):
+            continue
+        try:
+            pp = _require_finite_decimal(raw_p, "prompt_price", allow_zero=True)
+            cp = _require_finite_decimal(raw_c, "completion_price", allow_zero=True)
+        except ValueError:
+            continue
+        ctx_val = m.get("context") or 128000
+        out_val = m.get("max_output") or 8192
+        try:
+            ctx_len = max(1, int(ctx_val))
+        except (TypeError, ValueError):
+            ctx_len = 128000
+        try:
+            max_out = max(1, int(out_val))
+        except (TypeError, ValueError):
+            max_out = 8192
+        pricing_map[mid] = (pp, cp, ctx_len, max_out)
+    return pricing_map
 
 
 def _profile_has_nearai_upstream(profile: dict) -> bool:
@@ -440,89 +479,96 @@ def cmd_run(args) -> int:
     strict_dlp = bool(getattr(args, "strict_dlp", False))
     privacy_filter = bool(getattr(args, "privacy_filter", False))
 
-    # Extract --max-spend-usd BEFORE stripping a leading '--' separator so that
-    # arguments after '--' belong strictly to agy.
-    cli_max_spend, agy_args, spend_err = _extract_max_spend_usd(
-        agy_args, initial_val=getattr(args, "max_spend_usd", None)
+    # Split at the first literal '--' separator so bridge flags are extracted
+    # ONLY before '--' and everything after '--' is forwarded untouched to agy.
+    if "--" in agy_args:
+        sep_idx = agy_args.index("--")
+        bridge_slice = list(agy_args[:sep_idx])
+        passthrough_tail = list(agy_args[sep_idx + 1:])
+    else:
+        bridge_slice = list(agy_args)
+        passthrough_tail = []
+
+    cli_max_spend, bridge_slice, spend_err = _extract_max_spend_usd(
+        bridge_slice, initial_val=getattr(args, "max_spend_usd", None)
     )
     if spend_err:
         sys.stderr.write("agy-bridge: invalid --max-spend-usd: %s\n" % spend_err)
         return 2
 
-    if agy_args and agy_args[0] == "--":
-        agy_args = agy_args[1:]
-
-    if "--direct" in agy_args:
+    if "--direct" in bridge_slice:
         direct = True
-        agy_args.remove("--direct")
-    if "--no-proxy" in agy_args:
+        bridge_slice.remove("--direct")
+    if "--no-proxy" in bridge_slice:
         direct = True
-        agy_args.remove("--no-proxy")
-    if "--allow-lan" in agy_args:
+        bridge_slice.remove("--no-proxy")
+    if "--allow-lan" in bridge_slice:
         allow_lan = True
-        agy_args.remove("--allow-lan")
-    if "--isolated" in agy_args:
+        bridge_slice.remove("--allow-lan")
+    if "--isolated" in bridge_slice:
         isolated = True
-        agy_args.remove("--isolated")
-    if "--allow-unverified" in agy_args:
+        bridge_slice.remove("--isolated")
+    if "--allow-unverified" in bridge_slice:
         allow_unverified = True
-        agy_args.remove("--allow-unverified")
-    if "--e2ee" in agy_args:
+        bridge_slice.remove("--allow-unverified")
+    if "--e2ee" in bridge_slice:
         e2ee = True
-        agy_args.remove("--e2ee")
-    if "--e2ee-version" in agy_args:
-        eidx = agy_args.index("--e2ee-version")
-        if eidx + 1 < len(agy_args) and agy_args[eidx + 1] in ("3", "4"):
-            e2ee_version = int(agy_args[eidx + 1])
-            del agy_args[eidx:eidx + 2]
-    for a in list(agy_args):
+        bridge_slice.remove("--e2ee")
+    if "--e2ee-version" in bridge_slice:
+        eidx = bridge_slice.index("--e2ee-version")
+        if eidx + 1 < len(bridge_slice) and bridge_slice[eidx + 1] in ("3", "4"):
+            e2ee_version = int(bridge_slice[eidx + 1])
+            del bridge_slice[eidx:eidx + 2]
+    for a in list(bridge_slice):
         if a.startswith("--e2ee-version="):
             ev = a.split("=", 1)[1]
             if ev in ("3", "4"):
                 e2ee_version = int(ev)
-                agy_args.remove(a)
+                bridge_slice.remove(a)
                 break
-    if "--debug-proxy" in agy_args:
+    if "--debug-proxy" in bridge_slice:
         debug_proxy = True
-        agy_args.remove("--debug-proxy")
-    if "--proxy-log" in agy_args:
-        pidx = agy_args.index("--proxy-log")
-        if pidx + 1 < len(agy_args):
-            proxy_log = agy_args[pidx + 1]
-            del agy_args[pidx:pidx + 2]
-    for a in list(agy_args):
+        bridge_slice.remove("--debug-proxy")
+    if "--proxy-log" in bridge_slice:
+        pidx = bridge_slice.index("--proxy-log")
+        if pidx + 1 < len(bridge_slice):
+            proxy_log = bridge_slice[pidx + 1]
+            del bridge_slice[pidx:pidx + 2]
+    for a in list(bridge_slice):
         if a.startswith("--proxy-log="):
             proxy_log = a.split("=", 1)[1]
-            agy_args.remove(a)
+            bridge_slice.remove(a)
             break
-    if "--privacy-filter" in agy_args:
+    if "--privacy-filter" in bridge_slice:
         privacy_filter = True
-        agy_args.remove("--privacy-filter")
-    if "--strict-dlp" in agy_args:
+        bridge_slice.remove("--privacy-filter")
+    if "--strict-dlp" in bridge_slice:
         strict_dlp = True
-        agy_args.remove("--strict-dlp")
-    if "--dlp" in agy_args:
-        didx = agy_args.index("--dlp")
-        if didx + 1 < len(agy_args):
-            dlp_arg = agy_args[didx + 1]
-            del agy_args[didx:didx + 2]
-    for a in list(agy_args):
+        bridge_slice.remove("--strict-dlp")
+    if "--dlp" in bridge_slice:
+        didx = bridge_slice.index("--dlp")
+        if didx + 1 < len(bridge_slice):
+            dlp_arg = bridge_slice[didx + 1]
+            del bridge_slice[didx:didx + 2]
+    for a in list(bridge_slice):
         if a.startswith("--dlp="):
             dlp_arg = a.split("=", 1)[1]
-            agy_args.remove(a)
+            bridge_slice.remove(a)
             break
-    if "--target" in agy_args:
-        tidx = agy_args.index("--target")
-        if tidx + 1 < len(agy_args) and agy_args[tidx + 1] in LAUNCH_TARGETS:
-            target = agy_args[tidx + 1]
-            del agy_args[tidx:tidx + 2]
-    for a in list(agy_args):
+    if "--target" in bridge_slice:
+        tidx = bridge_slice.index("--target")
+        if tidx + 1 < len(bridge_slice) and bridge_slice[tidx + 1] in LAUNCH_TARGETS:
+            target = bridge_slice[tidx + 1]
+            del bridge_slice[tidx:tidx + 2]
+    for a in list(bridge_slice):
         if a.startswith("--target="):
             tval = a.split("=", 1)[1]
             if tval in LAUNCH_TARGETS:
                 target = tval
-                agy_args.remove(a)
+                bridge_slice.remove(a)
                 break
+
+    agy_args = bridge_slice + passthrough_tail
 
     if target not in LAUNCH_TARGETS:
         sys.stderr.write("nearai: unsupported target: %s (expected cli, ide, or app)\n" % target)
@@ -703,7 +749,21 @@ def cmd_run(args) -> int:
         sys.stderr.write("nearai: --e2ee cannot be combined with --direct/--no-proxy (E2EE terminates in GatewayProxy)\n")
         return 1
 
+    effective_max_spend = cli_max_spend
+    if effective_max_spend is None and profile.get("max_spend_usd") is not None:
+        try:
+            effective_max_spend = _require_finite_decimal(
+                profile.get("max_spend_usd"), "max_spend_usd",
+                allow_zero=False, strictly_positive=True,
+            )
+        except ValueError as exc:
+            sys.stderr.write("agy-bridge: invalid profile max_spend_usd: %s\n" % exc)
+            return 2
+
     if direct:
+        if effective_max_spend is not None:
+            sys.stderr.write("agy-bridge: --max-spend-usd cannot be combined with --direct/--no-proxy\n")
+            return 2
         warn("--direct/--no-proxy passes the real NEAR AI API key directly in the child environment")
         env["AGY_LLM_GATEWAY_URL"] = raw_gateway_url
         env["AGY_LLM_GATEWAY_API_KEY"] = key
@@ -735,6 +795,8 @@ def cmd_run(args) -> int:
         sys.stderr.write("nearai: %s\n" % exc)
         return 1
     model_trust_map = build_model_trust_map(catalog["models"])
+    model_pricing_map = _build_model_pricing_map(catalog["models"])
+    spend_fuse = SpendFuse(effective_max_spend) if effective_max_spend is not None else None
 
     try:
         with GatewayProxy(
@@ -748,6 +810,8 @@ def cmd_run(args) -> int:
             default_fallbacks=list(plan["models"]),
             dlp_mode=dlp_mode,
             privacy_filter=privacy_filter,
+            spend_fuse=spend_fuse,
+            model_pricing_map=model_pricing_map,
         ) as proxy:
             env["AGY_LLM_GATEWAY_URL"] = proxy.gateway_url
             env["AGY_LLM_GATEWAY_API_KEY"] = proxy.session_token

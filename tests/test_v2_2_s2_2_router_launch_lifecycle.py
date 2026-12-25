@@ -474,9 +474,8 @@ def test_connect_and_local_model_run_max_spend_usd_dry_run(capsys):
     rc = cli_main.main([
         "connect", "ollama", "--model", "qwen2.5:7b", "--max-spend-usd", "3.5", "--dry-run", "--json"
     ])
-    assert rc == 0
-    data = json.loads(capsys.readouterr().out)
-    assert data["max_spend_usd"] == "3.5"
+    assert rc == 2
+    assert "not supported for connect/local-model without a pricing table" in capsys.readouterr().err
 
     rc_bad = cli_main.main([
         "local-model", "run", "--url", "http://127.0.0.1:8080/v1", "--model", "m", "--max-spend-usd", "0", "--dry-run"

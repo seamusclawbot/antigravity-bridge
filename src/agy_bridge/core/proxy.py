@@ -836,13 +836,16 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                         streamed += len(chunk)
                         if streamed > MAX_PROXY_SSE_BYTES:
                             break
-                        if getattr(self.server, "ledger_peer", ""):
+                        if getattr(self.server, "ledger_peer", "") or getattr(self.server, "spend_fuse", None) is not None:
                             sse_tail.extend(chunk)
                             if len(sse_tail) > 16384:
                                 del sse_tail[: len(sse_tail) - 16384]
                         self.wfile.write(chunk)
                         self.wfile.flush()
-                    self._record_proxy_usage_sse(bytes(sse_tail), meta)
+                    sse_bytes = bytes(sse_tail)
+                    self._record_proxy_usage_sse(sse_bytes, meta)
+                    if getattr(self.server, "spend_fuse", None) is not None:
+                        self._capture_forward_usage(sse_bytes, meta, is_sse=True)
                     self._debug_log({
                         "method": method, "path": self.path, "status": resp.status,
                         "sse_bytes": streamed, "ms": int((time.monotonic() - t0) * 1000), **meta,
@@ -858,6 +861,8 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     self.wfile.write(data)
                     if method == "POST" and "application/json" in ct.lower():
                         self._record_proxy_usage_json(data, meta)
+                        if getattr(self.server, "spend_fuse", None) is not None:
+                            self._capture_forward_usage(data, meta, is_sse=False)
                     self._debug_log({
                         "method": method, "path": self.path, "status": resp.status,
                         "bytes": len(data), "ms": int((time.monotonic() - t0) * 1000), **meta,
@@ -947,6 +952,38 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             return int(val or 0)
         except (TypeError, ValueError):
             return 0
+
+    def _capture_forward_usage(self, data: bytes, meta: dict, *, is_sse: bool) -> None:
+        usage = _extract_usage_tokens(data, is_sse=is_sse)
+        if usage is None:
+            return
+        ptok, ctok = usage
+        used_model = str(meta.get("model") or "").strip()
+        if not is_sse:
+            try:
+                payload = json.loads(data.decode("utf-8"))
+                if isinstance(payload, dict) and payload.get("model"):
+                    used_model = str(payload["model"]).strip()
+            except (UnicodeDecodeError, ValueError):
+                pass
+        else:
+            text = data.decode("utf-8", "replace")
+            for line in reversed(text.splitlines()):
+                line = line.strip()
+                if not line.startswith("data:"):
+                    continue
+                raw = line[5:].strip()
+                if not raw or raw == "[DONE]":
+                    continue
+                try:
+                    payload = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(payload, dict) and isinstance(payload.get("usage"), dict):
+                    if payload.get("model"):
+                        used_model = str(payload["model"]).strip()
+                    break
+        self._last_forward_usage = (ptok, ctok, used_model)
 
     def _record_proxy_usage_json(self, data: bytes, meta: dict) -> None:
         peer = getattr(self.server, "ledger_peer", "")
@@ -1067,14 +1104,22 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 deadline = time.monotonic() + MAX_PROXY_SSE_SECONDS
                 streamed = 0
+                sse_tail = bytearray()
+                track_usage = getattr(self.server, "spend_fuse", None) is not None
                 for chunk in chunks:
                     if time.monotonic() >= deadline:
                         break
                     streamed += len(chunk)
                     if streamed > MAX_PROXY_SSE_BYTES:
                         break
+                    if track_usage:
+                        sse_tail.extend(chunk)
+                        if len(sse_tail) > 16384:
+                            del sse_tail[: len(sse_tail) - 16384]
                     self.wfile.write(chunk)
                     self.wfile.flush()
+                if track_usage:
+                    self._capture_forward_usage(bytes(sse_tail), meta, is_sse=True)
                 self._debug_log({
                     "method": method, "path": self.path, "status": status,
                     "sse_bytes": streamed, "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
@@ -1094,6 +1139,8 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
+                if method == "POST" and "application/json" in ct.lower() and getattr(self.server, "spend_fuse", None) is not None:
+                    self._capture_forward_usage(data, meta, is_sse=False)
                 self._debug_log({
                     "method": method, "path": self.path, "status": status,
                     "bytes": len(data), "ms": int((time.monotonic() - t0) * 1000), **e2ee_meta,
@@ -1301,7 +1348,14 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     return None, False
         return out_bytes, True
 
-    def _record_router_ledger(self, plan: AttemptPlan, ptok: int, ctok: int) -> None:
+    def _record_router_ledger(
+        self,
+        plan: AttemptPlan,
+        ptok: int,
+        ctok: int,
+        *,
+        cost_usd: Optional[Decimal] = None,
+    ) -> None:
         if not (ptok or ctok):
             return
         caller = getattr(self.server, "ledger_caller", "") or "router"
@@ -1314,6 +1368,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             peer=plan.target.peer,
             session_id=session_id,
             virtual_model=plan.route.virtual_model_id,
+            cost_usd=float(cost_usd) if cost_usd is not None else None,
         )
 
     def _execute_single_attempt(
@@ -1736,7 +1791,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                         if usage is not None:
                             ptok, ctok = usage
                             settled_cost = _compute_route_cost(cand_route, ptok, ctok)
-                            self._record_router_ledger(plan, ptok, ctok)
+                            self._record_router_ledger(plan, ptok, ctok, cost_usd=settled_cost)
 
                         status_kind = outcome.get("status")
                         if status_kind == "ok":
@@ -1857,10 +1912,60 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         if err:
             self._debug_log({"method": "POST", "path": self.path, "status": 400, "error": err})
             return self._reject(400, err)
+        spend_fuse = getattr(self.server, "spend_fuse", None)
+        if spend_fuse is None:
+            screened, allowed = self._apply_dlp_and_privacy_filter(normalized, meta)
+            if not allowed:
+                return
+            self._forward("POST", screened, meta=meta)
+            return
+
+        try:
+            payload = json.loads(normalized.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return self._reject(400, "Invalid JSON request body")
+        if not isinstance(payload, dict):
+            return self._reject(400, "JSON request body must be an object")
+
+        model = str(payload.get("model") or meta.get("model") or "").strip()
+        pricing_map = getattr(self.server, "model_pricing_map", None) or {}
+        pricing = pricing_map.get(model.lower())
+        if pricing is None:
+            return self._reject(
+                503,
+                f"Pricing unavailable for model {model!r} under active SpendFuse",
+            )
+        prompt_price, completion_price, ctx_len, max_out = pricing
+        ctx_len = max(1, int(ctx_len))
+        max_out = max(1, int(max_out))
+        req_max_out = _extract_requested_max_output(payload)
+        eff_max_out = min(max(1, req_max_out), max_out) if req_max_out is not None else max_out
+        _cap_output_tokens_in_payload(payload, eff_max_out)
+        normalized = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
         screened, allowed = self._apply_dlp_and_privacy_filter(normalized, meta)
         if not allowed:
             return
-        self._forward("POST", screened, meta=meta)
+
+        in_tok = min(ctx_len, max(1, (len(screened) // 2) + 256))
+        max_cost = (Decimal(in_tok) * prompt_price) + (Decimal(eff_max_out) * completion_price)
+        reservation = spend_fuse.reserve(max_cost)
+        if reservation is None:
+            return self._reject_with_retry_after(429, "Session spend fuse exceeded")
+
+        self._last_forward_usage = None
+        try:
+            self._forward("POST", screened, meta=meta)
+        finally:
+            actual_cost: Optional[Decimal] = None
+            last_usage = getattr(self, "_last_forward_usage", None)
+            if last_usage is not None:
+                ptok, ctok, used_model = last_usage
+                used_pricing = pricing_map.get((used_model or model).lower())
+                if used_pricing is not None:
+                    u_pp, u_cp, _, _ = used_pricing
+                    actual_cost = (Decimal(ptok) * u_pp) + (Decimal(ctok) * u_cp)
+            spend_fuse.settle(reservation, actual_cost)
 
 
 class GatewayProxy:
@@ -1891,6 +1996,7 @@ class GatewayProxy:
         ledger_caller: str = "",
         route_table=None,
         spend_fuse=None,
+        model_pricing_map: Optional[dict[str, tuple[Decimal, Decimal, int, int]]] = None,
         upstream_timeout: float = PROXY_UPSTREAM_TIMEOUT,
         session_id: str = "",
         target_e2ee_transports: Optional[dict[str, Any]] = None,
@@ -1918,6 +2024,9 @@ class GatewayProxy:
         self.ledger_caller = (ledger_caller or "").strip()
         self.route_table = route_table
         self.spend_fuse = spend_fuse
+        self.model_pricing_map = {
+            str(k).lower(): v for k, v in (model_pricing_map or {}).items()
+        }
         self.upstream_timeout = float(upstream_timeout)
         self.session_id = (session_id or "").strip()
         self.target_e2ee_transports = dict(target_e2ee_transports or {})
@@ -1960,6 +2069,7 @@ class GatewayProxy:
         self.server.ledger_caller = self.ledger_caller
         self.server.route_table = self.route_table
         self.server.spend_fuse = self.spend_fuse
+        self.server.model_pricing_map = self.model_pricing_map
         self.server.upstream_timeout = self.upstream_timeout
         self.server.session_id = self.session_id
         self.server.target_e2ee_transports = self.target_e2ee_transports
