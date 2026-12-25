@@ -1325,7 +1325,7 @@ class TestAgyProBenchmarkAndRecommend(unittest.TestCase):
         mock_catalog = {
             "models": [
                 {
-                    "id": "openai/gpt-5-nano",
+                    "id": "openai/gpt-5.4-nano",
                     "context": 400_000,
                     "is_chat": True,
                     "has_tools": True,
@@ -1391,12 +1391,12 @@ class TestAgyProBenchmarkAndRecommend(unittest.TestCase):
             # 3. --profile + --tier
             self.assertEqual(
                 n._resolve_pro_exec_model(types.SimpleNamespace(model=None, profile="lite", tier="flash"), {}),
-                "openai/gpt-5-nano",
+                "openai/gpt-5.4-nano",
             )
-            # 4. --budget cheap picks gpt-5-nano
+            # 4. --budget cheap picks gpt-5.4-nano
             self.assertEqual(
                 n._resolve_pro_exec_model(types.SimpleNamespace(model=None, budget="cheap", tee=False, min_context=None, offline=True), {}),
-                "openai/gpt-5-nano",
+                "openai/gpt-5.4-nano",
             )
             # 5. --budget cheap --tee picks z-ai/glm-5.3-flash
             self.assertEqual(

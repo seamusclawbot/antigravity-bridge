@@ -108,11 +108,11 @@
 
 ## Section 3 — Complete Surface Reconciliation Table
 
-Reconciled against `agy_bridge.cli.main` (`32` canonical top-level commands + `4` aliases = `36`), `37` nested subcommands, `8` `connect` presets, `9` profiles (`5` legacy + `4` router), `14` playbooks, `6` repo-generated plugin families and `33` tracked `bin/` scripts (+`1` gitignored).
+Reconciled against `agy_bridge.cli.main` (`33` canonical top-level commands + `4` aliases = `37`), `41` nested subcommands, `8` `connect` presets, `9` profiles (`5` legacy + `4` router), `14` playbooks, `6` repo-generated plugin families and `33` tracked `bin/` scripts (+`1` gitignored).
 
 The six families generate `11` agents and `18` default skills plus the opt-in `agy-swarm` skill. The `agy-bridge-ui` plugin supplies `assets/logo.svg` and MCP server `assistant` with no generated agents or skills. MCP exposes `3` default tools plus `2` opt-in swarm tools and `8` opt-in UI tools.
 
-### 3.1 Top-Level CLI Commands (36 Total: 32 Canonical + 4 Compatibility Aliases)
+### 3.1 Top-Level CLI Commands (37 Total: 33 Canonical + 4 Compatibility Aliases)
 
 | Command | Mapping | Category | Notes |
 | :--- | :--- | :--- | :--- |
@@ -152,8 +152,11 @@ The six families generate `11` agents and `18` default skills plus the opt-in `a
 | `grok` | UC04, UC09 | Canonical (Nested: 4) | Grok (xAI) peer plugin & dual-auth diagnostics |
 | `codex` | UC04, UC09 | Canonical (Nested: 4) | OpenAI Codex peer plugin & dual-auth diagnostics |
 | `claude` | UC04, UC09 | Canonical (Nested: 4) | Claude Code peer plugin & dual-auth diagnostics |
+| `gateway` | UC01, UC11 | Canonical (Nested: 4) | Enterprise Gateway inspection, `admin_settings.json` fragment generation, validation & surface diagnostics |
 
-### 3.2 Nested Subcommands (37) & `connect` Presets (8)
+### 3.2 Nested Subcommands (41) & `connect` Presets (8)
+
+- **`gateway` (4):** `inspect` (UC01/UC11), `generate` (UC01/UC11), `validate` (UC11), `capabilities` (UC11)
 
 - **`ui` (3):** `status`, `setup`, `uninstall` (UC14, see UC11 and UC12)
 - **`pro` (9):** `setup` (UC01), `list` (UC01), `exec` (UC01/04/05/07/10), `uninstall` (Core Setup / Health), `benchmark` (UC01), `recommend` (UC01), `add` (UC01), `remove` (UC01), `ledger` (UC10 / Alias of `ledger`)

@@ -137,7 +137,7 @@ DEFAULT_SUBAGENTS = {
         "instructions": (
             "You are a fast, ultra-low-cost delegate for high-volume background tasks, context compression, boilerplate generation, and parallel code analysis.\n\n"
             "## Target Model\n"
-            "- **Default Policy:** `--budget cheap` (resolves to ultra-cheap models such as `openai/gpt-5-nano` or `z-ai/glm-5.3-flash` 1M TEE; add `--tee` for confidential inputs)\n\n"
+            "- **Default Policy:** `--budget cheap` (resolves to ultra-cheap models such as `openai/gpt-5.4-nano` or `z-ai/glm-5.3-flash` 1M TEE; add `--tee` for confidential inputs)\n\n"
             "## Core Directives\n"
             "1. **Context Shielding:** Return concise, high-signal structured summaries so large files and logs stay out of the primary orchestrator's context window.\n"
             "2. **Tool Execution:** Execute tasks via `nearai-agent-runner --budget cheap --stream` (or `nearai-run-cheap` / `nearai-run-tee`)."
@@ -1183,15 +1183,15 @@ def render_delegation_skill() -> str:
         "## Quick Reference: Skills & Subagents\n\n"
         "| Task Need | Skill / Subagent | Default Policy | Typical Model |\n"
         "| :--- | :--- | :--- | :--- |\n"
-        "| **Context Compression / Summaries** | `nearai-compress` (CLI) | `--budget cheap --min-context 500k` | `z-ai/glm-5.3-flash` (1M TEE) / `openai/gpt-5-nano` |\n"
+        "| **Context Compression / Summaries** | `nearai-compress` (CLI) | `--budget cheap --min-context 500k` | `z-ai/glm-5.3-flash` (1M TEE) / `openai/gpt-5.4-nano` |\n"
         "| **Unit Test Generation** | `nearai-testgen` (CLI) | `--budget balanced --tee` | `deepseek-ai/DeepSeek-V4.1-Flash-1017` (1M TEE) |\n"
         "| **Diff / Pre-PR Code Review** | `nearai-review` (CLI) | `--budget balanced --tee` | `deepseek-ai/DeepSeek-V4.1-Flash-1017` (or `--budget frontier`) |\n"
-        "| **Bulk Boilerplate & Extraction** | `nearai-bulk` (CLI) | `--budget cheap` | `openai/gpt-5-nano` / `z-ai/glm-5.3-flash` |\n"
+        "| **Bulk Boilerplate & Extraction** | `nearai-bulk` (CLI) | `--budget cheap` | `openai/gpt-5.4-nano` / `z-ai/glm-5.3-flash` |\n"
         "| **Confidential IP & Secrets** | `nearai-audit` / `nearai-private` | `--tee` | `Qwen/Qwen3.8-27B` (TEE) |\n"
         "| **Unfiltered Security Hardening** | `nearai-redteam` / `nearai-uncensored` | `--tee` (abliterated) | `Qwen/Qwen3.8-27B-abliterated` (TEE) |\n"
         "| **Deep Architectural Refactoring** | `nearai-refactor` / `nearai-claude` | `--profile anthropic --tier flash` | `anthropic/claude-sonnet-5-5` |\n"
         "| **High-Speed Math & Algorithms** | `nearai-optimize` / `nearai-deepseek` | `--budget balanced --tee` | `deepseek-ai/DeepSeek-V4.1-Flash-1017` (TEE) |\n"
-        "| **Ultra-Cheap Background Delegate** | `nearai-general` | `--budget cheap` | `z-ai/glm-5.3-flash` / `openai/gpt-5-nano` |\n"
+        "| **Ultra-Cheap Background Delegate** | `nearai-general` | `--budget cheap` | `z-ai/glm-5.3-flash` / `openai/gpt-5.4-nano` |\n"
         "| **Heavyweight Escalation** | `nearai-frontier` | `--budget frontier` | `openai/gpt-6.2-sol` / `anthropic/claude-opus-5-5` |\n\n"
         "## Quotas, Spend & Savings\n\n"
         "- **User prompt:** *\"What do all of my current quotas and spend look like?\"*\n"
@@ -1316,7 +1316,7 @@ def render_bulk_skill() -> str:
         "Use this skill for repetitive, well-specified tasks where frontier reasoning is unnecessary "
         "(30x-60x cheaper than frontier models).\n\n"
         "## Default Routing Policy (Overridable)\n"
-        "- **Default:** `--budget cheap` (resolves to `openai/gpt-5-nano` or `z-ai/glm-5.3-flash`)\n"
+        "- **Default:** `--budget cheap` (resolves to `openai/gpt-5.4-nano` or `z-ai/glm-5.3-flash`)\n"
         "- **Confidential data:** add `--tee` (or use `nearai-run-tee`)\n"
         "- **Structured JSON output:** add `--no-stream` when piping into `jq` or scripts\n\n"
         "## Ideal Workloads\n"
@@ -1440,7 +1440,7 @@ def render_council_skill() -> str:
         "## Presets\n"
         "- `--preset frontier`: `openai/gpt-6.3-astra` + `anthropic/claude-sonnet-5-5` + `grok-4.7`\n"
         "- `--preset tee-security`: `Qwen/Qwen3.8-27B` + `Qwen/Qwen3.8-27B-abliterated` + `deepseek-ai/DeepSeek-V4.1-Flash-1017` (100% TEE)\n"
-        "- `--preset fast`: `z-ai/glm-5.3-flash` + `deepseek-ai/DeepSeek-V4.1-Flash-1017` + `openai/gpt-5-nano`\n\n"
+        "- `--preset fast`: `z-ai/glm-5.3-flash` + `deepseek-ai/DeepSeek-V4.1-Flash-1017` + `openai/gpt-5.4-nano`\n\n"
         "## Commands\n"
         "```bash\n"
         "# Pre-PR diff review (staged or working tree) with strict DLP\n"
@@ -3303,7 +3303,7 @@ def cmd_pro_recommend(args) -> int:
         "bulk": {
             "title": "Ultra-Cheap Bulk & Mechanical Tasks",
             "subagent": "nearai-general",
-            "model": "openai/gpt-5-nano",
+            "model": "openai/gpt-5.4-nano",
             "skill": "nearai-bulk",
             "tee": "Standard Cloud (add --tee for z-ai/glm-5.3-flash)",
             "why": "Up to 60x cheaper than frontier models for docstrings, extraction, commit messages, and batch triage.",

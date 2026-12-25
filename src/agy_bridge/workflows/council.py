@@ -67,7 +67,7 @@ COUNCIL_PRESETS: dict[str, tuple[str, ...]] = {
     "fast": (
         "z-ai/glm-5.3-flash",
         "deepseek-ai/DeepSeek-V4.1-Flash-1017",
-        "openai/gpt-5-nano",
+        "openai/gpt-5.4-nano",
     ),
 }
 

@@ -172,6 +172,10 @@ Profiles may set `"attestation_required": true` (enabled in [`profiles/private.j
 ./nearai_agy.py run frontier --isolated --dlp block -- --target custom # flags after `--` pass untouched to agy
 ./nearai_agy.py run anthropic --model ...                     # override default model
 
+# Antigravity Web Hub (Method 1 — requires `--` before `--hub` / `--hub-port`)
+./nearai_agy.py run frontier -- --hub --hub-port 8090
+./nearai_agy.py run --offline frontier -- --hub --hub-port 8090
+
 # Antigravity IDE (Antigravity IDE.app)
 ./nearai_agy.py run qwen --target ide               # launch Antigravity IDE with NEAR AI models
 ./nearai_agy.py run qwen --target ide --isolated .  # run side-by-side with an already-open IDE window
@@ -546,7 +550,8 @@ never written into a generated launcher.
 - **Platform & Security Boundaries (Dec 2026):**
   - **Lifecycle hooks (`hooks.json`):** User and workspace hooks **fail open** on errors since Antigravity CLI `1.5.25` (Dec 5, 2026); only org-required `PreToolUse` hooks fail closed. Mandatory DLP enforcement remains inside `GatewayProxy`.
   - **Mobile & Remote Control:** **Method 2** works end-to-end over encrypted WebRTC Remote Control (Android hardware-verified; iOS/iPadOS unverified), and `aux_pane` UIs fall back to plain text on mobile. **Method 1** custom-gateway sessions are excluded from the shared CLI server (`agy remote-control serve`). **Remote Agents** cloud VMs are non-TEE and isolated from `127.0.0.1` loopback proxies, private LAN servers, and local `stdio` MCP servers.
-  - **ACP (`agy acp`) & `agy --hub`:** ACP supports the **`genai` wire protocol only** (OpenAI-gateway configs fail to connect, with separate config precedence). `agy --hub` does not start scheduled/background sidecars, treats opened workspaces as trusted, and excludes `--print` and shared-server flags.
+  - **ACP (`agy acp`) & `agy --hub`:** ACP supports the **`genai` wire protocol only** (OpenAI-gateway configs fail to connect, with separate config precedence). `agy --hub` works with Method 1 via `nearai_agy.py run [--offline] <profile> -- --hub [--hub-port <port>]` (requiring `--` before `--hub` / `--hub-port`), but does not start scheduled/background sidecars, treats opened workspaces as trusted, and excludes `--print` and shared-server flags.
+  - **Gateway Fragments (`admin_settings.json` vs `settings_sync.py`):** `agy 1.6.4` `--settings` rejects `models` and `customModels`; local Method 1 launches continue to use `settings_sync.py` (`customModels` + `jetski_state.pbtxt`). `agy-bridge gateway inspect|generate|validate|capabilities` emits Enterprise Gateway `admin_settings.json` (`models.list` / `models.listSource`) fragments to stdout or an explicit `--out` path (`0600`) only — never writing MDM paths or user `settings.json` — and `GatewayProxy` serves `GET /v1/models?format=antigravity` opt-in while keeping default `GET /v1/models` OpenAI-compatible.
 - Only Python's standard library is used, and the core package targets Python 3.10+.
 - The generated bash avoids `"${arr[@]}"` on empty arrays because bash 3.2 (the
   macOS default) treats that as an unbound-variable error under `set -u`.

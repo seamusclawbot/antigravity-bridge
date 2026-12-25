@@ -38,7 +38,9 @@ from agy_bridge.core.config import (
     _validate_api_key, _validate_gateway_url, warn,
 )
 from agy_bridge.core.catalog import agy_effort_for
+from agy_bridge.core.gateway import infer_supports_thinking
 from agy_bridge.core.ledger import record_ledger_entry
+from agy_bridge.core.settings_sync import _clamp_token_limits
 from agy_bridge.core.privacy import (
     DEFAULT_DLP_MODE,
     DEFAULT_PRIVACY_FILTER_MODEL,
@@ -1211,16 +1213,33 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         if len(host_vals) != 1 or not host_vals[0].strip():
             return self._reject(400, "Missing or duplicate Host header")
         route_table = self.server.route_table
-        data = []
-        for route in route_table.active_routes.values():
-            target = route_table.targets.get(route.upstream_name)
-            data.append({
-                "id": route.virtual_model_id,
-                "object": "model",
-                "created": 0,
-                "owned_by": target.peer if target is not None else route.upstream_name,
-            })
-        body = json.dumps({"object": "list", "data": data}, separators=(",", ":")).encode("utf-8")
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        fmt = (query.get("format") or [""])[0].strip().lower()
+        if fmt == "antigravity":
+            models = []
+            for route in route_table.active_routes.values():
+                target = route_table.targets.get(route.upstream_name)
+                ctx, max_out = _clamp_token_limits(route.context_length, route.max_output_tokens)
+                models.append({
+                    "modelId": route.virtual_model_id,
+                    "displayName": route.virtual_model_id,
+                    "provider": target.peer if target is not None else route.upstream_name,
+                    "maxTokens": ctx,
+                    "maxOutputTokens": max_out,
+                    "supportsThinking": bool(infer_supports_thinking(route.physical_model_id)),
+                })
+            body = json.dumps({"models": models}, separators=(",", ":")).encode("utf-8")
+        else:
+            data = []
+            for route in route_table.active_routes.values():
+                target = route_table.targets.get(route.upstream_name)
+                data.append({
+                    "id": route.virtual_model_id,
+                    "object": "model",
+                    "created": 0,
+                    "owned_by": target.peer if target is not None else route.upstream_name,
+                })
+            body = json.dumps({"object": "list", "data": data}, separators=(",", ":")).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))

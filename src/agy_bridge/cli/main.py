@@ -2195,6 +2195,243 @@ def main(argv=None) -> int:
         "claude-code", claude_peer, "claude",
     )
 
+    def _is_forbidden_gateway_out(dest: Path) -> bool:
+        raw_str = str(dest.expanduser())
+        resolved_str = str(dest.expanduser().resolve(strict=False))
+        forbidden_prefixes = (
+            "/Library/Application Support/",
+            "/Library/Managed Preferences/",
+            "/etc/antigravity",
+        )
+        for candidate in (raw_str, resolved_str):
+            for prefix in forbidden_prefixes:
+                if candidate == prefix.rstrip("/") or candidate.startswith(prefix):
+                    return True
+        for protected in (AGY_SETTINGS_PATH, AGY_STATE_PATH):
+            try:
+                if dest.expanduser().resolve(strict=False) == protected.expanduser().resolve(strict=False):
+                    return True
+            except OSError:
+                pass
+        return False
+
+    def _load_gateway_profile_arg(args):
+        file_arg = getattr(args, "file", None)
+        if file_arg:
+            p = Path(file_arg).expanduser()
+            if not p.is_file():
+                sys.stderr.write(f"agy-bridge gateway: profile file not found: {p}\n")
+                return None, None
+            try:
+                with open(p, "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+                if is_router_profile(data):
+                    data = load_router_profile_file(p)
+            except Exception as exc:
+                sys.stderr.write(f"agy-bridge gateway: invalid profile JSON {p}: {exc}\n")
+                return None, None
+            return p.stem, data
+        profile_name = getattr(args, "profile", None) or "frontier"
+        p = PROFILE_DIR / f"{profile_name}.json"
+        if not p.is_file():
+            candidate = Path(profile_name).expanduser()
+            if candidate.is_file():
+                p = candidate
+            else:
+                sys.stderr.write(f"agy-bridge gateway: no such profile: {profile_name}\n")
+                return None, None
+        try:
+            with open(p, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if is_router_profile(data):
+                data = load_router_profile_file(p)
+        except Exception as exc:
+            sys.stderr.write(f"agy-bridge gateway: invalid profile JSON {p}: {exc}\n")
+            return None, None
+        return Path(profile_name).stem, data
+
+    def _load_gateway_catalog_safe(cfg: dict, args):
+        offline = bool(getattr(args, "offline", False))
+        try:
+            return _catalog.load_catalog(
+                cfg,
+                force_refresh=bool(getattr(args, "refresh", False)),
+                offline=offline,
+            )
+        except (Exception, SystemExit):
+            return None
+
+    def cmd_gateway(args) -> int:
+        from agy_bridge.core.fs_safe import safe_atomic_write_text
+        from agy_bridge.core.gateway import (
+            gateway_capabilities,
+            generate_admin_settings_fragment,
+            inspect_gateway_profile,
+            validate_gateway_fragment,
+        )
+
+        subcmd = getattr(args, "gateway_command", None)
+        json_out = bool(getattr(args, "json_out", False))
+        cfg = load_config()
+
+        if subcmd == "capabilities":
+            caps = gateway_capabilities()
+            if json_out:
+                print(json.dumps(caps, indent=2))
+            else:
+                print(bold("Gateway Surface Capabilities"))
+                print(f"  CLI Method 1          : {'supported' if caps['cli_method1']['supported'] else 'unsupported'}")
+                print(f"  Hub Method 1 (--hub)  : supported (requires '--' separator)")
+                for caveat in caps["hub_method1"]["caveats"]:
+                    print(f"    - {caveat}")
+                print(f"  ACP (agy acp)         : unsupported ({caps['acp']['reason']})")
+                print(f"  Shared Remote Control : unsupported ({caps['shared_remote_control']['reason']})")
+                print(f"  Setting precedence    : {' > '.join(caps['setting_precedence'])}")
+            return 0
+
+        if subcmd == "inspect":
+            profile_name, profile_data = _load_gateway_profile_arg(args)
+            if profile_data is None:
+                return 2
+            offline = bool(getattr(args, "offline", False))
+            catalog = _load_gateway_catalog_safe(cfg, args)
+            report = inspect_gateway_profile(
+                profile_data,
+                profile_name=profile_name,
+                catalog=catalog,
+                offline=offline,
+                allow_lan=bool(getattr(args, "allow_lan", False)),
+                cfg=cfg,
+            )
+            if json_out:
+                print(json.dumps(report, indent=2))
+            else:
+                print(bold(f"Gateway Inspect: {report['profile_name']} ({report['kind']})"))
+                print(f"  Slots         : {report['slot_count']}/{report['max_slots']} (ok={report['slot_limit_ok']})")
+                print(f"  Invalid budget: {len(report['invalid_budgets'])}")
+                print(f"  Precedence    : {' > '.join(report['setting_precedence'])}")
+                for route in report["routes"]:
+                    print(
+                        f"    - {route['modelId']} [{route['provider']}] "
+                        f"ctx={route['maxTokens']} out={route['maxOutputTokens']} "
+                        f"trust={route['trust']['execution_location']}/{route['trust']['attestation']}"
+                    )
+            return 0
+
+        if subcmd == "generate":
+            profile_name, profile_data = _load_gateway_profile_arg(args)
+            if profile_data is None:
+                return 2
+            offline = bool(getattr(args, "offline", False))
+            catalog = _load_gateway_catalog_safe(cfg, args)
+            try:
+                fragment = generate_admin_settings_fragment(
+                    profile_data,
+                    profile_name=profile_name,
+                    catalog=catalog,
+                    wire_protocol=str(getattr(args, "wire_protocol", "openai") or "openai"),
+                    list_source_url=getattr(args, "list_source", None),
+                    offline=offline,
+                    allow_lan=bool(getattr(args, "allow_lan", False)),
+                    cfg=cfg,
+                )
+            except ValueError as exc:
+                sys.stderr.write(f"agy-bridge gateway generate: {redact_secrets(str(exc))}\n")
+                return 2
+
+            payload_text = json.dumps(fragment, indent=2) + "\n"
+            out_arg = getattr(args, "out", None)
+            if out_arg:
+                dest = Path(out_arg).expanduser()
+                if _is_forbidden_gateway_out(dest):
+                    sys.stderr.write(
+                        f"agy-bridge gateway generate: refusing to write to MDM or user settings path: {dest}\n"
+                    )
+                    return 2
+                try:
+                    safe_atomic_write_text(dest, payload_text, mode=0o600)
+                except Exception as exc:
+                    sys.stderr.write(f"agy-bridge gateway generate: write failed: {redact_secrets(str(exc))}\n")
+                    return 2
+                if json_out:
+                    print(payload_text, end="")
+                else:
+                    print(f"wrote gateway fragment ({len(fragment['models']['list'])} model(s)) to {dest}")
+            else:
+                print(payload_text, end="")
+            return 0
+
+        if subcmd == "validate":
+            file_arg = getattr(args, "file", None)
+            if not file_arg:
+                sys.stderr.write("agy-bridge gateway validate: --file is required\n")
+                return 2
+            p = Path(file_arg).expanduser()
+            if not p.is_file():
+                sys.stderr.write(f"agy-bridge gateway validate: file not found: {p}\n")
+                return 2
+            try:
+                with open(p, "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+            except Exception as exc:
+                res = {
+                    "valid": False,
+                    "errors": [f"Invalid JSON: {exc}"],
+                    "warnings": [],
+                    "slot_count": 0,
+                }
+                if json_out:
+                    print(json.dumps(res, indent=2))
+                else:
+                    sys.stderr.write(f"INVALID: {res['errors'][0]}\n")
+                return 2
+            res = validate_gateway_fragment(data)
+            if json_out:
+                print(json.dumps(res, indent=2))
+            else:
+                status_label = "VALID" if res["valid"] else "INVALID"
+                print(f"{status_label}: {res['slot_count']} slot(s)")
+                for err_msg in res["errors"]:
+                    print(f"  ERROR: {err_msg}")
+                for warn_msg in res["warnings"]:
+                    print(f"  WARN : {warn_msg}")
+            return 0 if res["valid"] else 2
+
+        return 0
+
+    p_gateway = sub.add_parser(
+        "gateway",
+        parents=[common],
+        help="inspect, generate, validate Enterprise Gateway admin_settings.json fragments, and check surface capabilities",
+    )
+    gw_sub = p_gateway.add_subparsers(dest="gateway_command")
+
+    p_gw_inspect = gw_sub.add_parser("inspect", parents=[common], help="inspect profile slots, budgets, precedence, and surface compatibility")
+    p_gw_inspect.add_argument("--profile", default=None, help="profile name to inspect (default: frontier)")
+    p_gw_inspect.add_argument("--file", default=None, help="explicit profile JSON path")
+    p_gw_inspect.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow private/LAN HTTP upstreams for router profiles")
+    p_gw_inspect.add_argument("--json", dest="json_out", action="store_true", help="emit inspection report as JSON")
+    p_gw_inspect.set_defaults(func=cmd_gateway)
+
+    p_gw_gen = gw_sub.add_parser("generate", parents=[common], help="emit an Enterprise Gateway admin_settings.json fragment to stdout or --out")
+    p_gw_gen.add_argument("--profile", default=None, help="profile name to export (default: frontier)")
+    p_gw_gen.add_argument("--file", default=None, help="explicit profile JSON path")
+    p_gw_gen.add_argument("--out", default=None, help="write fragment atomically (mode 0600); never writes MDM or user settings.json")
+    p_gw_gen.add_argument("--list-source", dest="list_source", default=None, help="optional models.listSource URL (e.g. .../v1/models?format=antigravity)")
+    p_gw_gen.add_argument("--wire-protocol", dest="wire_protocol", default="openai", help="gateway wireProtocol (openai or genai; default: openai)")
+    p_gw_gen.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow private/LAN HTTP upstreams for router profiles")
+    p_gw_gen.add_argument("--json", dest="json_out", action="store_true", help="emit fragment JSON to stdout")
+    p_gw_gen.set_defaults(func=cmd_gateway)
+
+    p_gw_val = gw_sub.add_parser("validate", parents=[common], help="validate an Enterprise Gateway admin_settings.json fragment file")
+    p_gw_val.add_argument("--file", required=True, help="path to fragment JSON file")
+    p_gw_val.add_argument("--json", dest="json_out", action="store_true", help="emit validation result as JSON")
+    p_gw_val.set_defaults(func=cmd_gateway)
+
+    p_gw_cap = gw_sub.add_parser("capabilities", parents=[common], help="show Method 1, --hub, ACP, and Remote Control gateway compatibility")
+    p_gw_cap.add_argument("--json", dest="json_out", action="store_true", help="emit capabilities as JSON")
+    p_gw_cap.set_defaults(func=cmd_gateway)
+
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     run_passthrough_after_sep = None
     if raw_argv and raw_argv[0] == "run" and "--" in raw_argv:
@@ -2241,6 +2478,10 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "claude" and not getattr(args, "claude_command", None):
         p_claude.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "gateway" and not getattr(args, "gateway_command", None):
+        p_gateway.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.
