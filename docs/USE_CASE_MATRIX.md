@@ -47,6 +47,7 @@
 | **UC12** | **Outbound Stdio MCP Server for External Tools**<br>*(UC12.1 Connecting Codex/Claude/Cursor/Zed · UC12.2 `tee_attestation_preflight` · UC12.3 `privacy_filter` · UC12.4 `council_review` · UC12.5 Opt-in `quota_status` & Root-Jailed `semantic_search`)* | • *"Print the MCP config so Codex CLI, Claude Code, Cursor, or Zed can call Antigravity Bridge."*<br>• *"Check my quotas or search a local code index privately from another editor via opt-in MCP tools."*<br>• *"Trigger a multi-model `council_review` on my staged diff from inside another editor."* | `mcp-serve` (`--print-config`, `--gateway`, `--local-url`, `--allow-lan`, `--enable-swarm-tools`, `--search-root`)<br>MCP Tools: `tee_attestation_preflight`, `privacy_filter`, `council_review` *(opt-in: `quota_status`, `semantic_search`)*<br>See UC14 for Assistant via `--enable-ui` | [`docs/use-cases/12-outbound-mcp-server.md`](use-cases/12-outbound-mcp-server.md) | [Ep 21](https://youtu.be/2mnI0_eO3Pw) | `v2.2.0` |
 | **UC13** | **Native `/swarm` Integration & Multi-Upstream Virtual Router**<br>*(UC13.1 Swarm Pre-Flight & Advisory Colab Leases · UC13.2 Tiny-Ack Artifact Sink & Opt-In `agy-swarm` Skill · UC13.3 Opt-In Extended MCP Surface · UC13.4 Custom Multi-Provider Virtual Router Profiles · UC13.5 Worktree & Session Ledger Attribution)* | • *"Check if my bridge, peers, and quotas are ready before I start a swarm."*<br>• *"Have a security panel review our staged diff, save the report, and just post a short summary."*<br>• *"Set up a session where security runs on a private TEE model, coding uses free local Ollama, and architecture uses a frontier model—with a `$2` cap and no silent fallback to public APIs."* | `doctor --swarm`, `quota` (`--save-snapshot`, `--diff-snapshot`, `--offline`, `--check-local`), `colab lease`, `pro setup --with-swarm`, `pro exec --out --ack-json`, `council`/`diff-review --out --ack-json`, `mcp-serve --enable-swarm-tools --search-root`, `run --max-spend-usd`, `ledger --by-worktree --session <ID>`<br>Router Profiles: `swarm-tee`, `swarm-budget`, `swarm-hybrid`<br>See UC14 for Swarm preferences | [`docs/use-cases/13-swarm-and-virtual-router.md`](use-cases/13-swarm-and-virtual-router.md) | [Ep 24](https://youtu.be/wcwPQrf-7P0) · [Ep 25](https://youtu.be/mKnWTbjLbBc) | `v2.2.0` |
 | **UC14** | **Lightweight Side-Pane Assistant**<br>*(UC14.1 Open · UC14.2 Choose Team · UC14.3 Save & Attach · UC14.4 Usage & Quotas · UC14.5 Checks · UC14.6 Repair & Remove · Mobile/CLI bounded plain-text fallback — candidate `UC15` baseline)* | • *"Choose reviewers, check spend and attach my preferences before I send."* | `ui setup`, `ui status`, `ui uninstall`, `agy-bridge-ui`, `open_agy_bridge_assistant` (UC11, UC12; returns disclosure-safe bounded plain-text summary on mobile/CLI) | [`docs/use-cases/14-lightweight-side-pane-ui.md`](use-cases/14-lightweight-side-pane-ui.md) | [Ep 26](https://youtu.be/UsvspOwGE_Q) | `v2.3.0` |
+| **UC16** | **Privacy-Preserving Delegation & Data-Flow Inspection**<br>*(UC16.1 Offline Hop Enumeration · UC16.2 Zero-Echo DLP Simulation · UC16.3 Policy Validation Gates · UC16.4 Fresh-Context Dispatch & Minimal Delegation Receipts)* | • *"Show me every primary and secondary data hop for this profile offline."*<br>• *"Dry-run strict DLP on this file without echoing secrets."*<br>• *"Run a fresh-context delegation and return only a path-free SHA-256 receipt."* | `privacy explain\|simulate\|validate`, `pro exec --fresh-context --context-file --strict-dlp --delegation-receipt --out` | [`docs/use-cases/16-privacy-preserving-delegation.md`](use-cases/16-privacy-preserving-delegation.md) | Candidate (Post-`v2.5`) | `v2.5` |
 
 ---
 
@@ -102,17 +103,17 @@
 | **UC14.5 Check Readiness and Gateway Attestation Scope** | Checks reports local readiness and leaves network attestation unchecked until requested. | *"Is my setup ready for a private review?"* | Gateway/default preflight cannot verify individual models. |
 | **UC14.6 Repair, Override or Remove the Pane Safely** | Forced setup refreshes the pinned interpreter. Uninstall preserves unrelated files and preferences. | *"Repair the pane after I moved my virtual environment. Keep my preferences."* | `ui setup --force` repairs the wrapper. `ui uninstall` retains preferences. |
 
-*(All 14 Use Cases **UC01–UC14** are expanded into full reader-facing playbooks under `docs/use-cases/*.md`.)*
+*(All 15 Use Cases **UC01–UC14, UC16** are expanded into full reader-facing playbooks under `docs/use-cases/*.md`.)*
 
 ---
 
 ## Section 3 — Complete Surface Reconciliation Table
 
-Reconciled against `agy_bridge.cli.main` (`33` canonical top-level commands + `4` aliases = `37`), `41` nested subcommands, `8` `connect` presets, `9` profiles (`5` legacy + `4` router), `14` playbooks, `6` repo-generated plugin families and `33` tracked `bin/` scripts (+`1` gitignored).
+Reconciled against `agy_bridge.cli.main` (`34` canonical top-level commands + `4` aliases = `38`), `44` nested subcommands, `8` `connect` presets, `9` profiles (`5` legacy + `4` router), `15` playbooks, `6` repo-generated plugin families and `33` tracked `bin/` scripts (+`1` gitignored).
 
 The six families generate `11` agents and `18` default skills plus the opt-in `agy-swarm` skill. The `agy-bridge-ui` plugin supplies `assets/logo.svg` and MCP server `assistant` with no generated agents or skills. MCP exposes `3` default tools plus `2` opt-in swarm tools and `8` opt-in UI tools.
 
-### 3.1 Top-Level CLI Commands (37 Total: 33 Canonical + 4 Compatibility Aliases)
+### 3.1 Top-Level CLI Commands (38 Total: 34 Canonical + 4 Compatibility Aliases)
 
 | Command | Mapping | Category | Notes |
 | :--- | :--- | :--- | :--- |
@@ -153,9 +154,11 @@ The six families generate `11` agents and `18` default skills plus the opt-in `a
 | `codex` | UC04, UC09 | Canonical (Nested: 4) | OpenAI Codex peer plugin & dual-auth diagnostics |
 | `claude` | UC04, UC09 | Canonical (Nested: 4) | Claude Code peer plugin & dual-auth diagnostics |
 | `gateway` | UC01, UC11 | Canonical (Nested: 4) | Enterprise Gateway inspection, `admin_settings.json` fragment generation, validation & surface diagnostics |
+| `privacy` | UC09, UC16 | Canonical (Nested: 3) | Offline data-flow inspector (`explain`, `simulate`, `validate`) with zero secret echo |
 
-### 3.2 Nested Subcommands (41) & `connect` Presets (8)
+### 3.2 Nested Subcommands (44) & `connect` Presets (8)
 
+- **`privacy` (3):** `explain` (UC16), `simulate` (UC09/UC16), `validate` (UC16)
 - **`gateway` (4):** `inspect` (UC01/UC11), `generate` (UC01/UC11), `validate` (UC11), `capabilities` (UC11)
 
 - **`ui` (3):** `status`, `setup`, `uninstall` (UC14, see UC11 and UC12)

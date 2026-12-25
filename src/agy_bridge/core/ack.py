@@ -1,9 +1,11 @@
 """Streaming-safe direct-write artifact sink and bounded tiny-ack JSON contract."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -13,12 +15,20 @@ from typing import Any
 from agy_bridge.attestation.evidence import redact_secrets
 from agy_bridge.core.fs_safe import _is_os_level_symlink, _validate_safe_destination
 from agy_bridge.core.ledger import _detect_process_worktree
-from agy_bridge.core.privacy import redact_text_secrets
+from agy_bridge.core.privacy import redact_text_secrets, scan_text_for_secrets
+from agy_bridge.core.trust import TrustDescriptor
 
 ACK_SCHEMA_VERSION = 1
 MAX_ACK_BYTES = 2048
 MAX_ACK_SUMMARY_CHARS = 256
 MAX_ACK_METRIC_STR_CHARS = 80
+
+DELEGATION_RECEIPT_SCHEMA_VERSION = 1
+MAX_DELEGATION_RECEIPT_BYTES = 1024
+MAX_DELEGATION_SUMMARY_CHARS = 160
+_DELEGATION_POLICY_VERDICTS = frozenset({"passed", "redacted", "blocked", "failed"})
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+_PATH_LEAK_RE = re.compile(r"(?:/Users/|/home/|/private/|[A-Za-z]:\\)")
 
 
 def _sanitize_text(text: str) -> str:
@@ -108,12 +118,17 @@ class ArtifactSink:
         self._tmp_path: Path | None = None
         self._fh: Any = None
         self._bytes = 0
+        self._hasher = hashlib.sha256()
         self._committed = False
         self._aborted = False
 
     @property
     def bytes_written(self) -> int:
         return self._bytes
+
+    @property
+    def sha256_hex(self) -> str:
+        return self._hasher.hexdigest()
 
     @property
     def path(self) -> Path | None:
@@ -175,6 +190,7 @@ class ArtifactSink:
         data = text.encode("utf-8")
         if data:
             self._fh.write(data)
+            self._hasher.update(data)
             self._bytes += len(data)
         return len(data)
 
@@ -331,3 +347,90 @@ def default_council_summary(
         f"Review completed with {succeeded}/{total} models "
         f"({consensus} consensus, {unique} unique)."
     )
+
+
+def build_delegation_receipt(
+    *,
+    status: str,
+    task_class: str,
+    trust: TrustDescriptor,
+    artifact_sha256: str | None,
+    bytes_written: int,
+    summary: str,
+    findings_count: int = 0,
+    policy_verdict: str = "passed",
+) -> dict[str, Any]:
+    """Build a minimal allowlisted UC16 delegation receipt guaranteed ``<= 1024`` UTF-8 bytes.
+
+    Strictly excludes filesystem paths, worktree/branch labels, account IDs,
+    and raw prompt text. Distinct from ``build_tiny_ack()``.
+    """
+    norm_status = str(status or "").strip().lower()
+    if norm_status not in ("ok", "error"):
+        raise ValueError(f"Invalid delegation receipt status: {status!r} (expected 'ok' or 'error')")
+
+    norm_verdict = str(policy_verdict or "").strip().lower()
+    if norm_verdict not in _DELEGATION_POLICY_VERDICTS:
+        raise ValueError(
+            f"Invalid policy_verdict: {policy_verdict!r} "
+            f"(expected one of {', '.join(sorted(_DELEGATION_POLICY_VERDICTS))})"
+        )
+
+    if not isinstance(trust, TrustDescriptor):
+        raise TypeError(f"trust must be a TrustDescriptor, got {type(trust).__name__}")
+
+    if artifact_sha256 is not None:
+        if not isinstance(artifact_sha256, str) or not _SHA256_HEX_RE.match(artifact_sha256):
+            raise ValueError(
+                "artifact_sha256 must be None or a 64-character lowercase hex SHA-256 digest"
+            )
+
+    raw_task_class = str(task_class or "")
+    sanitized_task_class = _sanitize_text(raw_task_class)
+    if scan_text_for_secrets(raw_task_class) or _PATH_LEAK_RE.search(raw_task_class):
+        clean_task_class = "redacted"
+    elif scan_text_for_secrets(sanitized_task_class) or _PATH_LEAK_RE.search(sanitized_task_class):
+        clean_task_class = "redacted"
+    else:
+        clean_task_class = _truncate_chars(sanitized_task_class, 64) or "unspecified"
+
+    raw_summary = str(summary or "")
+    sanitized_summary = _sanitize_text(raw_summary)
+    if (
+        scan_text_for_secrets(raw_summary)
+        or _PATH_LEAK_RE.search(raw_summary)
+        or scan_text_for_secrets(sanitized_summary)
+        or _PATH_LEAK_RE.search(sanitized_summary)
+    ):
+        clean_summary = "Summary redacted."
+    else:
+        clean_summary = _truncate_chars(sanitized_summary, MAX_DELEGATION_SUMMARY_CHARS)
+
+    receipt: dict[str, Any] = {
+        "schema_version": DELEGATION_RECEIPT_SCHEMA_VERSION,
+        "kind": "delegation_receipt",
+        "status": norm_status,
+        "task_class": clean_task_class,
+        "trust": trust.to_dict(),
+        "artifact_sha256": artifact_sha256,
+        "bytes": max(0, int(bytes_written)),
+        "findings_count": max(0, int(findings_count)),
+        "policy_verdict": norm_verdict,
+        "summary": clean_summary,
+    }
+
+    if _encoded_ack_size(receipt) > MAX_DELEGATION_RECEIPT_BYTES:
+        lo, hi = 0, len(clean_summary)
+        best = ""
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            candidate = _truncate_chars(clean_summary, mid)
+            receipt["summary"] = candidate
+            if _encoded_ack_size(receipt) <= MAX_DELEGATION_RECEIPT_BYTES:
+                best = candidate
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        receipt["summary"] = best
+
+    return receipt

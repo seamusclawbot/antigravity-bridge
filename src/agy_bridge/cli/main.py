@@ -1718,6 +1718,10 @@ def main(argv=None) -> int:
     p_pro_exec.add_argument("--json", dest="json_out", action="store_true", help="emit output as JSON")
     p_pro_exec.add_argument("--out", metavar="PATH", default=None, help="stream output directly to PATH atomically (mode 0600)")
     p_pro_exec.add_argument("--ack-json", dest="ack_json", action="store_true", help="emit a single bounded JSON ack (<=2 KiB) to stdout (requires --out)")
+    p_pro_exec.add_argument("--delegation-receipt", dest="delegation_receipt", action="store_true", help="emit a minimal allowlisted UC16 delegation receipt JSON line to stdout (requires --out)")
+    p_pro_exec.add_argument("--fresh-context", dest="fresh_context", action="store_true", help="build a single-turn zero-history message list with zero ambient context")
+    p_pro_exec.add_argument("--context-file", dest="context_file", metavar="PATH", default=None, help="read context from file (scanned before dispatch when --strict-dlp is enabled)")
+    p_pro_exec.add_argument("--strict-dlp", dest="strict_dlp", action="store_true", help="fail closed (exit 2) if Layer A detects secrets before network dispatch")
     p_pro_exec.add_argument("--artifact-root", dest="artifact_root", metavar="DIR", default=None, help="restrict --out destination to DIR")
     p_pro_exec.add_argument("--stream", action="store_true", default=True, help="stream SSE output (default: True)")
     p_pro_exec.add_argument("--no-stream", dest="stream", action="store_false", help="buffer response and print all at once")
@@ -2432,6 +2436,182 @@ def main(argv=None) -> int:
     p_gw_cap.add_argument("--json", dest="json_out", action="store_true", help="emit capabilities as JSON")
     p_gw_cap.set_defaults(func=cmd_gateway)
 
+    def _load_privacy_catalog_offline(cfg: dict):
+        try:
+            return _catalog.load_catalog(cfg, force_refresh=False, offline=True)
+        except (Exception, SystemExit):
+            return None
+
+    def cmd_privacy(args) -> int:
+        from agy_bridge.core.dataflow import (
+            explain_profile_dataflow,
+            simulate_payload_dataflow,
+            validate_privacy_policy,
+        )
+
+        subcmd = getattr(args, "privacy_command", None)
+        json_out = bool(getattr(args, "json_out", False))
+        cfg = load_config()
+        profile_name, profile_data = _load_gateway_profile_arg(args)
+        if profile_data is None:
+            return 2
+        catalog = _load_privacy_catalog_offline(cfg)
+        allow_lan = bool(getattr(args, "allow_lan", False))
+
+        if subcmd == "explain":
+            try:
+                report = explain_profile_dataflow(
+                    profile_data,
+                    profile_name=profile_name,
+                    catalog=catalog,
+                    dlp_mode=str(getattr(args, "dlp", None) or "warn"),
+                    privacy_filter=bool(getattr(args, "privacy_filter", False)),
+                    include_search_hop=bool(getattr(args, "include_search", False)),
+                    offline=True,
+                    allow_lan=allow_lan,
+                    cfg=cfg,
+                )
+            except ValueError as exc:
+                sys.stderr.write(f"agy-bridge privacy explain: {redact_secrets(str(exc))}\n")
+                return 2
+            if json_out:
+                print(json.dumps(report, indent=2))
+            else:
+                s = report["summary"]
+                print(bold(f"Privacy Data-Flow: {report['profile_name']} ({report['kind']})"))
+                print(f"  DLP mode      : {report['dlp_mode']}")
+                print(
+                    f"  Hops          : primary={s['primary_hops']} secondary={s['secondary_hops']} "
+                    f"tee_eligible={s['tee_eligible_hops']} local={s['local_hops']} "
+                    f"external={s['external_hops']} unprotected_external={s['unprotected_external_hops']}"
+                )
+                for hop in report["hops"]:
+                    t = hop["trust"]
+                    print(
+                        f"    - [{hop['hop_kind']}] {hop['stage']} -> {hop['destination']} "
+                        f"({hop['peer']}, {t['execution_location']}/{t['attestation']})"
+                    )
+                for adv in report["secondary_advisories"]:
+                    print(f"  ADVISORY: {adv}")
+            return 0
+
+        if subcmd == "simulate":
+            parts: list[str] = []
+            text_arg = getattr(args, "text", None)
+            if text_arg is not None:
+                parts.append(str(text_arg))
+            input_file = getattr(args, "input_file", None)
+            if input_file:
+                p = Path(input_file).expanduser()
+                if not p.is_file():
+                    sys.stderr.write(f"agy-bridge privacy simulate: input file not found: {p}\n")
+                    return 2
+                try:
+                    parts.append(p.read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError) as exc:
+                    sys.stderr.write(f"agy-bridge privacy simulate: could not read input file: {exc}\n")
+                    return 2
+            if not parts:
+                sys.stderr.write("agy-bridge privacy simulate: pass --text or --input-file\n")
+                return 2
+            try:
+                res = simulate_payload_dataflow(
+                    "\n\n".join(parts),
+                    profile_data=profile_data,
+                    profile_name=profile_name,
+                    route_id=getattr(args, "route", None),
+                    dlp_mode=str(getattr(args, "dlp", None) or "warn"),
+                    strict_dlp=bool(getattr(args, "strict_dlp", False)),
+                    catalog=catalog,
+                    offline=True,
+                    allow_lan=allow_lan,
+                    cfg=cfg,
+                )
+            except ValueError as exc:
+                sys.stderr.write(f"agy-bridge privacy simulate: {redact_secrets(str(exc))}\n")
+                return 2
+            if json_out:
+                print(json.dumps(res, indent=2))
+            else:
+                kinds = ", ".join(res["finding_kinds"]) or "none"
+                print(
+                    f"{'ALLOWED' if res['allowed'] else 'BLOCKED'}: "
+                    f"action={res['action']} findings={res['findings_count']} kinds={kinds}"
+                )
+            return 0 if res["allowed"] else 2
+
+        if subcmd == "validate":
+            try:
+                report = explain_profile_dataflow(
+                    profile_data,
+                    profile_name=profile_name,
+                    catalog=catalog,
+                    dlp_mode=str(getattr(args, "dlp", None) or "warn"),
+                    privacy_filter=bool(getattr(args, "privacy_filter", False)),
+                    include_search_hop=bool(getattr(args, "include_search", False)),
+                    offline=True,
+                    allow_lan=allow_lan,
+                    cfg=cfg,
+                )
+                res = validate_privacy_policy(
+                    report,
+                    require_zero_external=bool(getattr(args, "require_zero_external", False)),
+                    require_dlp_on_external=bool(getattr(args, "require_dlp_on_external", False)),
+                )
+            except ValueError as exc:
+                sys.stderr.write(f"agy-bridge privacy validate: {redact_secrets(str(exc))}\n")
+                return 2
+            if json_out:
+                print(json.dumps(res, indent=2))
+            else:
+                print("VALID" if res["valid"] else "INVALID")
+                for v in res["violations"]:
+                    print(f"  VIOLATION: {v}")
+            return 0 if res["valid"] else 2
+
+        return 0
+
+    p_privacy = sub.add_parser(
+        "privacy",
+        parents=[common],
+        help="offline data-flow inspector (explain, simulate, validate)",
+    )
+    priv_sub = p_privacy.add_subparsers(dest="privacy_command")
+
+    p_priv_explain = priv_sub.add_parser("explain", parents=[common], help="enumerate primary and secondary data-flow hops offline")
+    p_priv_explain.add_argument("--profile", default=None, help="profile name to inspect (default: frontier)")
+    p_priv_explain.add_argument("--file", default=None, help="explicit profile JSON path")
+    p_priv_explain.add_argument("--dlp", choices=["off", "warn", "redact", "block"], default="warn", help="effective DLP mode (default: warn)")
+    p_priv_explain.add_argument("--privacy-filter", dest="privacy_filter", action="store_true", help="include Layer B TEE privacy-filter hop when external hops exist")
+    p_priv_explain.add_argument("--include-search", dest="include_search", action="store_true", help="include remote semantic_search embedding hop")
+    p_priv_explain.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow private/LAN HTTP upstreams for router profiles")
+    p_priv_explain.add_argument("--json", dest="json_out", action="store_true", help="emit data-flow report as JSON")
+    p_priv_explain.set_defaults(func=cmd_privacy)
+
+    p_priv_sim = priv_sub.add_parser("simulate", parents=[common], help="dry-run Layer A DLP against text or file without echoing secrets")
+    p_priv_sim.add_argument("--profile", default=None, help="profile name to inspect (default: frontier)")
+    p_priv_sim.add_argument("--file", default=None, help="explicit profile JSON path")
+    p_priv_sim.add_argument("--route", default=None, help="specific route virtual ID or destination model")
+    p_priv_sim.add_argument("--dlp", choices=["off", "warn", "redact", "block"], default="warn", help="effective DLP mode (default: warn)")
+    p_priv_sim.add_argument("--strict-dlp", dest="strict_dlp", action="store_true", help="shorthand for --dlp block")
+    p_priv_sim.add_argument("--text", default=None, help="payload text to scan (never echoed)")
+    p_priv_sim.add_argument("--input-file", dest="input_file", default=None, help="file containing payload text to scan")
+    p_priv_sim.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow private/LAN HTTP upstreams for router profiles")
+    p_priv_sim.add_argument("--json", dest="json_out", action="store_true", help="emit simulation result as JSON")
+    p_priv_sim.set_defaults(func=cmd_privacy)
+
+    p_priv_val = priv_sub.add_parser("validate", parents=[common], help="validate profile data-flow against privacy policy gates")
+    p_priv_val.add_argument("--profile", default=None, help="profile name to validate (default: frontier)")
+    p_priv_val.add_argument("--file", default=None, help="explicit profile JSON path")
+    p_priv_val.add_argument("--dlp", choices=["off", "warn", "redact", "block"], default="warn", help="effective DLP mode (default: warn)")
+    p_priv_val.add_argument("--privacy-filter", dest="privacy_filter", action="store_true", help="include Layer B TEE privacy-filter hop when external hops exist")
+    p_priv_val.add_argument("--include-search", dest="include_search", action="store_true", help="include remote semantic_search embedding hop")
+    p_priv_val.add_argument("--require-zero-external", dest="require_zero_external", action="store_true", help="fail if any external hop is present")
+    p_priv_val.add_argument("--require-dlp-on-external", dest="require_dlp_on_external", action="store_true", help="fail if external hops lack redact/block DLP")
+    p_priv_val.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow private/LAN HTTP upstreams for router profiles")
+    p_priv_val.add_argument("--json", dest="json_out", action="store_true", help="emit validation result as JSON")
+    p_priv_val.set_defaults(func=cmd_privacy)
+
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     run_passthrough_after_sep = None
     if raw_argv and raw_argv[0] == "run" and "--" in raw_argv:
@@ -2482,6 +2662,10 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "gateway" and not getattr(args, "gateway_command", None):
         p_gateway.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "privacy" and not getattr(args, "privacy_command", None):
+        p_privacy.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.

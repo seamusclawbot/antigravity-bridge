@@ -31,7 +31,8 @@ from agy_bridge.attestation.evidence import (
     build_verification_summary, collect_evidence, redact_secrets, verify_chat_completion,
 )
 from agy_bridge.core.ack import (
-    ArtifactSink, build_tiny_ack, default_pro_exec_summary, emit_tiny_ack,
+    ArtifactSink, build_delegation_receipt, build_tiny_ack,
+    default_pro_exec_summary, emit_tiny_ack,
 )
 from agy_bridge.core import catalog as _catalog
 from agy_bridge.core import config as _config
@@ -53,7 +54,11 @@ from agy_bridge.core.catalog import (
 )
 from agy_bridge.core.launchers import _load_profile, resolve_profile_models
 from agy_bridge.core.ledger import _calc_task_cost, record_ledger_entry
-from agy_bridge.core.privacy import _is_tee_model, provider_trust_class
+from agy_bridge.core.privacy import (
+    _is_tee_model, provider_trust_class, scan_text_for_secrets,
+)
+from agy_bridge.core.router import KNOWN_TEE_MODELS_OFFLINE
+from agy_bridge.core.trust import TrustDescriptor, classify_route_trust
 from agy_bridge.core.proxy import (
     MAX_PROXY_REQUEST_BODY, MAX_PROXY_SSE_BYTES, MAX_PROXY_UPSTREAM_BODY,
     GatewayProxy, _create_e2ee_transport, _read_bounded_stream, _strip_reasoning_effort,
@@ -2287,8 +2292,22 @@ def _stdin_has_immediate_data() -> bool:
         return False
 
 
-def _assemble_pro_exec_prompt(args) -> str:
-    """Combine --prompt, --file, and piped stdin without hanging on idle non-TTY pipes."""
+def _read_pro_exec_text_file(file_path: str, label: str = "Input file") -> str:
+    p = Path(file_path)
+    if not p.is_file():
+        die("%s not found: %s" % (label, file_path))
+    try:
+        fsize = p.stat().st_size
+        if fsize > MAX_PROXY_REQUEST_BODY:
+            die("%s exceeds %d-byte limit: %s" % (label, MAX_PROXY_REQUEST_BODY, file_path))
+        return p.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        die("Could not read %s %s: %s" % (label.lower(), file_path, exc))
+    return ""  # unreachable
+
+
+def _assemble_pro_exec_prompt(args, *, context_text: str | None = None) -> str:
+    """Combine --prompt, --file, --context-file, and piped stdin without hanging on idle non-TTY pipes."""
     parts = []
     prompt_arg = getattr(args, "prompt", None)
     if prompt_arg:
@@ -2296,18 +2315,16 @@ def _assemble_pro_exec_prompt(args) -> str:
 
     input_file = getattr(args, "input_file", None)
     if input_file:
-        p = Path(input_file)
-        if not p.is_file():
-            die("Input file not found: %s" % input_file)
-        try:
-            fsize = p.stat().st_size
-            if fsize > MAX_PROXY_REQUEST_BODY:
-                die("Input file exceeds %d-byte limit: %s" % (MAX_PROXY_REQUEST_BODY, input_file))
-            file_text = p.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as exc:
-            die("Could not read input file %s: %s" % (input_file, exc))
+        file_text = _read_pro_exec_text_file(input_file, "Input file")
         if file_text:
             parts.append(file_text)
+
+    if context_text is None:
+        context_file = getattr(args, "context_file", None)
+        if context_file:
+            context_text = _read_pro_exec_text_file(context_file, "Context file")
+    if context_text:
+        parts.append(context_text)
 
     try:
         stdin_is_tty = sys.stdin is None or sys.stdin.isatty()
@@ -2391,6 +2408,53 @@ def _emit_pro_exec_error_ack(summary: str, *, model: str | None = None, e2ee: bo
     emit_tiny_ack(ack)
 
 
+def _classify_pro_exec_trust(model_name: str | None, cfg: dict, *, e2ee: bool = False) -> TrustDescriptor:
+    """Classify a ``pro exec`` model offline for UC16 delegation receipts."""
+    mid = (model_name or "").strip().lower()
+    trust_tier = "unknown"
+    if mid:
+        entry = None
+        try:
+            catalog = load_catalog(cfg, force_refresh=False, offline=True)
+            entry = index_models(catalog).get(mid)
+        except (Exception, SystemExit):
+            entry = None
+        if entry is not None:
+            trust_tier = "tee" if _is_tee_model(entry) else provider_trust_class(entry)
+        elif mid in KNOWN_TEE_MODELS_OFFLINE:
+            trust_tier = "tee"
+    return classify_route_trust(
+        trust_tier=trust_tier,
+        transport_class="remote_https",
+        e2ee=e2ee,
+        attestation_state="unchecked",
+        data_policy="confidential" if trust_tier == "tee" else "sanitized",
+        routing="selected",
+    )
+
+
+def _emit_pro_exec_error_receipt(
+    summary: str,
+    cfg: dict,
+    *,
+    model: str | None = None,
+    e2ee: bool = False,
+    policy_verdict: str = "failed",
+    findings_count: int = 0,
+) -> None:
+    receipt = build_delegation_receipt(
+        status="error",
+        task_class="pro_exec",
+        trust=_classify_pro_exec_trust(model, cfg, e2ee=e2ee),
+        artifact_sha256=None,
+        bytes_written=0,
+        summary=summary,
+        findings_count=findings_count,
+        policy_verdict=policy_verdict,
+    )
+    emit_tiny_ack(receipt)
+
+
 def cmd_pro_exec(args) -> int:
     cfg = load_config()
     if getattr(args, "list_models", False):
@@ -2398,16 +2462,43 @@ def cmd_pro_exec(args) -> int:
 
     out_path = getattr(args, "out", None)
     ack_json = bool(getattr(args, "ack_json", False))
+    delegation_receipt = bool(getattr(args, "delegation_receipt", False))
+    fresh_context = bool(getattr(args, "fresh_context", False))
+    strict_dlp = bool(getattr(args, "strict_dlp", False))
+    context_file = getattr(args, "context_file", None)
     artifact_root = getattr(args, "artifact_root", None)
     e2ee = bool(getattr(args, "e2ee", False))
 
     if ack_json and not out_path:
         sys.stderr.write("error: --ack-json requires --out PATH\n")
         return 2
+    if delegation_receipt and not out_path:
+        sys.stderr.write("error: --delegation-receipt requires --out PATH\n")
+        return 2
+    if delegation_receipt and ack_json:
+        sys.stderr.write("error: --delegation-receipt cannot be combined with --ack-json\n")
+        return 2
 
-    def _fail(message: str, code: int = 1, *, model_name: str | None = None) -> int:
+    def _fail(
+        message: str,
+        code: int = 1,
+        *,
+        model_name: str | None = None,
+        policy_verdict: str = "failed",
+        findings_count: int = 0,
+    ) -> int:
         if sink is not None:
             sink.abort()
+        if delegation_receipt:
+            _emit_pro_exec_error_receipt(
+                message,
+                cfg,
+                model=model_name,
+                e2ee=e2ee,
+                policy_verdict=policy_verdict,
+                findings_count=findings_count,
+            )
+            return code
         if ack_json:
             _emit_pro_exec_error_ack(message, model=model_name, e2ee=e2ee)
             return code
@@ -2420,6 +2511,14 @@ def cmd_pro_exec(args) -> int:
         try:
             sink.open()
         except (ValueError, OSError, FileExistsError) as exc:
+            if delegation_receipt:
+                _emit_pro_exec_error_receipt(
+                    "Artifact destination rejected.",
+                    cfg,
+                    e2ee=e2ee,
+                    policy_verdict="failed",
+                )
+                return 2
             if ack_json:
                 _emit_pro_exec_error_ack(str(exc), e2ee=e2ee)
                 return 2
@@ -2442,7 +2541,19 @@ def cmd_pro_exec(args) -> int:
     def _finish_ok(model_name: str, ptok: int, ctok: int, *, used_e2ee: bool, used_stream: bool) -> int:
         if sink is not None:
             final_path, nbytes = sink.commit()
-            if ack_json:
+            if delegation_receipt:
+                receipt = build_delegation_receipt(
+                    status="ok",
+                    task_class="pro_exec",
+                    trust=_classify_pro_exec_trust(model_name, cfg, e2ee=used_e2ee),
+                    artifact_sha256=sink.sha256_hex,
+                    bytes_written=nbytes,
+                    summary=default_pro_exec_summary(model_name, nbytes, ptok, ctok),
+                    findings_count=0,
+                    policy_verdict="passed",
+                )
+                emit_tiny_ack(receipt)
+            elif ack_json:
                 ack = build_tiny_ack(
                     status="ok",
                     command="pro exec",
@@ -2464,6 +2575,32 @@ def cmd_pro_exec(args) -> int:
 
     model: str | None = None
     try:
+        context_text = ""
+        if context_file:
+            context_text = _read_pro_exec_text_file(context_file, "Context file")
+            if strict_dlp:
+                ctx_hits = scan_text_for_secrets(context_text)
+                if ctx_hits:
+                    return _fail(
+                        "Blocked by strict DLP before network dispatch.",
+                        code=2,
+                        model_name=getattr(args, "model", None),
+                        policy_verdict="blocked",
+                        findings_count=len(ctx_hits),
+                    )
+
+        prompt = _assemble_pro_exec_prompt(args, context_text=context_text)
+        if strict_dlp:
+            prompt_hits = scan_text_for_secrets(prompt)
+            if prompt_hits:
+                return _fail(
+                    "Blocked by strict DLP before network dispatch.",
+                    code=2,
+                    model_name=getattr(args, "model", None),
+                    policy_verdict="blocked",
+                    findings_count=len(prompt_hits),
+                )
+
         key = resolve_api_key(cfg)
         if not key:
             return _fail("NEAR_AI_KEY is not set. Run `./nearai_agy.py init` or export NEAR_AI_KEY=sk-...")
@@ -2473,12 +2610,21 @@ def cmd_pro_exec(args) -> int:
         except ValueError as exc:
             return _fail(str(exc), code=2)
         model = _resolve_pro_exec_model(args, cfg)
-        prompt = _assemble_pro_exec_prompt(args)
 
-        messages = []
-        if getattr(args, "system", None):
-            messages.append({"role": "system", "content": args.system})
-        messages.append({"role": "user", "content": prompt})
+        if fresh_context:
+            sys_content = (
+                getattr(args, "system", None)
+                or "Fresh-context isolated delegation. Respond solely from the provided input."
+            )
+            messages = [
+                {"role": "system", "content": sys_content},
+                {"role": "user", "content": prompt},
+            ]
+        else:
+            messages = []
+            if getattr(args, "system", None):
+                messages.append({"role": "system", "content": args.system})
+            messages.append({"role": "user", "content": prompt})
 
         stream = getattr(args, "stream", True)
         json_out = getattr(args, "json_out", False)
@@ -2641,6 +2787,15 @@ def cmd_pro_exec(args) -> int:
                                 if stream_error or truncation_reason or not accumulated:
                                     if sink is not None:
                                         sink.abort()
+                                    if delegation_receipt:
+                                        detail = stream_error or truncation_reason or "empty stream response"
+                                        _emit_pro_exec_error_receipt(
+                                            f"E2EE stream failed for {model}: {detail}",
+                                            cfg,
+                                            model=model,
+                                            e2ee=True,
+                                        )
+                                        return 1
                                     if ack_json:
                                         detail = stream_error or truncation_reason or "empty stream response"
                                         _emit_pro_exec_error_ack(
@@ -2680,6 +2835,14 @@ def cmd_pro_exec(args) -> int:
                                         record_ledger_entry(model, ptok, ctok, caller="pro exec (e2ee)")
                                         if sink is not None:
                                             sink.abort()
+                                        if delegation_receipt:
+                                            _emit_pro_exec_error_receipt(
+                                                f"E2EE empty response for {model} (finish_reason={finish_reason or 'unknown'})",
+                                                cfg,
+                                                model=model,
+                                                e2ee=True,
+                                            )
+                                            return 1
                                         if ack_json:
                                             _emit_pro_exec_error_ack(
                                                 f"E2EE empty response for {model} (finish_reason={finish_reason or 'unknown'})",
@@ -2775,6 +2938,15 @@ def cmd_pro_exec(args) -> int:
                         if stream_error or truncation_reason or not accumulated:
                             if sink is not None:
                                 sink.abort()
+                            if delegation_receipt:
+                                detail = stream_error or truncation_reason or "empty stream response"
+                                _emit_pro_exec_error_receipt(
+                                    f"Stream failed for {model}: {detail}",
+                                    cfg,
+                                    model=model,
+                                    e2ee=False,
+                                )
+                                return 1
                             if ack_json:
                                 detail = stream_error or truncation_reason or "empty stream response"
                                 _emit_pro_exec_error_ack(
@@ -2809,6 +2981,14 @@ def cmd_pro_exec(args) -> int:
                                 record_ledger_entry(model, ptok, ctok, caller="pro exec")
                                 if sink is not None:
                                     sink.abort()
+                                if delegation_receipt:
+                                    _emit_pro_exec_error_receipt(
+                                        f"Empty response for {model} (finish_reason={finish_reason or 'unknown'})",
+                                        cfg,
+                                        model=model,
+                                        e2ee=False,
+                                    )
+                                    return 1
                                 if ack_json:
                                     _emit_pro_exec_error_ack(
                                         f"Empty response for {model} (finish_reason={finish_reason or 'unknown'})",
@@ -2864,6 +3044,11 @@ def cmd_pro_exec(args) -> int:
     except SystemExit as exc:
         if sink is not None:
             sink.abort()
+        if delegation_receipt:
+            code = int(exc.code) if isinstance(exc.code, int) else 1
+            if code != 0:
+                _emit_pro_exec_error_receipt(f"pro exec aborted (exit {code})", cfg, model=model, e2ee=e2ee)
+            return code
         if ack_json:
             code = int(exc.code) if isinstance(exc.code, int) else 1
             if code != 0:
@@ -2873,6 +3058,9 @@ def cmd_pro_exec(args) -> int:
     except KeyboardInterrupt:
         if sink is not None:
             sink.abort()
+        if delegation_receipt:
+            _emit_pro_exec_error_receipt("pro exec interrupted", cfg, model=model, e2ee=e2ee)
+            return 130
         if ack_json:
             _emit_pro_exec_error_ack("pro exec interrupted", model=model, e2ee=e2ee)
             return 130
