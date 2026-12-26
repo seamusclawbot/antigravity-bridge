@@ -2693,6 +2693,398 @@ def main(argv=None) -> int:
     p_statusline.add_argument("--json", dest="json_out", action="store_true", help="emit full {'line', 'fields'} JSON")
     p_statusline.set_defaults(func=cmd_statusline)
 
+    def cmd_drift(args) -> int:
+        from agy_bridge.core.drift import (
+            DEFAULT_BASELINE_PATH,
+            build_catalog_snapshot,
+            collect_profile_models,
+            diff_catalog_snapshots,
+            load_catalog_snapshot,
+            save_catalog_snapshot,
+        )
+
+        subcmd = getattr(args, "drift_command", None)
+        json_out = bool(getattr(args, "json_out", False))
+        offline = bool(getattr(args, "offline", False))
+        baseline_arg = getattr(args, "baseline", None)
+        baseline_path = Path(baseline_arg).expanduser() if baseline_arg else DEFAULT_BASELINE_PATH
+        cfg = load_config()
+
+        try:
+            catalog = _catalog.load_catalog(cfg, force_refresh=False, offline=offline)
+        except (Exception, SystemExit) as exc:
+            msg = redact_secrets(str(exc))
+            if json_out:
+                print(json.dumps({"error": msg}))
+            else:
+                sys.stderr.write(f"agy-bridge drift: failed to load catalog: {msg}\n")
+            return 2
+
+        current_snap = build_catalog_snapshot(catalog, source="offline" if offline else "live")
+
+        if subcmd == "snapshot":
+            try:
+                saved = save_catalog_snapshot(current_snap, baseline_path)
+            except (OSError, ValueError) as exc:
+                msg = redact_secrets(str(exc))
+                if json_out:
+                    print(json.dumps({"error": msg}))
+                else:
+                    sys.stderr.write(f"agy-bridge drift snapshot: {msg}\n")
+                return 2
+            result = {
+                "baseline_path": str(saved),
+                "captured_at_utc": current_snap["captured_at_utc"],
+                "source": current_snap["source"],
+                "model_count": len(current_snap["models"]),
+            }
+            if json_out:
+                print(json.dumps(result, indent=2))
+            else:
+                print(
+                    f"Saved catalog baseline ({result['model_count']} models, {result['source']}) "
+                    f"to {saved}"
+                )
+            return 0
+
+        if subcmd == "check":
+            try:
+                baseline_snap = load_catalog_snapshot(baseline_path)
+            except (OSError, ValueError) as exc:
+                msg = redact_secrets(str(exc))
+                if json_out:
+                    print(json.dumps({"error": msg}))
+                else:
+                    sys.stderr.write(f"agy-bridge drift check: {msg}\n")
+                return 2
+            report = diff_catalog_snapshots(
+                baseline_snap,
+                current_snap,
+                profile_models=collect_profile_models(),
+                price_jump_pct=float(getattr(args, "price_jump_pct", 20.0)),
+            )
+            report["baseline_path"] = str(baseline_path)
+            if json_out:
+                print(json.dumps(report, indent=2))
+            else:
+                print(bold(f"Catalog Drift Check: severity={report['severity']}"))
+                print(
+                    f"  removed={len(report['removed_models'])} "
+                    f"added={len(report['added_models'])} "
+                    f"tee_downgrades={len(report['tee_downgrades'])} "
+                    f"context_regressions={len(report['context_regressions'])} "
+                    f"pricing_changes={len(report['pricing_changes'])}"
+                )
+                for pname, mids in sorted((report.get("affected_profiles") or {}).items()):
+                    print(f"  affected profile `{pname}`: {', '.join(mids)}")
+                for rec in report.get("recommendations") or []:
+                    print(f"  - {rec}")
+            return 2 if report["severity"] == "critical" else 0
+
+        return 0
+
+    p_drift = sub.add_parser(
+        "drift",
+        parents=[common],
+        help="snapshot catalog baselines and detect model retirements, TEE downgrades, or pricing shifts",
+    )
+    drift_sub = p_drift.add_subparsers(dest="drift_command")
+
+    p_drift_snap = drift_sub.add_parser("snapshot", parents=[common], help="write a normalized 0600 catalog baseline snapshot")
+    p_drift_snap.add_argument("--baseline", default=None, help="baseline JSON path (default: ~/.config/nearai-agy/catalog_baseline.json)")
+    p_drift_snap.add_argument("--json", dest="json_out", action="store_true", help="emit snapshot metadata as JSON")
+    p_drift_snap.set_defaults(func=cmd_drift)
+
+    p_drift_check = drift_sub.add_parser("check", parents=[common], help="compare current catalog against baseline (exit 2 on critical drift)")
+    p_drift_check.add_argument("--baseline", default=None, help="baseline JSON path (default: ~/.config/nearai-agy/catalog_baseline.json)")
+    p_drift_check.add_argument("--price-jump-pct", dest="price_jump_pct", type=float, default=20.0, help="price increase threshold percent (default: 20.0)")
+    p_drift_check.add_argument("--json", dest="json_out", action="store_true", help="emit drift report as JSON")
+    p_drift_check.set_defaults(func=cmd_drift)
+
+    def cmd_watchdog(args) -> int:
+        from agy_bridge.workflows.watchdog import (
+            run_council_audit,
+            run_health_digest,
+            run_lease_watchdog,
+        )
+
+        subcmd = getattr(args, "watchdog_command", None)
+        json_out = bool(getattr(args, "json_out", False))
+
+        if subcmd == "digest":
+            baseline_arg = getattr(args, "baseline", None)
+            try:
+                report = run_health_digest(
+                    offline=bool(getattr(args, "offline", False)),
+                    since=str(getattr(args, "since", "24h") or "24h"),
+                    baseline_path=Path(baseline_arg).expanduser() if baseline_arg else None,
+                    include_quota=bool(getattr(args, "include_quota", False)),
+                    out_path=getattr(args, "out", None),
+                )
+            except (OSError, ValueError, FileExistsError) as exc:
+                msg = redact_secrets(str(exc))
+                if json_out:
+                    print(json.dumps({"error": msg}))
+                else:
+                    sys.stderr.write(f"agy-bridge watchdog digest: {msg}\n")
+                return 2
+            if json_out:
+                print(json.dumps(report, indent=2))
+            else:
+                print(bold(f"Health Digest: status={report['status']} (llm_calls=0)"))
+                for item in report.get("findings") or []:
+                    print(f"  - {item}")
+                if not report.get("findings"):
+                    print("  No issues detected.")
+                if report.get("artifact"):
+                    print(f"  artifact: {report['artifact']} ({report['artifact_bytes']} bytes)")
+            return 0
+
+        if subcmd == "leases":
+            report = run_lease_watchdog(
+                warn_minutes_remaining=int(getattr(args, "warn_minutes", 15))
+            )
+            if json_out:
+                print(json.dumps(report, indent=2))
+            else:
+                print(
+                    bold(
+                        f"Colab Lease Watchdog: status={report['status']} "
+                        f"active={len(report['active_leases'])} "
+                        f"expiring_soon={len(report['expiring_soon'])} "
+                        f"expired_unverified={len(report['expired_unverified'])}"
+                    )
+                )
+                for rem in report.get("reminders") or []:
+                    print(f"  - {rem}")
+                if not report.get("reminders"):
+                    print("  No expiring or unverified local Colab leases.")
+            return 0
+
+        if subcmd == "council-audit":
+            out_path = getattr(args, "out", None)
+            if not out_path:
+                sys.stderr.write("agy-bridge watchdog council-audit: --out is required\n")
+                return 2
+            try:
+                result = run_council_audit(
+                    staged=bool(getattr(args, "staged", False)),
+                    diff_range=getattr(args, "range_spec", None),
+                    preset=str(getattr(args, "preset", "tee-security") or "tee-security"),
+                    tee_only=bool(getattr(args, "tee_only", True)),
+                    dlp_mode=str(getattr(args, "dlp", "redact") or "redact"),
+                    timeout=float(getattr(args, "timeout", 90.0)),
+                    out_path=out_path,
+                    delegation_receipt=bool(getattr(args, "delegation_receipt", False)),
+                )
+            except (PermissionError, ValueError, OSError, FileExistsError) as exc:
+                msg = redact_secrets(str(exc))
+                if json_out or getattr(args, "delegation_receipt", False):
+                    print(json.dumps({"error": msg}))
+                else:
+                    sys.stderr.write(f"agy-bridge watchdog council-audit: {msg}\n")
+                return 2
+            print(json.dumps(result))
+            return 0 if result.get("status") == "ok" else 1
+
+        return 0
+
+    p_watchdog = sub.add_parser(
+        "watchdog",
+        parents=[common],
+        help="deterministic zero-LLM health digests, read-only Colab lease checks, and draft-only council audits",
+    )
+    wd_sub = p_watchdog.add_subparsers(dest="watchdog_command")
+
+    p_wd_digest = wd_sub.add_parser("digest", parents=[common], help="generate deterministic zero-LLM health digest")
+    p_wd_digest.add_argument("--since", default="24h", help="ledger summary window (default: 24h)")
+    p_wd_digest.add_argument("--baseline", default=None, help="optional catalog baseline JSON path")
+    p_wd_digest.add_argument("--include-quota", dest="include_quota", action="store_true", help="include sanctioned quota probes")
+    p_wd_digest.add_argument("--out", default=None, help="write redacted digest report atomically (mode 0600)")
+    p_wd_digest.add_argument("--json", dest="json_out", action="store_true", help="emit digest as JSON")
+    p_wd_digest.set_defaults(func=cmd_watchdog)
+
+    p_wd_leases = wd_sub.add_parser("leases", parents=[common], help="read-only advisory Colab lease watchdog (never deletes VMs)")
+    p_wd_leases.add_argument("--warn-minutes", dest="warn_minutes", type=int, default=15, help="warn when lease has <= N minutes left (default: 15)")
+    p_wd_leases.add_argument("--json", dest="json_out", action="store_true", help="emit lease watchdog report as JSON")
+    p_wd_leases.set_defaults(func=cmd_watchdog)
+
+    p_wd_audit = wd_sub.add_parser("council-audit", parents=[common], help="run draft-only read-only git council audit writing 0600 artifact")
+    p_wd_audit.add_argument("--staged", action="store_true", help="review staged git diff")
+    p_wd_audit.add_argument("--range", dest="range_spec", default=None, help="review git diff range (e.g. HEAD~1..HEAD)")
+    p_wd_audit.add_argument("--preset", default="tee-security", help="council preset (default: tee-security)")
+    p_wd_audit.add_argument("--tee-only", dest="tee_only", action=argparse.BooleanOptionalAction, default=True, help="enforce TEE-only panel (default: true)")
+    p_wd_audit.add_argument("--dlp", choices=["off", "warn", "redact", "block"], default="redact", help="DLP mode (default: redact)")
+    p_wd_audit.add_argument("--timeout", type=float, default=90.0, help="council workflow timeout in seconds (default: 90)")
+    p_wd_audit.add_argument("--out", required=True, help="output report path (atomic 0600 write)")
+    p_wd_audit.add_argument("--delegation-receipt", dest="delegation_receipt", action="store_true", help="emit minimal path-free UC16 delegation receipt")
+    p_wd_audit.add_argument("--json", dest="json_out", action="store_true", help="emit compact JSON result")
+    p_wd_audit.set_defaults(func=cmd_watchdog)
+
+    def cmd_sidecar(args) -> int:
+        from agy_bridge.core.fs_safe import safe_atomic_write_text
+        from agy_bridge.peers.sidecars import (
+            FAIL_OPEN_HOOK_WARNING,
+            install_sidecar,
+            list_sidecars,
+            render_advisory_hooks_json,
+            render_dlp_hook_script,
+            uninstall_sidecar,
+        )
+
+        subcmd = getattr(args, "sidecar_command", None)
+        json_out = bool(getattr(args, "json_out", False))
+        target_dir = getattr(args, "dir", None)
+        dry_run = bool(getattr(args, "dry_run", False))
+        force = bool(getattr(args, "force", False))
+
+        try:
+            if subcmd == "list":
+                result = list_sidecars(target_dir=target_dir)
+                if json_out:
+                    print(json.dumps(result, indent=2))
+                else:
+                    print(bold(f"Desktop-App Sidecars ({result['target_dir']})"))
+                    print(f"  {result['scope']}")
+                    for sc in result["sidecars"]:
+                        state = "installed" if sc.get("installed") else ("unsafe-symlink" if sc.get("unsafe_symlink") else "not installed")
+                        print(f"  - {sc['template']}: {state} ({sc['path']})")
+                return 0
+
+            if subcmd == "install":
+                template = getattr(args, "template", None) or "bridge-health-digest"
+                result = install_sidecar(
+                    template,
+                    target_dir=target_dir,
+                    force=force,
+                    dry_run=dry_run,
+                    profile=str(getattr(args, "profile", "swarm-tee") or "swarm-tee"),
+                    cron=str(getattr(args, "cron", "0 9 * * 1-5") or "0 9 * * 1-5"),
+                    tz=str(getattr(args, "tz", "UTC") or "UTC"),
+                )
+                if json_out:
+                    print(json.dumps(result, indent=2))
+                else:
+                    print(
+                        f"sidecar install ({template}, dry_run={result['dry_run']}): "
+                        f"written={len(result['written'])} skipped={len(result['skipped'])}"
+                    )
+                    print(f"  {result['scope']}")
+                return 0
+
+            if subcmd == "uninstall":
+                template = getattr(args, "template", None) or "bridge-health-digest"
+                result = uninstall_sidecar(template, target_dir=target_dir, dry_run=dry_run)
+                if json_out:
+                    print(json.dumps(result, indent=2))
+                else:
+                    print(
+                        f"sidecar uninstall ({template}, dry_run={result['dry_run']}): "
+                        f"removed={result['removed']}"
+                    )
+                return 0
+
+            if subcmd == "hooks-template":
+                script_text = render_dlp_hook_script()
+                if target_dir:
+                    root = Path(target_dir).expanduser()
+                    if root.is_symlink():
+                        raise ValueError(f"Unsafe hooks directory (symlink): {root}")
+                    script_path = root / "dlp_advisory_hook.py"
+                    hooks_path = root / "hooks.json"
+                    hooks_obj = render_advisory_hooks_json(script_path=str(script_path))
+                    written: list[str] = []
+                    skipped: list[str] = []
+                    for path, content, mode in (
+                        (script_path, script_text, 0o755),
+                        (hooks_path, json.dumps(hooks_obj, indent=2) + "\n", 0o600),
+                    ):
+                        if path.exists() and not force:
+                            skipped.append(str(path))
+                            continue
+                        if not dry_run:
+                            safe_atomic_write_text(
+                                path, content, mode=mode, allowed_root=root, overwrite=force
+                            )
+                        written.append(str(path))
+                    result = {
+                        "target_dir": str(root),
+                        "advisory": FAIL_OPEN_HOOK_WARNING,
+                        "written": written,
+                        "skipped": skipped,
+                        "dry_run": dry_run,
+                        "hooks": hooks_obj,
+                    }
+                    if json_out:
+                        print(json.dumps(result, indent=2))
+                    else:
+                        print(FAIL_OPEN_HOOK_WARNING)
+                        print(
+                            f"hooks-template (dry_run={dry_run}): "
+                            f"written={len(written)} skipped={len(skipped)}"
+                        )
+                    return 0
+
+                hooks_obj = render_advisory_hooks_json(script_path="./dlp_advisory_hook.py")
+                result = {
+                    "advisory": FAIL_OPEN_HOOK_WARNING,
+                    "hooks": hooks_obj,
+                    "script": script_text,
+                }
+                if json_out:
+                    print(json.dumps(result, indent=2))
+                else:
+                    print(f"# {FAIL_OPEN_HOOK_WARNING}")
+                    print(json.dumps(hooks_obj, indent=2))
+                    print("\n# dlp_advisory_hook.py\n" + script_text)
+                return 0
+        except (OSError, ValueError, FileExistsError) as exc:
+            msg = redact_secrets(str(exc))
+            if json_out:
+                print(json.dumps({"error": msg}))
+            else:
+                sys.stderr.write(f"agy-bridge sidecar: {msg}\n")
+            return 2
+
+        return 0
+
+    p_sidecar = sub.add_parser(
+        "sidecar",
+        parents=[common],
+        help="manage Desktop-App sidecar.json configs and advisory fail-open hooks.json templates",
+    )
+    sc_sub = p_sidecar.add_subparsers(dest="sidecar_command")
+
+    p_sc_list = sc_sub.add_parser("list", parents=[common], help="list Desktop-App sidecar templates and install status")
+    p_sc_list.add_argument("--dir", default=None, help="override sidecars directory")
+    p_sc_list.add_argument("--json", dest="json_out", action="store_true", help="emit list as JSON")
+    p_sc_list.set_defaults(func=cmd_sidecar)
+
+    p_sc_install = sc_sub.add_parser("install", parents=[common], help="install a Desktop-App sidecar.json template")
+    p_sc_install.add_argument("--template", default="bridge-health-digest", help="bridge-proxy|bridge-health-digest|bridge-council-audit")
+    p_sc_install.add_argument("--dir", default=None, help="override sidecars directory")
+    p_sc_install.add_argument("--profile", default="swarm-tee", help="profile for bridge-proxy (default: swarm-tee)")
+    p_sc_install.add_argument("--cron", default="0 9 * * 1-5", help="5-field cron expression for scheduled sidecars")
+    p_sc_install.add_argument("--tz", default="UTC", help="CRON_TZ timezone (default: UTC)")
+    p_sc_install.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview without writing files")
+    p_sc_install.add_argument("--force", action="store_true", help="overwrite existing sidecar.json")
+    p_sc_install.add_argument("--json", dest="json_out", action="store_true", help="emit result as JSON")
+    p_sc_install.set_defaults(func=cmd_sidecar)
+
+    p_sc_uninstall = sc_sub.add_parser("uninstall", parents=[common], help="uninstall a bridge-managed Desktop-App sidecar.json")
+    p_sc_uninstall.add_argument("--template", default="bridge-health-digest", help="bridge-proxy|bridge-health-digest|bridge-council-audit")
+    p_sc_uninstall.add_argument("--dir", default=None, help="override sidecars directory")
+    p_sc_uninstall.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview without deleting files")
+    p_sc_uninstall.add_argument("--json", dest="json_out", action="store_true", help="emit result as JSON")
+    p_sc_uninstall.set_defaults(func=cmd_sidecar)
+
+    p_sc_hooks = sc_sub.add_parser("hooks-template", parents=[common], help="emit advisory fail-open hooks.json and PreToolUse DLP hook script")
+    p_sc_hooks.add_argument("--dir", default=None, help="optional directory to write hooks.json and dlp_advisory_hook.py")
+    p_sc_hooks.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview without writing files")
+    p_sc_hooks.add_argument("--force", action="store_true", help="overwrite existing hook files")
+    p_sc_hooks.add_argument("--json", dest="json_out", action="store_true", help="emit template as JSON")
+    p_sc_hooks.set_defaults(func=cmd_sidecar)
+
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     run_passthrough_after_sep = None
     if raw_argv and raw_argv[0] == "run" and "--" in raw_argv:
@@ -2747,6 +3139,18 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "privacy" and not getattr(args, "privacy_command", None):
         p_privacy.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "drift" and not getattr(args, "drift_command", None):
+        p_drift.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "watchdog" and not getattr(args, "watchdog_command", None):
+        p_watchdog.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "sidecar" and not getattr(args, "sidecar_command", None):
+        p_sidecar.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.

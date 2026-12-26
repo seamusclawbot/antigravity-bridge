@@ -38,6 +38,7 @@ from agy_bridge.core.config import (
     _validate_api_key, _validate_gateway_url, warn,
 )
 from agy_bridge.core.catalog import agy_effort_for
+from agy_bridge.core.drift import check_model_identity_drift
 from agy_bridge.core.gateway import infer_supports_thinking
 from agy_bridge.core.ledger import record_ledger_entry
 from agy_bridge.core.settings_sync import _clamp_token_limits
@@ -514,6 +515,25 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         except Exception:
             pass
 
+    def _observed_model_drift_fields(self, data: bytes, ct: str, requested_model: str) -> dict[str, Any]:
+        if not getattr(self.server, "debug_log_path", None) or not requested_model:
+            return {}
+        if "application/json" not in (ct or "").lower():
+            return {}
+        try:
+            payload = json.loads(data.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return {}
+        if not isinstance(payload, dict):
+            return {}
+        observed = payload.get("model")
+        if not isinstance(observed, str):
+            return {}
+        check = check_model_identity_drift(requested_model, observed)
+        if check["drifted"]:
+            return {"model_identity_drifted": True, "observed_model": check["observed"]}
+        return {}
+
     def _record_effort_policy(self, model_lower: str, *, strip: bool = False, inject: Optional[str] = None):
         if not model_lower:
             return
@@ -872,10 +892,12 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                         self._record_proxy_usage_json(data, meta, ttft_ms=ttft_ms)
                         if getattr(self.server, "spend_fuse", None) is not None:
                             self._capture_forward_usage(data, meta, is_sse=False)
-                    self._debug_log({
+                    log_rec = {
                         "method": method, "path": self.path, "status": resp.status,
                         "bytes": len(data), "ms": ttft_ms, "ttft_ms": ttft_ms, **meta,
-                    })
+                    }
+                    log_rec.update(self._observed_model_drift_fields(data, ct, meta.get("model") or ""))
+                    self._debug_log(log_rec)
         except urllib.error.HTTPError as exc:
             try:
                 try:
@@ -1157,10 +1179,12 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(data)
                 if method == "POST" and "application/json" in ct.lower() and getattr(self.server, "spend_fuse", None) is not None:
                     self._capture_forward_usage(data, meta, is_sse=False)
-                self._debug_log({
+                log_rec = {
                     "method": method, "path": self.path, "status": status,
                     "bytes": len(data), "ms": ttft_ms, "ttft_ms": ttft_ms, **e2ee_meta,
-                })
+                }
+                log_rec.update(self._observed_model_drift_fields(data, ct, e2ee_meta.get("model") or ""))
+                self._debug_log(log_rec)
         except _UpstreamBodyTooLarge:
             if not getattr(self, "_response_started", False):
                 self._reject(502, "Upstream response too large")
@@ -1521,10 +1545,12 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
-                self._debug_log({
+                log_rec = {
                     "method": "POST", "path": self.path, "status": status,
                     "bytes": len(data), "ms": ttft_ms, "ttft_ms": ttft_ms, **e2ee_meta,
-                })
+                }
+                log_rec.update(self._observed_model_drift_fields(data, ct, plan.route.physical_model_id))
+                self._debug_log(log_rec)
                 return {
                     "status": "ok",
                     "response_started": True,
@@ -1607,10 +1633,12 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
-                self._debug_log({
+                log_rec = {
                     "method": "POST", "path": self.path, "status": resp.status,
                     "bytes": len(data), "ms": ttft_ms, "ttft_ms": ttft_ms, **e2ee_meta,
-                })
+                }
+                log_rec.update(self._observed_model_drift_fields(data, ct, plan.route.physical_model_id))
+                self._debug_log(log_rec)
                 return {
                     "status": "ok",
                     "response_started": True,

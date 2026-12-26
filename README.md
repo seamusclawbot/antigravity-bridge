@@ -112,7 +112,7 @@ NEAR AI currently lists ~65 models and updates its catalog frequently, while Ant
 | [`UserGuide.md`](UserGuide.md) | step-by-step onboarding, CLI/IDE/App workflows, Method 2 subagents, and troubleshooting |
 | [📺 27-Episode YouTube Series](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ) | 2–3 minute prompt-first walkthroughs for all 14 Use Cases (`Ep 00`–`Ep 26`) |
 | [`docs/USE_CASE_MATRIX.md`](docs/USE_CASE_MATRIX.md) | living Use-Case & Command Coverage Matrix (`UC01`–`UC14`, full CLI/profile/plugin/MCP reconciliation, 27-episode series tracker) |
-| [`docs/use-cases/`](docs/use-cases/) | 15 prompt-first Use Case playbooks (`01`–`14`, `16`) with concrete developer prompts, commands, and trust/cost boundaries |
+| [`docs/use-cases/`](docs/use-cases/) | 16 prompt-first Use Case playbooks (`01`–`14`, `16`, `17`) with concrete developer prompts, commands, and trust/cost boundaries |
 | [`ExecutiveBrief.md`](ExecutiveBrief.md) | a one-page overview of private TEE coding, guarantees, and deployment modes |
 | [`SECURITY.md`](SECURITY.md) | security boundary, vulnerability reporting, incident response, and attestation policy |
 | [`ArchitectureGuide.md`](ArchitectureGuide.md) | internals, engineering invariants, proxy hardening, and testing strategy |
@@ -147,6 +147,7 @@ Each playbook pairs plain-English Antigravity prompts with what `agy-bridge` aut
 | [`13-swarm-and-virtual-router.md`](docs/use-cases/13-swarm-and-virtual-router.md) | Native `/swarm` integration (`doctor --swarm`, `quota`, `--ack-json`, `colab lease`) & multi-upstream Virtual Router (`swarm-tee`, `swarm-budget`, `swarm-hybrid`) |
 | [`14-lightweight-side-pane-ui.md`](docs/use-cases/14-lightweight-side-pane-ui.md) | Choose a team, review usage and checks, then attach preferences. |
 | [`16-privacy-preserving-delegation.md`](docs/use-cases/16-privacy-preserving-delegation.md) | Offline data-flow inspection (`privacy explain\|simulate\|validate`), fresh-context dispatch & minimal `UC16` receipts |
+| [`17-scheduled-watchdogs-and-model-drift.md`](docs/use-cases/17-scheduled-watchdogs-and-model-drift.md) | Model drift baselines (`drift`), zero-LLM watchdogs & draft-only audits (`watchdog`), Desktop-App sidecars & advisory fail-open hooks (`sidecar`) |
 
 ---
 
