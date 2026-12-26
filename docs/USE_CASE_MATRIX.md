@@ -112,11 +112,11 @@
 
 ## Section 3 — Complete Surface Reconciliation Table
 
-Reconciled against `agy_bridge.cli.main` (`47` canonical top-level commands + `4` aliases = `51`), `87` nested subcommands, `11` `connect` presets, `10` profiles (`5` legacy + `5` router), `17` playbooks, `6` repo-generated plugin families and `33` tracked `bin/` scripts (+`1` gitignored).
+Reconciled against `agy_bridge.cli.main` (`48` canonical top-level commands + `4` aliases = `52`), `89` nested subcommands, `11` `connect` presets, `10` profiles (`5` legacy + `5` router), `17` playbooks, `6` repo-generated plugin families and `33` tracked `bin/` scripts (+`1` gitignored).
 
 The six families generate `11` agents and `18` default skills plus the opt-in `agy-swarm` skill. The `agy-bridge-ui` plugin supplies `assets/logo.svg` and MCP server `assistant` with no generated agents or skills. MCP exposes `3` default tools plus `2` opt-in swarm tools and `10` opt-in UI tools (and `5` `ui://` HTML resources when `--enable-ui` is enabled).
 
-### 3.1 Top-Level CLI Commands (51 Total: 47 Canonical + 4 Compatibility Aliases)
+### 3.1 Top-Level CLI Commands (52 Total: 48 Canonical + 4 Compatibility Aliases)
 
 | Command | Mapping | Category | Notes |
 | :--- | :--- | :--- | :--- |
@@ -171,9 +171,11 @@ The six families generate `11` agents and `18` default skills plus the opt-in `a
 | `cloudrun` | UC02, UC06 | Canonical (Nested: 5) | Scale-to-zero IAM-authenticated Cloud Run GPU vLLM peer (`plan`, `deploy`, `status`, `probe`, `retire`; external/non-TEE) |
 | `a2a` | UC12 | Canonical (Nested: 2) | Read-only sanitized A2A Agent Card export and validation (`export`, `validate`) |
 | `adapter` | UC12 | Canonical (Nested: 2) | Optional isolated `google-antigravity` SDK and `google-adk` router adapter (`status`, `snippet`) |
+| `attest` | UC07 | Canonical (Nested: 2) | Standalone hardware-attested token verifiers (`gcp-cs` for GCP Confidential Space H100, `ita` for caller-pinned Intel Trust Authority JWTs; requires `[verifiers]` extra) |
 
-### 3.2 Nested Subcommands (87) & `connect` Presets (11)
+### 3.2 Nested Subcommands (89) & `connect` Presets (11)
 
+- **`attest` (2):** `gcp-cs` (UC07), `ita` (UC07)
 - **`a2a` (2):** `export` (UC12), `validate` (UC12)
 - **`adapter` (2):** `status` (UC12), `snippet` (UC12)
 - **`cloudrun` (5):** `plan` (UC02/UC06), `deploy` (UC02/UC06), `status` (UC02/UC06), `probe` (UC02/UC06), `retire` (UC02/UC06)

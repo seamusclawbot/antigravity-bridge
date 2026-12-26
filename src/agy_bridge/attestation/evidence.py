@@ -19,7 +19,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Sequence
 
 MAX_EVIDENCE_RESPONSE_BYTES = 4 * 1024 * 1024  # 4 MiB
 MAX_FUTURE_CLOCK_SKEW_SECONDS = 5.0
@@ -577,6 +577,11 @@ def build_verification_summary(result: Dict[str, Any]) -> Dict[str, Any]:
         summary["gpu_evidence"] = gpu_ver
     if resp_sig:
         summary["response_signature"] = resp_sig.get("status", "unavailable")
+    if gw_quote_ver.get("measurements_pinned") is True or any(
+        isinstance(mq, dict) and (mq.get("result") or {}).get("measurements_pinned") is True
+        for mq in (model_quotes_ver or [])
+    ):
+        summary["measurements_pinned"] = True
     return summary
 
 
@@ -587,17 +592,20 @@ def _verify_collected_crypto(
     accepted_tcb_statuses: Optional[Any] = None,
     pccs_url: Optional[str] = None,
     expected_measurements: Optional[Dict[str, str]] = None,
+    expected_model_measurements: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Run opt-in cryptographic verifiers for TDX quotes and NVIDIA GPU evidence.
 
     Note: Server-supplied app_compose/event_log are never self-pinned as trusted
-    reference measurements. Pass ``expected_measurements`` to pin mr_td,
-    mr_config_id, or rt_mr3 against caller-trusted values.
+    reference measurements. Pass ``expected_measurements`` /
+    ``expected_model_measurements`` to pin mr_td, mr_config_id, or rt_mr3
+    against caller-trusted values.
     """
     from .verifiers.nvidia import verify_chutes_gpu_evidence, verify_nvidia_gpu_evidence
     from .verifiers.tdx import verify_tdx_quote
 
     pins = expected_measurements or {}
+    model_pins = expected_model_measurements or {}
     out: Dict[str, Any] = {}
     gw = report.get("gateway_attestation")
     if isinstance(gw, dict) and gw.get("intel_quote"):
@@ -635,6 +643,9 @@ def _verify_collected_crypto(
                         signing_algo=item.get("signing_algo"),
                         tls_cert_fingerprint=item_tls,
                         include_tls_fingerprint=include_tls_fingerprint,
+                        expected_mr_td=model_pins.get("mr_td"),
+                        expected_mr_config_id=model_pins.get("mr_config_id"),
+                        expected_rt_mr3=model_pins.get("rt_mr3"),
                         pccs_url=pccs_url,
                         accepted_tcb_statuses=accepted_tcb_statuses,
                     ),
@@ -667,7 +678,13 @@ def collect_evidence(gateway: str, model: str = "", provider: str = "",
                      verify_crypto: bool = False,
                      accepted_tcb_statuses: Optional[Any] = None,
                      pccs_url: Optional[str] = None,
-                     expected_tls_spki_sha256: Optional[str] = None) -> Dict[str, Any]:
+                     expected_tls_spki_sha256: Optional[str] = None,
+                     expected_measurements: Optional[Dict[str, str]] = None,
+                     expected_model_measurements: Optional[Dict[str, str]] = None,
+                     ita_policy_ids: Optional[Sequence[str]] = None,
+                     ita_jwks_url: Optional[str] = None,
+                     ita_policy_must_match: bool = True,
+                     ita_jwks_fetch_fn: Optional[Callable[[str], Any]] = None) -> Dict[str, Any]:
     """Collect raw attestation evidence with an isolated cryptographic nonce."""
     gateway = _validate_evidence_gateway(gateway)
     nonce = secrets.token_hex(32)
@@ -732,20 +749,48 @@ def collect_evidence(gateway: str, model: str = "", provider: str = "",
                 include_tls_fingerprint=include_tls_fingerprint,
                 accepted_tcb_statuses=accepted_tcb_statuses,
                 pccs_url=pccs_url,
+                expected_measurements=expected_measurements,
+                expected_model_measurements=expected_model_measurements,
             ))
         result["ita_verification"] = verify_ita_tokens(result.get("ita_token"))
         result["verification_summary"] = build_verification_summary(result)
     except Exception as exc:
         result["errors"].append(_safe_error(exc, "/attestation/report"))
         return result
+    ita_policy_list = [p.strip() for p in (ita_policy_ids or ()) if isinstance(p, str) and p.strip()]
     for endpoint, key in (("/attestation/pins", "pins"), ("/attestation/ita-token", "ita_token")):
         try:
-            req = urllib.request.Request(gateway + endpoint, headers={"Accept": "application/json"})
+            req_url = gateway + endpoint
+            if endpoint == "/attestation/ita-token" and ita_policy_list:
+                ita_params: Dict[str, str] = {
+                    "nonce": nonce,
+                    "policy_ids": ",".join(ita_policy_list),
+                    "policy_must_match": "true" if ita_policy_must_match else "false",
+                }
+                if model:
+                    ita_params["model"] = model
+                req_url = req_url + "?" + urllib.parse.urlencode(ita_params)
+            req = urllib.request.Request(req_url, headers={"Accept": "application/json"})
             with open_fn(req, timeout=timeout) as response:
                 result[key] = json.loads(_read_bounded_response(response).decode("utf-8"))
         except Exception as exc:
             result["errors"].append(_safe_error(exc, endpoint))
-    result["ita_verification"] = verify_ita_tokens(result.get("ita_token"))
+    if verify_crypto and ita_policy_list:
+        from .verifiers.ita import verify_ita_response
+
+        result["ita_verification"] = verify_ita_response(
+            result.get("ita_token"),
+            expected_policy_ids=ita_policy_list,
+            jwks_url=ita_jwks_url,
+            expected_nonce=nonce,
+            expected_measurements=expected_measurements,
+            expected_model_measurements=expected_model_measurements,
+            accepted_tcb_statuses=accepted_tcb_statuses,
+            require_policy_must_match=ita_policy_must_match,
+            jwks_fetch_fn=ita_jwks_fetch_fn,
+        )
+    else:
+        result["ita_verification"] = verify_ita_tokens(result.get("ita_token"))
     result["freshness"] = evidence_freshness(result)
     result["verification_summary"] = build_verification_summary(result)
     return result
@@ -762,6 +807,12 @@ def verify_chat_completion(
     verify_crypto: bool = True,
     accepted_tcb_statuses: Optional[Any] = None,
     pccs_url: Optional[str] = None,
+    expected_measurements: Optional[Dict[str, str]] = None,
+    expected_model_measurements: Optional[Dict[str, str]] = None,
+    ita_policy_ids: Optional[Sequence[str]] = None,
+    ita_jwks_url: Optional[str] = None,
+    ita_policy_must_match: bool = True,
+    ita_jwks_fetch_fn: Optional[Callable[[str], Any]] = None,
     max_sig_retries: int = 3,
     retry_delay: float = 0.5,
     timeout: float = 30.0,
@@ -787,6 +838,12 @@ def verify_chat_completion(
         verify_crypto=verify_crypto,
         accepted_tcb_statuses=accepted_tcb_statuses,
         pccs_url=pccs_url,
+        expected_measurements=expected_measurements,
+        expected_model_measurements=expected_model_measurements,
+        ita_policy_ids=ita_policy_ids,
+        ita_jwks_url=ita_jwks_url,
+        ita_policy_must_match=ita_policy_must_match,
+        ita_jwks_fetch_fn=ita_jwks_fetch_fn,
     )
     errors = list(evidence.get("errors") or [])
 
@@ -794,11 +851,17 @@ def verify_chat_completion(
     preflight_validation = evidence.get("validation") or {}
     preflight_report_errors = [e for e in errors if isinstance(e, dict) and e.get("endpoint") == "/attestation/report"]
     gw_q_ver = evidence.get("gateway_quote_verification")
+    ita_policy_list = [p.strip() for p in (ita_policy_ids or ()) if isinstance(p, str) and p.strip()]
+    ita_ver_ok = (
+        not (verify_crypto and ita_policy_list)
+        or (evidence.get("ita_verification") or {}).get("verified") is True
+    )
     preflight_ok = (
         isinstance(evidence.get("report"), dict)
         and not preflight_report_errors
         and preflight_validation.get("valid") is True
         and (not verify_crypto or gw_q_ver is None or gw_q_ver.get("verified") is True)
+        and ita_ver_ok
     )
 
     request_body = json.dumps(

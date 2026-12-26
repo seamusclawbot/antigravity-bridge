@@ -52,6 +52,11 @@ Independent verification still requires authoritative answers for:
 - Gateway/provider signing-key registry, roots, rotation, revocation, and provider mapping.
 - Canonical request/response bytes, hash algorithms, streaming/tool-call handling, and Unicode/JSON normalization.
 
+Standalone hardware-token verifiers shipped in `[verifiers]` (optional extra, zero core deps):
+
+- **GCP Confidential Space (H100) (`agy-bridge attest gcp-cs`):** Verifies `confidentialcomputing.googleapis.com` `RS256` OIDC/EAT JWTs against allowlisted Google JWKS, `eat_nonce`, `aud`, `exp`/`nbf`, `hwmodel`, `dbgstat == "disabled-since-boot"`, `secboot`, pinned `submods.container.image_digest`, `submods.nvidia_gpu.cc_mode == "ON"`, and GPU `hwmodel` (`GCP_NVIDIA_H100` by default). **Scope limit:** verifies workload identity and CPU/GPU TEE state only — not per-invocation inference receipts unless the workload itself signs request/response hashes.
+- **Caller-pinned Intel Trust Authority JWT (`agy-bridge attest ita`, `--ita-policy-id`) & TDX pins (`--pin-mr-td`/`--pin-mr-config-id`/`--pin-rt-mr3`):** Verifies `PS384`/`RS256` tokens from allowlisted `portal[.eu].trustauthority.intel.com/certs` JWKS against caller-supplied policy IDs and optional 48-byte TDX measurement pins. Keeps NEAR AI `overall: unverified` while end-to-end chained model-to-Gateway proof and vendor-published production `ITA_POLICY_IDS` remain open upstream.
+
 See [`docs/gateway-capability-matrix.md`](docs/gateway-capability-matrix.md) and [`docs/verification-contract-questions.md`](docs/verification-contract-questions.md).
 
 ## Reporting a vulnerability

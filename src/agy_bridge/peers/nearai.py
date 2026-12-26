@@ -855,26 +855,117 @@ def cmd_verify(args) -> int:
     return 0
 
 
+_MAX_ATTEST_TOKEN_BYTES = 128 * 1024  # 128 KiB
+_PIN_HEX_RE = re.compile(r"^[0-9a-fA-F]{96}$")
+
+
+def _parse_pinned_measurements(args, prefix: str = "pin_") -> dict[str, str]:
+    """Extract and validate optional 48-byte (96 hex char) TDX measurement pins."""
+    pins: dict[str, str] = {}
+    for field in ("mr_td", "mr_config_id", "rt_mr3"):
+        raw = getattr(args, f"{prefix}{field}", None)
+        if raw is None:
+            continue
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError(f"--{prefix.replace('_', '-')}{field.replace('_', '-')} must be a 96-hex-char digest")
+        cleaned = raw.strip()
+        if cleaned.lower().startswith("0x"):
+            cleaned = cleaned[2:]
+        if not _PIN_HEX_RE.match(cleaned):
+            raise ValueError(
+                f"--{prefix.replace('_', '-')}{field.replace('_', '-')} must be exactly 96 hex chars (48 bytes)"
+            )
+        pins[field] = cleaned.lower()
+    return pins
+
+
+def _parse_ita_policy_ids(args) -> list[str]:
+    """Collect deduplicated ITA policy IDs from repeatable CLI flag."""
+    raw = getattr(args, "ita_policy_id", None)
+    if not raw:
+        return []
+    items = [raw] if isinstance(raw, str) else list(raw)
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        for part in str(item).split(","):
+            cleaned = part.strip()
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                out.append(cleaned)
+    return out
+
+
+def _read_token_input(token_file: str | None, token_stdin: bool) -> str:
+    """Read a bounded attestation JWT from a regular non-symlink file or stdin."""
+    has_file = bool(token_file)
+    has_stdin = bool(token_stdin)
+    if has_file == has_stdin:
+        raise ValueError("specify exactly one of --token-file or --token-stdin")
+    if has_file:
+        path = str(token_file)
+        st = os.lstat(path)
+        if stat.S_ISLNK(st.st_mode):
+            raise ValueError("--token-file must not be a symlink")
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError("--token-file must be a regular file")
+        if st.st_size > _MAX_ATTEST_TOKEN_BYTES:
+            raise ValueError(f"--token-file exceeds {_MAX_ATTEST_TOKEN_BYTES} byte limit")
+        with open(path, "rb") as fh:
+            raw = fh.read(_MAX_ATTEST_TOKEN_BYTES + 1)
+    else:
+        buf = getattr(sys.stdin, "buffer", None)
+        if buf is not None:
+            raw = buf.read(_MAX_ATTEST_TOKEN_BYTES + 1)
+        else:
+            raw = sys.stdin.read(_MAX_ATTEST_TOKEN_BYTES + 1).encode("utf-8")
+    if len(raw) > _MAX_ATTEST_TOKEN_BYTES:
+        raise ValueError(f"token exceeds {_MAX_ATTEST_TOKEN_BYTES} byte limit")
+    token = raw.decode("utf-8").strip()
+    if not token:
+        raise ValueError("token input is empty")
+    return token
+
+
 def _evaluate_attestation_route(
     gateway: str,
     model: str = "",
     provider: str = "",
     verify_crypto: bool = False,
     accepted_tcb_statuses=None,
+    expected_measurements: dict[str, str] | None = None,
+    expected_model_measurements: dict[str, str] | None = None,
+    ita_policy_ids: list[str] | None = None,
+    ita_jwks_url: str | None = None,
+    pccs_url: str | None = None,
 ) -> dict:
     """Run fail-closed attestation preflight and return structured status + failed checks."""
+    kwargs: dict = {
+        "gateway": gateway,
+        "model": model,
+        "provider": provider,
+        "verify_crypto": verify_crypto,
+        "accepted_tcb_statuses": accepted_tcb_statuses,
+    }
+    if expected_measurements:
+        kwargs["expected_measurements"] = expected_measurements
+    if expected_model_measurements:
+        kwargs["expected_model_measurements"] = expected_model_measurements
+    if ita_policy_ids:
+        kwargs["ita_policy_ids"] = ita_policy_ids
+    if ita_jwks_url:
+        kwargs["ita_jwks_url"] = ita_jwks_url
+    if pccs_url:
+        kwargs["pccs_url"] = pccs_url
     try:
-        result = collect_evidence(
-            gateway=gateway,
-            model=model,
-            provider=provider,
-            verify_crypto=verify_crypto,
-            accepted_tcb_statuses=accepted_tcb_statuses,
-        )
+        result = collect_evidence(**kwargs)
     except Exception as exc:
         result = {"label": "evidence", "status": "unverified", "errors": [{"error": str(redact_secrets(str(exc)))}]}
     summary = result.get("verification_summary") or build_verification_summary(result)
-    required = ("request_binding", "tls_binding", "ohttp_signature", "gateway_quote", "model_execution", "freshness")
+    required_list = ["request_binding", "tls_binding", "ohttp_signature", "gateway_quote", "model_execution", "freshness"]
+    if ita_policy_ids:
+        required_list.append("ita_tokens")
+    required = tuple(required_list)
     freshness = result.get("freshness") or {}
     failed = []
     if result.get("errors"):
@@ -910,14 +1001,37 @@ def cmd_attest_route_check(args) -> int:
         err("invalid gateway URL: %s" % exc)
         return 1
     verify_crypto = bool(getattr(args, "verify_crypto", False))
+    try:
+        gw_pins = _parse_pinned_measurements(args, prefix="pin_")
+        model_pins = _parse_pinned_measurements(args, prefix="pin_model_")
+    except ValueError as exc:
+        err(str(exc))
+        return 1
+    ita_policy_ids = _parse_ita_policy_ids(args)
+    ita_jwks_url = getattr(args, "ita_jwks_url", None) or None
+    pccs_url = getattr(args, "pccs_url", None) or None
+    if not verify_crypto and (gw_pins or model_pins or ita_policy_ids):
+        err("measurement pins and --ita-policy-id require --verify-crypto")
+        return 1
     accepted_tcb = {"UpToDate", "OutOfDate"} if getattr(args, "allow_out_of_date_tcb", False) else None
-    payload = _evaluate_attestation_route(
-        gateway=gateway,
-        model=getattr(args, "model", "") or "",
-        provider=getattr(args, "provider", "") or "",
-        verify_crypto=verify_crypto,
-        accepted_tcb_statuses=accepted_tcb,
-    )
+    eval_kwargs: dict = {
+        "gateway": gateway,
+        "model": getattr(args, "model", "") or "",
+        "provider": getattr(args, "provider", "") or "",
+        "verify_crypto": verify_crypto,
+        "accepted_tcb_statuses": accepted_tcb,
+    }
+    if gw_pins:
+        eval_kwargs["expected_measurements"] = gw_pins
+    if model_pins:
+        eval_kwargs["expected_model_measurements"] = model_pins
+    if ita_policy_ids:
+        eval_kwargs["ita_policy_ids"] = ita_policy_ids
+    if ita_jwks_url:
+        eval_kwargs["ita_jwks_url"] = ita_jwks_url
+    if pccs_url:
+        eval_kwargs["pccs_url"] = pccs_url
+    payload = _evaluate_attestation_route(**eval_kwargs)
     print(json.dumps(payload, indent=2, sort_keys=True))
     return 1 if payload["failed"] else 0
 
@@ -932,16 +1046,39 @@ def cmd_attest_evidence(args) -> int:
         err("invalid gateway URL: %s" % exc)
         return 1
     verify_crypto = bool(getattr(args, "verify_crypto", False))
-    accepted_tcb = {"UpToDate", "OutOfDate"} if getattr(args, "allow_out_of_date_tcb", False) else None
     try:
-        result = collect_evidence(
-            gateway=gateway,
-            model=getattr(args, "model", "") or "",
-            provider=getattr(args, "provider", "") or "",
-            include_tls_fingerprint=not getattr(args, "no_tls_fingerprint", False),
-            verify_crypto=verify_crypto,
-            accepted_tcb_statuses=accepted_tcb,
-        )
+        gw_pins = _parse_pinned_measurements(args, prefix="pin_")
+        model_pins = _parse_pinned_measurements(args, prefix="pin_model_")
+    except ValueError as exc:
+        err(str(exc))
+        return 1
+    ita_policy_ids = _parse_ita_policy_ids(args)
+    ita_jwks_url = getattr(args, "ita_jwks_url", None) or None
+    pccs_url = getattr(args, "pccs_url", None) or None
+    if not verify_crypto and (gw_pins or model_pins or ita_policy_ids):
+        err("measurement pins and --ita-policy-id require --verify-crypto")
+        return 1
+    accepted_tcb = {"UpToDate", "OutOfDate"} if getattr(args, "allow_out_of_date_tcb", False) else None
+    collect_kwargs: dict = {
+        "gateway": gateway,
+        "model": getattr(args, "model", "") or "",
+        "provider": getattr(args, "provider", "") or "",
+        "include_tls_fingerprint": not getattr(args, "no_tls_fingerprint", False),
+        "verify_crypto": verify_crypto,
+        "accepted_tcb_statuses": accepted_tcb,
+    }
+    if gw_pins:
+        collect_kwargs["expected_measurements"] = gw_pins
+    if model_pins:
+        collect_kwargs["expected_model_measurements"] = model_pins
+    if ita_policy_ids:
+        collect_kwargs["ita_policy_ids"] = ita_policy_ids
+    if ita_jwks_url:
+        collect_kwargs["ita_jwks_url"] = ita_jwks_url
+    if pccs_url:
+        collect_kwargs["pccs_url"] = pccs_url
+    try:
+        result = collect_evidence(**collect_kwargs)
     except Exception as exc:
         result = {"label": "evidence", "status": "unverified", "errors": [{"error": str(redact_secrets(str(exc)))}]}
     summary = result.get("verification_summary") or build_verification_summary(result)
@@ -958,6 +1095,8 @@ def cmd_attest_evidence(args) -> int:
         for gq in (result.get("gpu_verifications") or []):
             if isinstance(gq, dict) and (gq.get("result") or {}).get("verified") is not True:
                 crypto_ok = False
+        if ita_policy_ids and (result.get("ita_verification") or {}).get("verified") is not True:
+            crypto_ok = False
     ok = (not result.get("errors")) and val_ok and crypto_ok
     if getattr(args, "json", False):
         result["verification_summary"] = summary
@@ -976,6 +1115,7 @@ def cmd_attest_evidence(args) -> int:
         print("  report data     : %s" % (green("pass") if checks.get("report_data") else red("fail")))
         print("  TLS fingerprint : %s" % (green("pass") if checks.get("tls_fingerprint") else red("fail")))
     print("  OHTTP signature : %s" % summary.get("ohttp_signature"))
+    print("  ITA tokens      : %s" % summary.get("ita_tokens"))
     print("  gateway quote   : %s" % summary.get("gateway_quote"))
     if summary.get("model_quotes") is not None:
         print("  model quotes    : %s" % ", ".join(f"{m.get('model')}:{(m.get('result') or {}).get('status')}" for m in summary["model_quotes"]))
@@ -1007,17 +1147,40 @@ def cmd_verify_chat(args) -> int:
         sys.stderr.write("nearai: model argument is required for verify-chat.\n")
         return 1
     verify_crypto = not getattr(args, "no_verify_crypto", False)
+    try:
+        gw_pins = _parse_pinned_measurements(args, prefix="pin_")
+        model_pins = _parse_pinned_measurements(args, prefix="pin_model_")
+    except ValueError as exc:
+        err(str(exc))
+        return 1
+    ita_policy_ids = _parse_ita_policy_ids(args)
+    ita_jwks_url = getattr(args, "ita_jwks_url", None) or None
+    pccs_url = getattr(args, "pccs_url", None) or None
+    if not verify_crypto and (gw_pins or model_pins or ita_policy_ids):
+        err("measurement pins and --ita-policy-id cannot be combined with --no-verify-crypto")
+        return 1
     accepted_tcb = {"UpToDate", "OutOfDate"} if getattr(args, "allow_out_of_date_tcb", False) else None
-    result = verify_chat_completion(
-        gateway=gateway,
-        api_key=key,
-        model=model,
-        prompt=getattr(args, "prompt", "Reply with OK.") or "Reply with OK.",
-        signing_algo=getattr(args, "signing_algo", "ecdsa") or "ecdsa",
-        include_tls_fingerprint=not getattr(args, "no_tls_fingerprint", False),
-        verify_crypto=verify_crypto,
-        accepted_tcb_statuses=accepted_tcb,
-    )
+    vc_kwargs: dict = {
+        "gateway": gateway,
+        "api_key": key,
+        "model": model,
+        "prompt": getattr(args, "prompt", "Reply with OK.") or "Reply with OK.",
+        "signing_algo": getattr(args, "signing_algo", "ecdsa") or "ecdsa",
+        "include_tls_fingerprint": not getattr(args, "no_tls_fingerprint", False),
+        "verify_crypto": verify_crypto,
+        "accepted_tcb_statuses": accepted_tcb,
+    }
+    if gw_pins:
+        vc_kwargs["expected_measurements"] = gw_pins
+    if model_pins:
+        vc_kwargs["expected_model_measurements"] = model_pins
+    if ita_policy_ids:
+        vc_kwargs["ita_policy_ids"] = ita_policy_ids
+    if ita_jwks_url:
+        vc_kwargs["ita_jwks_url"] = ita_jwks_url
+    if pccs_url:
+        vc_kwargs["pccs_url"] = pccs_url
+    result = verify_chat_completion(**vc_kwargs)
     if getattr(args, "json", False):
         print(json.dumps(result, indent=2, sort_keys=True))
     else:
@@ -1042,6 +1205,113 @@ def cmd_verify_chat(args) -> int:
         print()
     sig_ok = (result.get("signature_verification") or {}).get("verified") is True
     return 0 if (sig_ok and result.get("status") == "verified" and not result.get("errors")) else 1
+
+
+def cmd_attest_gcp_cs(args) -> int:
+    """Verify a GCP Confidential Space (H100) OIDC/EAT attestation token."""
+    from agy_bridge.attestation.verifiers.gcp_confidential_space import (
+        DEFAULT_GCP_CS_JWKS_URL,
+        DEFAULT_GCP_GPU_HWMODEL,
+        verify_gcp_confidential_space_token,
+    )
+
+    try:
+        token = _read_token_input(
+            getattr(args, "token_file", None),
+            bool(getattr(args, "token_stdin", False)),
+        )
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        err(str(exc))
+        return 1
+
+    hwmodels = getattr(args, "hwmodel", None) or None
+    service_accounts = getattr(args, "service_account", None) or None
+    res = verify_gcp_confidential_space_token(
+        token,
+        expected_audience=getattr(args, "audience", "") or "",
+        expected_nonce=getattr(args, "nonce", "") or "",
+        expected_image_digest=getattr(args, "image_digest", "") or "",
+        require_gpu=not bool(getattr(args, "no_require_gpu", False)),
+        expected_gpu_hwmodel=getattr(args, "gpu_hwmodel", None) or DEFAULT_GCP_GPU_HWMODEL,
+        expected_hwmodels=hwmodels,
+        require_secboot=not bool(getattr(args, "no_require_secboot", False)),
+        expected_swname=getattr(args, "swname", "CONFIDENTIAL_SPACE"),
+        expected_image_reference=getattr(args, "image_reference", None) or None,
+        expected_service_accounts=service_accounts,
+        jwks_url=getattr(args, "jwks_url", None) or DEFAULT_GCP_CS_JWKS_URL,
+        leeway_seconds=getattr(args, "leeway", 0.0),
+    )
+    if getattr(args, "json_out", False) or getattr(args, "json", False):
+        print(json.dumps(res, indent=2, sort_keys=True))
+    else:
+        print()
+        print(bold("GCP Confidential Space Attestation Verification"))
+        print("  status          : %s" % (green(res["status"]) if res.get("verified") else red(res.get("status", "failed"))))
+        if res.get("reason"):
+            print("  reason          : %s" % res["reason"])
+        if res.get("hwmodel"):
+            print("  CPU hwmodel     : %s" % res["hwmodel"])
+        if res.get("image_digest"):
+            print("  image digest    : %s" % res["image_digest"])
+        if res.get("gpu_cc_mode") is not None:
+            print("  GPU cc_mode     : %s (%s)" % (res["gpu_cc_mode"], ", ".join(res.get("gpu_hwmodels") or [])))
+        if res.get("scope_note"):
+            print("  scope note      : %s" % yellow(res["scope_note"]))
+        print()
+    return 0 if res.get("verified") is True else 1
+
+
+def cmd_attest_ita(args) -> int:
+    """Verify a standalone Intel Trust Authority (ITA) JWT with caller-pinned policies."""
+    from agy_bridge.attestation.verifiers.ita import verify_ita_jwt
+
+    try:
+        token = _read_token_input(
+            getattr(args, "token_file", None),
+            bool(getattr(args, "token_stdin", False)),
+        )
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        err(str(exc))
+        return 1
+
+    policy_ids = getattr(args, "policy_id", None) or []
+    accepted_tcb = {"UpToDate", "OutOfDate"} if getattr(args, "allow_out_of_date_tcb", False) else None
+    res = verify_ita_jwt(
+        token,
+        expected_policy_ids=policy_ids,
+        jwks_url=getattr(args, "jwks_url", None) or None,
+        expected_nonce=getattr(args, "nonce", None) or None,
+        expected_mr_td=getattr(args, "pin_mr_td", None) or None,
+        expected_mr_config_id=getattr(args, "pin_mr_config_id", None) or None,
+        expected_rt_mr3=getattr(args, "pin_rt_mr3", None) or None,
+        accepted_tcb_statuses=accepted_tcb,
+        require_policy_must_match=not bool(getattr(args, "allow_unmatched_policies", False)),
+        leeway_seconds=getattr(args, "leeway", 0.0),
+    )
+    if res.get("verified") is True:
+        res = dict(res)
+        res.setdefault("overall_note", (
+            "Standalone ITA token verified against caller-pinned policy; "
+            "does not replace end-to-end chained model-to-Gateway proof (overall: unverified)."
+        ))
+    if getattr(args, "json_out", False) or getattr(args, "json", False):
+        print(json.dumps(res, indent=2, sort_keys=True))
+    else:
+        print()
+        print(bold("Intel Trust Authority (ITA) JWT Verification"))
+        print("  status          : %s" % (green(res["status"]) if res.get("verified") else red(res.get("status", "failed"))))
+        if res.get("reason"):
+            print("  reason          : %s" % res["reason"])
+        if res.get("issuer"):
+            print("  issuer          : %s" % res["issuer"])
+        if res.get("tcb_status"):
+            print("  TCB status      : %s" % res["tcb_status"])
+        if res.get("matched_policy_ids") is not None:
+            print("  matched policy  : %s" % ", ".join(res["matched_policy_ids"]))
+        if res.get("overall_note"):
+            print("  scope note      : %s" % yellow(res["overall_note"]))
+        print()
+    return 0 if res.get("verified") is True else 1
 
 
 

@@ -49,7 +49,7 @@ jobs:
 
       - name: Run cryptographic verifier test suite
         run: |
-          pytest -v tests/test_cryptographic_verifiers.py
+          pytest -v tests/test_cryptographic_verifiers.py tests/test_v2_7_phase5_attestation.py
 
       - name: Verify package installation and console entry points
         run: |
@@ -91,6 +91,9 @@ jobs:
           agy-bridge transcribe --help > /dev/null
           agy-bridge batch --help > /dev/null
           agy-bridge cloudrun --help > /dev/null
+          agy-bridge attest --help > /dev/null
+          agy-bridge attest gcp-cs --help > /dev/null
+          agy-bridge attest ita --help > /dev/null
           agy-bridge compat check --json | python -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and d.get('integrity_ok') is True and {'models','freshness','local_regressions'}.issubset(d)"
           agy-bridge a2a export --json | python -c "import json,sys; d=json.load(sys.stdin); assert d.get('name') and 'capabilities' in d"
           agy-bridge adapter status --json | python -c "import json,sys; d=json.load(sys.stdin); assert 'adapters' in d and d.get('core_dependencies') == []"

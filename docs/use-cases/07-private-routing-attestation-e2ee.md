@@ -69,10 +69,17 @@ Use `verify` for a quick report. `attest-evidence` (alias `attestation-evidence`
 
 `verify-chat` sends a live completion and retrieves its signature by chat ID. A valid signature links the exchange to a signer. Check the separate hardware evidence before drawing conclusions about where it ran.
 
+When you hold caller-trusted reference values, add `--pin-mr-td`, `--pin-mr-config-id`, or `--pin-rt-mr3` (gateway), `--pin-model-mr-td`/`--pin-model-mr-config-id`/`--pin-model-rt-mr3` (model), and repeatable `--ita-policy-id` (with `--ita-jwks-url`) alongside `--verify-crypto` (requires optional `[verifiers]` extra). Even when individual quotes or ITA tokens verify against pinned policies, NEAR AI `overall` remains `unverified` pending an upstream chained model-to-Gateway proof.
+
+For standalone tokens, use `agy-bridge attest gcp-cs` (GCP Confidential Space H100 OIDC/EAT JWT — verifies workload identity via pinned `image_digest` plus CPU/GPU TEE state, **not** per-invocation inference receipts unless the workload signs request/response hashes) or `agy-bridge attest ita` (caller-pinned Intel Trust Authority JWT).
+
 ```sh
 agy-bridge verify Qwen/Qwen3.8-27B
 agy-bridge attest-evidence Qwen/Qwen3.8-27B --verify-crypto --json
+agy-bridge attest-evidence Qwen/Qwen3.8-27B --verify-crypto --pin-mr-td <96-hex> --ita-policy-id <uuid> --json
 agy-bridge verify-chat Qwen/Qwen3.8-27B --prompt 'Reply with OK.' --json
+agy-bridge attest gcp-cs --token-file token.jwt --audience https://svc.example --nonce <nonce> --image-digest sha256:<64-hex> --json
+agy-bridge attest ita --token-file ita.jwt --policy-id <uuid> --pin-mr-td <96-hex> --json
 ```
 
 ### UC07.4 · Opt-in E2EE v3 and v4

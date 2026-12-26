@@ -103,6 +103,7 @@ from agy_bridge.peers.local import (
 )
 from agy_bridge.peers.nearai import (
     PRO_PLUGIN_GLOBAL_DIR, _evaluate_attestation_route, cmd_attest_evidence,
+    cmd_attest_gcp_cs, cmd_attest_ita,
     cmd_attest_route_check, cmd_pro_add, cmd_pro_benchmark, cmd_pro_exec,
     cmd_pro_list, cmd_pro_recommend, cmd_pro_remove, cmd_pro_setup,
     cmd_pro_uninstall, cmd_probe, cmd_smoke_test, cmd_systems_test, cmd_verify,
@@ -1612,6 +1613,26 @@ def main(argv=None) -> int:
     p_verify.add_argument("--json", action="store_true", help="print raw JSON report and pins")
     p_verify.set_defaults(func=cmd_verify)
 
+    def _add_measurement_pin_flags(subp):
+        subp.add_argument("--pin-mr-td", dest="pin_mr_td", default=None,
+                          help="caller-pinned gateway TDX MRTD (96 hex chars; requires crypto verification)")
+        subp.add_argument("--pin-mr-config-id", dest="pin_mr_config_id", default=None,
+                          help="caller-pinned gateway TDX MRCONFIGID (96 hex chars; requires crypto verification)")
+        subp.add_argument("--pin-rt-mr3", dest="pin_rt_mr3", default=None,
+                          help="caller-pinned gateway TDX RTMR3 (96 hex chars; requires crypto verification)")
+        subp.add_argument("--pin-model-mr-td", dest="pin_model_mr_td", default=None,
+                          help="caller-pinned model TDX MRTD (96 hex chars; requires crypto verification)")
+        subp.add_argument("--pin-model-mr-config-id", dest="pin_model_mr_config_id", default=None,
+                          help="caller-pinned model TDX MRCONFIGID (96 hex chars; requires crypto verification)")
+        subp.add_argument("--pin-model-rt-mr3", dest="pin_model_rt_mr3", default=None,
+                          help="caller-pinned model TDX RTMR3 (96 hex chars; requires crypto verification)")
+        subp.add_argument("--ita-policy-id", dest="ita_policy_id", action="append", default=None,
+                          help="caller-pinned Intel Trust Authority policy UUID (repeatable; requires crypto verification)")
+        subp.add_argument("--ita-jwks-url", dest="ita_jwks_url", default=None,
+                          help="allowlisted Intel Trust Authority JWKS URL (portal[.eu].trustauthority.intel.com/certs)")
+        subp.add_argument("--pccs-url", dest="pccs_url", default=None,
+                          help="optional HTTPS (or loopback HTTP) PCCS/PCS URL for TDX collateral")
+
     p_route = sub.add_parser("attest-route-check", parents=[common],
                              help="fail-closed preflight for opt-in attestation routing")
     p_route.add_argument("model", nargs="?", help="optional model id")
@@ -1620,6 +1641,7 @@ def main(argv=None) -> int:
                          help="run cryptographic TDX/GPU verifiers (requires optional verifier deps)")
     p_route.add_argument("--allow-out-of-date-tcb", action="store_true",
                          help="accept OutOfDate TDX TCB status in addition to UpToDate")
+    _add_measurement_pin_flags(p_route)
     p_route.set_defaults(func=cmd_attest_route_check)
 
     p_evidence = sub.add_parser("attest-evidence", aliases=["attestation-evidence"], parents=[common],
@@ -1632,6 +1654,7 @@ def main(argv=None) -> int:
                             help="run cryptographic TDX/GPU verifiers (requires optional verifier deps)")
     p_evidence.add_argument("--allow-out-of-date-tcb", action="store_true",
                             help="accept OutOfDate TDX TCB status in addition to UpToDate")
+    _add_measurement_pin_flags(p_evidence)
     p_evidence.add_argument("--json", action="store_true", help="print raw JSON evidence")
     p_evidence.set_defaults(func=cmd_attest_evidence)
 
@@ -1647,8 +1670,79 @@ def main(argv=None) -> int:
                                help="accept OutOfDate TDX TCB status in addition to UpToDate")
     p_verify_chat.add_argument("--no-tls-fingerprint", action="store_true",
                                help="do not request or require TLS fingerprint binding")
+    _add_measurement_pin_flags(p_verify_chat)
     p_verify_chat.add_argument("--json", action="store_true", help="print raw JSON result")
     p_verify_chat.set_defaults(func=cmd_verify_chat)
+
+    p_attest = sub.add_parser(
+        "attest",
+        parents=[common],
+        help="verify standalone hardware-attested tokens (gcp-cs, ita)",
+    )
+    attest_sub = p_attest.add_subparsers(dest="attest_command")
+
+    p_att_gcp = attest_sub.add_parser(
+        "gcp-cs",
+        parents=[common],
+        help="verify a GCP Confidential Space (H100) OIDC/EAT token against pinned policy",
+    )
+    p_att_gcp.add_argument("--token-file", dest="token_file", default=None,
+                           help="path to a regular non-symlink file containing the JWT (<= 128 KiB)")
+    p_att_gcp.add_argument("--token-stdin", dest="token_stdin", action="store_true",
+                           help="read the JWT from stdin (<= 128 KiB)")
+    p_att_gcp.add_argument("--audience", required=True, help="expected aud claim")
+    p_att_gcp.add_argument("--nonce", required=True, help="expected eat_nonce value")
+    p_att_gcp.add_argument("--image-digest", dest="image_digest", required=True,
+                           help="pinned container image digest (sha256:<64 hex chars>)")
+    p_att_gcp.add_argument("--hwmodel", action="append", default=None,
+                           help="allowed CPU hwmodel (repeatable; default TDX/SEV/SEV-SNP)")
+    p_att_gcp.add_argument("--gpu-hwmodel", dest="gpu_hwmodel", default="GCP_NVIDIA_H100",
+                           help="expected GPU hwmodel (default: GCP_NVIDIA_H100)")
+    p_att_gcp.add_argument("--no-require-gpu", dest="no_require_gpu", action="store_true",
+                           help="opt out of submods.nvidia_gpu verification")
+    p_att_gcp.add_argument("--no-require-secboot", dest="no_require_secboot", action="store_true",
+                           help="opt out of requiring secboot == true")
+    p_att_gcp.add_argument("--swname", default="CONFIDENTIAL_SPACE",
+                           help="expected swname claim (default: CONFIDENTIAL_SPACE)")
+    p_att_gcp.add_argument("--image-reference", dest="image_reference", default=None,
+                           help="optional expected submods.container.image_reference")
+    p_att_gcp.add_argument("--service-account", dest="service_account", action="append", default=None,
+                           help="expected google_service_accounts entry (repeatable)")
+    p_att_gcp.add_argument("--jwks-url", dest="jwks_url", default=None,
+                           help="override allowlisted GCP Confidential Space JWKS URL")
+    p_att_gcp.add_argument("--leeway", type=float, default=0.0,
+                           help="allowed clock-skew leeway in seconds [0, 60]")
+    p_att_gcp.add_argument("--json", dest="json_out", action="store_true", help="emit JSON result")
+    p_att_gcp.set_defaults(func=cmd_attest_gcp_cs)
+
+    p_att_ita = attest_sub.add_parser(
+        "ita",
+        parents=[common],
+        help="verify a standalone Intel Trust Authority (ITA) JWT with caller-pinned policies",
+    )
+    p_att_ita.add_argument("--token-file", dest="token_file", default=None,
+                           help="path to a regular non-symlink file containing the JWT (<= 128 KiB)")
+    p_att_ita.add_argument("--token-stdin", dest="token_stdin", action="store_true",
+                           help="read the JWT from stdin (<= 128 KiB)")
+    p_att_ita.add_argument("--policy-id", dest="policy_id", action="append", required=True,
+                           help="caller-pinned ITA policy UUID (repeatable, max 10)")
+    p_att_ita.add_argument("--jwks-url", dest="jwks_url", default=None,
+                           help="allowlisted ITA JWKS URL (portal[.eu].trustauthority.intel.com/certs)")
+    p_att_ita.add_argument("--nonce", default=None, help="optional expected nonce (eat_nonce or verifier_nonce.val)")
+    p_att_ita.add_argument("--pin-mr-td", dest="pin_mr_td", default=None,
+                           help="caller-pinned TDX MRTD (96 hex chars)")
+    p_att_ita.add_argument("--pin-mr-config-id", dest="pin_mr_config_id", default=None,
+                           help="caller-pinned TDX MRCONFIGID (96 hex chars)")
+    p_att_ita.add_argument("--pin-rt-mr3", dest="pin_rt_mr3", default=None,
+                           help="caller-pinned TDX RTMR3 (96 hex chars)")
+    p_att_ita.add_argument("--allow-out-of-date-tcb", dest="allow_out_of_date_tcb", action="store_true",
+                           help="accept OutOfDate TCB status in addition to UpToDate")
+    p_att_ita.add_argument("--allow-unmatched-policies", dest="allow_unmatched_policies", action="store_true",
+                           help="allow non-empty policy_ids_unmatched when pinned policies matched")
+    p_att_ita.add_argument("--leeway", type=float, default=0.0,
+                           help="allowed clock-skew leeway in seconds [0, 60]")
+    p_att_ita.add_argument("--json", dest="json_out", action="store_true", help="emit JSON result")
+    p_att_ita.set_defaults(func=cmd_attest_ita)
 
     p_doctor = sub.add_parser("doctor", parents=[common], help="health check")
     p_doctor.add_argument("--save-cap", action="store_true",
@@ -3779,6 +3873,10 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "adapter" and not getattr(args, "adapter_command", None):
         p_adapter.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "attest" and not getattr(args, "attest_command", None):
+        p_attest.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.
