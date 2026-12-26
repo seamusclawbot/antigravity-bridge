@@ -4,6 +4,36 @@ All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.2] - 2026-12-26
+
+> *Dogfooding polish release fixing false-positive `intel-npu` silicon detection, surfacing `ttft_ms` latency telemetry and ANSI-aligned tables in `ledger`, adding fail-closed AMD SEV-SNP attestation evidence detection, shipping the NVIDIA NIM router profile (`11` profiles), and refreshing Method 2 docs. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*
+
+### Fixed & Improved
+
+- **Intel NPU silicon detection (`src/agy_bridge/peers/local.py`):**
+  - Replaced the generic `x86_64`/`amd64` heuristic with offline, zero-subprocess `_has_linux_intel_npu_device()` checks (`/dev/accel/accel*` or `/sys/class/accel/*` on Linux only; `darwin` and `win32` return `False`). Preserves `["m90n-edge"]` fallback when no accelerator is detected.
+- **Ledger `ttft_ms` telemetry & table alignment (`src/agy_bridge/core/ledger.py`):**
+  - Normalized optional `ttft_ms` in `load_ledger_entries()` (rejecting booleans, negatives, NaN/inf, and invalid strings without coercing missing values to `0`; drops invalid raw values).
+  - Added nearest-rank `_summarize_ttft()` (`ttft_samples`, `ttft_ms_mean`, `ttft_ms_p50`, `ttft_ms_p95`) to `by_model`, `by_peer`, `by_worktree`, and top-level summary dicts (including `--json`).
+  - Fixed ANSI padding skew across all three `ledger` views by padding plain text before coloring, added `p50 TTFT` columns, and printed a `latency (TTFT)` summary line when samples exist.
+- **Fail-closed AMD SEV-SNP evidence detection (`src/agy_bridge/attestation/evidence.py`):**
+  - Added `_detect_cpu_tee_evidence()` and `_unsupported_snp_verification()` wired into `parse_model_attestations()`, `build_verification_summary()`, and `_verify_collected_crypto()`, keeping `overall: "unverified"` unconditionally.
+  - Added `cpu_tee_type`, `sev_snp_quote`, `gateway_cpu_tee_type`, and conditional `sev_snp_evidence: "present_unverified"` fields; `parse_model_attestations()` now reports `"quote": "present"` for either Intel TDX or AMD SEV-SNP quotes/reports.
+  - Hardened after NEAR AI TEE audit so bare `tee_type`/`cpu_tee` hints without actual quote/report bytes track `amd_sev_snp_hint` separately and never flip `quote`/`sev_snp_quote` to `"present"` or emit `unsupported_verifier`.
+- **NVIDIA NIM profile parity (`profiles/nim.json`, `src/agy_bridge/data/profiles/nim.json`, `docs/USE_CASE_MATRIX.md`, `tests/test_v2_2_r1_fixes.py`):**
+  - Added byte-identical non-TEE router profiles (`NVIDIA_API_KEY`, ~40 RPM, unknown trial pricing — prototyping only). Updated shipped profile count `10` → `11` and Virtual Router count `5` → `6`.
+- **Documentation parity (`ArchitectureGuide.md`, `UserGuide.md`):**
+  - Updated stale `Gemini 3.5` Method 2 references to `Gemini 4 Carbon / Hydrogen / Orchestrator` (noting they remain non-TEE Google Cloud models) and added a `/voice` compatibility note in `UserGuide.md`.
+- **Tests (`tests/test_v2_8_2_dogfooding_polish.py`):**
+  - Added Python 3.10-compatible stdlib tests with `src/` `sys.path` guard covering all five polish areas including hint-only SEV-SNP rejection and NIM `tee_required` fallback rejection.
+
+### Verification
+
+- Full stdlib-only pytest suite: `.venv/bin/python -m pytest -q` → `569 passed, 8 skipped, 31 subtests passed in 57.89s`.
+- Targeted suite (`test_v2_8_2_dogfooding_polish.py`, `test_v2_6_phase1_local_silicon.py`, `test_v2_2_r1_fixes.py`, `test_profile_parity.py`, `test_use_case_matrix_coverage.py`, `test_secret_hygiene.py`) → `36 passed, 8 subtests passed in 6.80s`.
+- Independent NEAR AI TEE diff audit (`deepseek-ai/DeepSeek-V4.1-Flash-1017 --tee --reasoning-effort none`, 17s): caught 1 valid MED finding (hint-only SEV-SNP presence), hardened and verified.
+- Live CLI re-checks (`local-model silicon`, `ledger --window 7d` / `--by-peer` / `--json`, `list-profiles`, `doctor`), Python 3.10 AST check (`5` files), `cmp -s profiles/nim.json src/agy_bridge/data/profiles/nim.json`, `assistant.html` untouched, and `git diff --check` → exit `0`.
+
 ## [2.8.1] - 2026-12-26
 
 > *Patch release adding effort-aware `pro-exec` empty-content/timeout hints and fixing uninstalled source-checkout CI parity across Python 3.10–3.13. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*
