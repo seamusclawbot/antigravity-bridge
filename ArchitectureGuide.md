@@ -485,13 +485,13 @@ Models are categorized into:
 
 ## 15. Method 2 Architecture: Agy Pro Plugin & External Subagents (Phase 5)
 
-While **Method 1 (Full Gateway Mode)** routes the entire `agy` session through NEAR AI, **Method 2 (Hybrid Orchestrator Mode via Agy Pro Plugin)** keeps Google's native Gemini models (e.g. Gemini 3.5 Flash or Pro) as the primary orchestrator, delegating specialized workflow tasks to NEAR AI models as subagents.
+While **Method 1 (Full Gateway Mode)** routes the entire `agy` session through NEAR AI, **Method 2 (Hybrid Orchestrator Mode via Agy Pro Plugin)** keeps Google's native Gemini models (Gemini 4 Carbon / Hydrogen / Orchestrator) as the primary orchestrator, delegating specialized workflow tasks to NEAR AI models as subagents. These non-TEE models run on Google Cloud. Route confidential work through `nearai-private`.
 
 ### A. Architectural Overview
 
 ```mermaid
 flowchart TD
-    User([User in agy Session]) --> Gemini["Primary Orchestrator (Google Gemini 3.5 Flash/Pro)"]
+    User([User in agy Session]) --> Gemini["Primary Orchestrator (Google Gemini 4 Carbon / Hydrogen / Orchestrator)"]
     Gemini -->|invoke_subagent| Reg{Antigravity Plugin Discovery}
 
     subgraph NearAI_Plugin ["Agy Pro Plugin (~/.gemini/config/plugins/nearai)"]

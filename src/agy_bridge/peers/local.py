@@ -567,6 +567,16 @@ def cmd_connect(args) -> int:
     )
 
 
+def _has_linux_intel_npu_device() -> bool:
+    for directory, prefix in (("/dev/accel", "accel"), ("/sys/class/accel", "")):
+        try:
+            if any(entry.name.startswith(prefix) for entry in Path(directory).iterdir()):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def detect_local_accelerators() -> dict[str, Any]:
     """Return a strictly read-only, offline local silicon and runtime binary inventory.
 
@@ -589,7 +599,9 @@ def detect_local_accelerators() -> dict[str, Any]:
 
     apple_ane_detected = plat == "darwin" and mach_low in ("arm64", "aarch64")
     nvidia_detected = bool(binaries["nvidia-smi"])
-    intel_npu_hint = mach_low in ("x86_64", "amd64")
+    intel_npu_hint = (
+        plat == "linux" and mach_low in ("x86_64", "amd64") and _has_linux_intel_npu_device()
+    )
 
     accelerators = [
         {

@@ -19,7 +19,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Callable, Dict, Optional, Sequence
+from typing import Any, Callable, Dict, Mapping, Optional, Sequence
 
 MAX_EVIDENCE_RESPONSE_BYTES = 4 * 1024 * 1024  # 4 MiB
 MAX_FUTURE_CLOCK_SKEW_SECONDS = 5.0
@@ -429,6 +429,57 @@ def verify_ita_tokens(ita_payload: Any) -> Dict[str, Any]:
         "token_fields": token_fields,
         "jwks_url_present": bool(ita_payload.get("jwks_url")),
     }
+_TDX_KEYS = ("intel_quote", "tdx_quote", "quote_b64")
+_SNP_KEYS = ("sev_snp_quote", "amd_sev_snp_quote", "snp_report", "sev_snp_report", "sev_quote")
+
+
+def _first_quote(obj: Mapping[str, Any], keys: tuple[str, ...]) -> str | bytes | None:
+    for key in keys:
+        value = obj.get(key)
+        if isinstance(value, str) and value.strip():
+            return value
+        if isinstance(value, bytes) and value:
+            return value
+    return None
+
+
+def _detect_cpu_tee_evidence(obj: Mapping[str, Any]) -> dict[str, Any]:
+    if not isinstance(obj, Mapping):
+        obj = {}
+    intel = _first_quote(obj, _TDX_KEYS) is not None
+    snp_quote = _first_quote(obj, _SNP_KEYS) is not None
+    snp_hint = any(
+        isinstance(hint, str) and hint.strip().lower() in ("amd_sev_snp", "sev-snp", "sev_snp")
+        for hint in (obj.get("tee_type"), obj.get("cpu_tee"))
+    )
+    if intel and (snp_quote or snp_hint):
+        kind = "mixed"
+    elif intel:
+        kind = "intel_tdx"
+    elif snp_quote:
+        kind = "amd_sev_snp"
+    else:
+        kind = "none"
+    return {
+        "intel_tdx": intel,
+        "amd_sev_snp": snp_quote,
+        "amd_sev_snp_hint": snp_hint,
+        "cpu_tee_type": kind,
+    }
+
+
+def _unsupported_snp_verification() -> dict[str, Any]:
+    return {
+        "status": "unsupported_verifier",
+        "verified": False,
+        "tee_type": "amd_sev_snp",
+        "reason": (
+            "AMD SEV-SNP quote verification is not yet supported locally without an upstream "
+            "verifier/collateral contract; evidence remains unverified"
+        ),
+    }
+
+
 def parse_model_attestations(report: Any) -> Dict[str, Any]:
     """Extract model-attestation presence signals without verifying quotes."""
     items = report if isinstance(report, list) else []
@@ -436,10 +487,13 @@ def parse_model_attestations(report: Any) -> Dict[str, Any]:
     for item in items:
         if not isinstance(item, dict):
             continue
+        cpu = _detect_cpu_tee_evidence(item)
         parsed.append({
             "model": item.get("model"),
             "provider": item.get("provider"),
-            "quote": "present" if item.get("quote_b64") or item.get("intel_quote") else "absent",
+            "quote": "present" if cpu["intel_tdx"] or cpu["amd_sev_snp"] else "absent",
+            "cpu_tee_type": cpu["cpu_tee_type"],
+            "sev_snp_quote": "present" if cpu["amd_sev_snp"] else "absent",
             "certificate": "present" if item.get("certificate_b64") or item.get("certificate") else "absent",
             "e2e_pubkey": "present" if item.get("e2e_pubkey") else "absent",
             "gpu_evidence": "present" if item.get("gpu_evidence") else "absent",
@@ -526,6 +580,9 @@ def build_verification_summary(result: Dict[str, Any]) -> Dict[str, Any]:
     report = result.get("report") or {}
     gateway = report.get("gateway_attestation") or {}
     model_atts = report.get("model_attestations") or []
+    if not isinstance(gateway, Mapping):
+        gateway = {}
+    cpu = _detect_cpu_tee_evidence(gateway)
     model_signal = parse_model_attestations(model_atts)
     validation = result.get("validation") or {}
     checks = validation.get("checks") or {}
@@ -542,7 +599,7 @@ def build_verification_summary(result: Dict[str, Any]) -> Dict[str, Any]:
     if gw_quote_ver.get("status"):
         gateway_quote_status = gw_quote_ver["status"]
     else:
-        gateway_quote_status = "present_unverified" if gateway.get("intel_quote") else "absent"
+        gateway_quote_status = "present_unverified" if cpu["cpu_tee_type"] != "none" else "absent"
     model_quotes_ver = result.get("model_quote_verifications")
     gpu_ver = result.get("gpu_verifications")
     resp_sig = result.get("response_signature_verification") or {}
@@ -566,11 +623,14 @@ def build_verification_summary(result: Dict[str, Any]) -> Dict[str, Any]:
         "ohttp_signature": ohttp.get("status", "unavailable"),
         "ita_tokens": ita.get("status", "unavailable"),
         "gateway_quote": gateway_quote_status,
+        "gateway_cpu_tee_type": cpu["cpu_tee_type"],
         "model_execution": "unverified" if model_atts else "not_collected",
         "model_attestations": model_signal,
         "correlation": correlation,
         "overall": "unverified",
     }
+    if cpu["amd_sev_snp"] or any(item["sev_snp_quote"] == "present" for item in model_signal["items"]):
+        summary["sev_snp_evidence"] = "present_unverified"
     if model_quotes_ver is not None:
         summary["model_quotes"] = model_quotes_ver
     if gpu_ver is not None:
@@ -608,9 +668,12 @@ def _verify_collected_crypto(
     model_pins = expected_model_measurements or {}
     out: Dict[str, Any] = {}
     gw = report.get("gateway_attestation")
-    if isinstance(gw, dict) and gw.get("intel_quote"):
+    if not isinstance(gw, Mapping):
+        gw = {}
+    gw_quote = _first_quote(gw, _TDX_KEYS)
+    if gw_quote:
         out["gateway_quote_verification"] = verify_tdx_quote(
-            gw.get("intel_quote"),
+            gw_quote,
             nonce=nonce,
             signing_address=gw.get("signing_address"),
             signing_algo=gw.get("signing_algo"),
@@ -622,6 +685,8 @@ def _verify_collected_crypto(
             pccs_url=pccs_url,
             accepted_tcb_statuses=accepted_tcb_statuses,
         )
+    elif _detect_cpu_tee_evidence(gw)["amd_sev_snp"]:
+        out["gateway_quote_verification"] = _unsupported_snp_verification()
 
     model_atts = report.get("model_attestations")
     if isinstance(model_atts, list) and model_atts:
@@ -630,7 +695,7 @@ def _verify_collected_crypto(
         for item in model_atts:
             if not isinstance(item, dict):
                 continue
-            quote_val = item.get("intel_quote") or item.get("quote_b64")
+            quote_val = _first_quote(item, _TDX_KEYS)
             item_model = item.get("model") or item.get("model_name")
             item_tls = item.get("tls_cert_fingerprint") or item.get("tls_fingerprint")
             if quote_val:
@@ -650,6 +715,8 @@ def _verify_collected_crypto(
                         accepted_tcb_statuses=accepted_tcb_statuses,
                     ),
                 })
+            elif _detect_cpu_tee_evidence(item)["amd_sev_snp"]:
+                quote_results.append({"model": item_model, "result": _unsupported_snp_verification()})
             if item.get("nvidia_payload"):
                 gpu_results.append({
                     "model": item_model,

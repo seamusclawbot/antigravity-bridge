@@ -204,9 +204,9 @@ The six families generate `11` agents and `18` default skills plus the opt-in `a
 
 ### 3.3 Profiles, Generated Plugins, `bin/` Scripts & MCP Tools
 
-- **Profiles (`profiles/*.json`, 10):**
+- **Profiles (`profiles/*.json`, 11):**
   - Legacy (5): `frontier.json` (UC01/UC05), `lite.json` (UC01/UC10), `qwen.json` (UC01), `anthropic.json` (UC01 — `strip_effort: true`), `private.json` (UC07 — `attestation_required: true`, fail-closed).
-  - Virtual Router (`schema_version: 1, kind: "router"`, 5): `swarm-tee.json` (UC07/UC13 — 100% NEAR AI TEE, `attestation_required: true`, fail-closed), `swarm-budget.json` (UC10/UC13 — low-cost NEAR AI TEE + optional local Ollama, `max_spend_usd: 2.0`), `swarm-hybrid.json` (UC13 — NEAR AI TEE + frontier/cheap + optional Ollama, OpenAI, and Grok), `grok.json` (UC09.3/UC09.4 — direct Grok / xAI API, external non-TEE, pricing unknown), `gemini.json` (UC09.4 — direct Google AI / Gemini API, external non-TEE, pricing unknown).
+  - Virtual Router (`schema_version: 1, kind: "router"`, 6): `swarm-tee.json` (UC07/UC13 — 100% NEAR AI TEE, `attestation_required: true`, fail-closed), `swarm-budget.json` (UC10/UC13 — low-cost NEAR AI TEE + optional local Ollama, `max_spend_usd: 2.0`), `swarm-hybrid.json` (UC13 — NEAR AI TEE + frontier/cheap + optional Ollama, OpenAI, and Grok), `grok.json` (UC09.3/UC09.4 — direct Grok / xAI API, external non-TEE, pricing unknown), `gemini.json` (UC09.4 — direct Google AI / Gemini API, external non-TEE, pricing unknown), `nim.json` (UC18 — NVIDIA NIM prototyping tier, external non-TEE, ~40 RPM, `unknown_rate_limited_trial`, never `$0.00`).
 - **Generated Plugin Agents (11 across 6 repo-generated plugin families):**
   - `agy-bridge-ui` (UC14) ships `assets/logo.svg` and MCP server `assistant` with no generated agents or skills.
   - `nearai` / `nearai-pro` (6): `nearai-private` (UC07), `nearai-uncensored` (UC07), `nearai-claude` (UC01/04), `nearai-deepseek` (UC01/04), `nearai-general` (UC01/10), `nearai-frontier` (UC01/04). *(Plus user-defined agents via `pro add`.)*

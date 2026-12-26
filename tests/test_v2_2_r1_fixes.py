@@ -332,7 +332,7 @@ class TestR16RouterDoctorAndProfilePackaging(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         checkout_profiles = sorted((root / "profiles").glob("*.json"))
         bundled_dir = root / "src" / "agy_bridge" / "data" / "profiles"
-        self.assertEqual(len(checkout_profiles), 10)
+        self.assertEqual(len(checkout_profiles), 11)
         for src in checkout_profiles:
             dst = bundled_dir / src.name
             self.assertTrue(dst.is_file(), f"Missing bundled profile: {dst}")
@@ -345,7 +345,7 @@ class TestR16RouterDoctorAndProfilePackaging(unittest.TestCase):
         shipped = load_shipped_profiles()
         self.assertEqual(
             set(shipped.keys()),
-            {"anthropic", "frontier", "gemini", "grok", "lite", "private", "qwen", "swarm-budget", "swarm-hybrid", "swarm-tee"},
+            {"anthropic", "frontier", "gemini", "grok", "lite", "nim", "private", "qwen", "swarm-budget", "swarm-hybrid", "swarm-tee"},
         )
 
         with tempfile.TemporaryDirectory() as td:
@@ -353,13 +353,14 @@ class TestR16RouterDoctorAndProfilePackaging(unittest.TestCase):
             custom_file = pdir / "lite.json"
             custom_file.write_text('{"custom": true}\n', encoding="utf-8")
             written = seed_default_profiles(pdir, overwrite=False)
-            self.assertEqual(len(written), 9)
+            self.assertEqual(len(written), 10)
             self.assertEqual(json.loads(custom_file.read_text(encoding="utf-8")), {"custom": True})
             self.assertTrue((pdir / "swarm-tee.json").is_file())
             self.assertTrue((pdir / "swarm-budget.json").is_file())
             self.assertTrue((pdir / "swarm-hybrid.json").is_file())
             self.assertTrue((pdir / "grok.json").is_file())
             self.assertTrue((pdir / "gemini.json").is_file())
+            self.assertTrue((pdir / "nim.json").is_file())
 
     def test_doctor_validates_router_launchers_against_compiled_virtual_ids(self) -> None:
         import argparse

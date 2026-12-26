@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import stat
@@ -341,6 +342,16 @@ def _safe_float(val: Any, default: float = 0.0) -> float:
         return default
 
 
+def _normalize_ttft(value: Any) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        ms = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return int(ms) if math.isfinite(ms) and ms >= 0 else None
+
+
 def load_ledger_entries(
     since: str | None = None,
     *,
@@ -378,8 +389,23 @@ def load_ledger_entries(
             norm["completion_tokens"] = _safe_int(item.get("completion_tokens"), 0)
             norm["cost_usd"] = _safe_float(item.get("cost_usd"), 0.0)
             norm["estimated_savings_usd"] = _safe_float(item.get("estimated_savings_usd"), 0.0)
+            ttft = _normalize_ttft(norm.pop("ttft_ms", None))
+            if ttft is not None:
+                norm["ttft_ms"] = ttft
             entries.append(norm)
     return entries
+
+
+def _summarize_ttft(samples: list[int]) -> dict[str, Any]:
+    """Return nearest-rank percentiles for measured time to first token."""
+    ordered = sorted(samples)
+    n = len(ordered)
+    return {
+        "ttft_samples": n,
+        "ttft_ms_mean": round(sum(samples) / n, 1) if n else None,
+        "ttft_ms_p50": ordered[math.ceil(n * 0.50) - 1] if n else None,
+        "ttft_ms_p95": ordered[math.ceil(n * 0.95) - 1] if n else None,
+    }
 
 
 def summarize_ledger(entries: list[dict[str, Any]]) -> dict[str, Any]:
@@ -392,6 +418,7 @@ def summarize_ledger(entries: list[dict[str, Any]]) -> dict[str, Any]:
     total_prompt = 0
     total_comp = 0
 
+    samples: list[int] = []
     for e in entries:
         model = str(e.get("model") or "unknown")
         peer = infer_peer(model=model, caller=str(e.get("caller") or ""), peer=e.get("peer"))
@@ -431,12 +458,23 @@ def summarize_ledger(entries: list[dict[str, Any]]) -> dict[str, Any]:
         w_bucket["cost_usd"] += cost
         w_bucket["estimated_savings_usd"] += savings
 
+        ttft = _normalize_ttft(e.get("ttft_ms"))
+        if ttft is not None:
+            samples.append(ttft)
+            for bucket in (m_bucket, p_bucket, w_bucket):
+                bucket.setdefault("_ttft", []).append(ttft)
+
         total_cost += cost
         total_savings += savings
         total_prompt += p_tok
         total_comp += c_tok
 
+    for groups in (by_model, by_peer, by_worktree):
+        for bucket in groups.values():
+            bucket.update(_summarize_ttft(bucket.pop("_ttft", [])))
+
     return {
+        **_summarize_ttft(samples),
         "total_calls": len(entries),
         "total_prompt_tokens": total_prompt,
         "total_completion_tokens": total_comp,
@@ -501,63 +539,62 @@ def cmd_ledger(args) -> int:
     print(bold(title))
     print("  total transactions : %d" % summary["total_calls"])
 
+    if summary["ttft_samples"]:
+        print(
+            f"  latency (TTFT)     : p50={summary['ttft_ms_p50']}ms  p95={summary['ttft_ms_p95']}ms  "
+            f"mean={summary['ttft_ms_mean']}ms (n={summary['ttft_samples']})"
+        )
+
     if by_worktree_mode:
-        print()
-        print("%-24s %-8s %-12s %-12s %-14s %s" % (
-            bold("Worktree"), bold("Calls"), bold("Prompt Tok"), bold("Comp Tok"), bold("Total Spend"), bold("Est. Savings")
-        ))
-        print("-" * 96)
-        for wt_name, s in sorted(summary["by_worktree"].items(), key=lambda x: (x[1]["cost_usd"], x[1]["estimated_savings_usd"]), reverse=True):
-            print("%-24s %-8d %-12d %-12d $%-13.6f $%0.6f" % (
-                wt_name[:24], s["count"], s["prompt_tokens"], s["completion_tokens"], s["cost_usd"], s["estimated_savings_usd"]
-            ))
-        print("-" * 96)
-        print("%-24s %-8d %-12d %-12d %-14s %s" % (
-            bold("Grand Total"),
-            summary["total_calls"],
-            summary["total_prompt_tokens"],
-            summary["total_completion_tokens"],
-            green(f"${summary['total_cost_usd']:.6f}"),
-            green(f"${summary['total_estimated_savings_usd']:.6f}"),
-        ))
+        label, width, groups = "Worktree", 24, summary["by_worktree"]
     elif by_peer_mode:
-        print()
-        print("%-16s %-8s %-12s %-12s %-14s %s" % (
-            bold("Peer"), bold("Calls"), bold("Prompt Tok"), bold("Comp Tok"), bold("Total Spend"), bold("Est. Savings")
-        ))
-        print("-" * 88)
-        for peer_name, s in sorted(summary["by_peer"].items(), key=lambda x: (x[1]["cost_usd"], x[1]["estimated_savings_usd"]), reverse=True):
-            print("%-16s %-8d %-12d %-12d $%-13.6f $%0.6f" % (
-                peer_name, s["count"], s["prompt_tokens"], s["completion_tokens"], s["cost_usd"], s["estimated_savings_usd"]
-            ))
-        print("-" * 88)
-        print("%-16s %-8d %-12d %-12d %-14s %s" % (
-            bold("Grand Total"),
-            summary["total_calls"],
-            summary["total_prompt_tokens"],
-            summary["total_completion_tokens"],
-            green(f"${summary['total_cost_usd']:.6f}"),
-            green(f"${summary['total_estimated_savings_usd']:.6f}"),
-        ))
+        label, width, groups = "Peer", 16, summary["by_peer"]
     else:
-        print()
-        print("%-34s %-11s %-7s %-11s %-11s %s" % (
-            bold("Model"), bold("Peer"), bold("Calls"), bold("Prompt Tok"), bold("Comp Tok"), bold("Total Spend")
-        ))
-        print("-" * 96)
-        for mid, s in sorted(summary["by_model"].items(), key=lambda x: x[1]["cost_usd"], reverse=True):
-            print("%-34s %-11s %-7d %-11d %-11d $%0.6f" % (
-                mid[:34], s["peer"][:11], s["count"], s["prompt_tokens"], s["completion_tokens"], s["cost_usd"]
-            ))
-        print("-" * 96)
-        print("%-34s %-11s %-7d %-11d %-11d %s" % (
-            bold("Grand Total"),
-            "",
-            summary["total_calls"],
-            summary["total_prompt_tokens"],
-            summary["total_completion_tokens"],
-            green(f"${summary['total_cost_usd']:.6f}"),
-        ))
+        label, width, groups = "Model", 34, summary["by_model"]
+    model_view = label == "Model"
+    headers = [label, "Peer"] if model_view else [label]
+    widths = [width, 11] if model_view else [width]
+    headers.extend(["Calls", "Prompt Tok", "Comp Tok", "p50 TTFT", "Total Spend"])
+    widths.extend([8, 12, 12, 10, 14])
+    if not model_view:
+        headers.append("Est. Savings")
+        widths.append(14)
+
+    def print_row(name: str, stats: dict[str, Any], *, total: bool = False) -> None:
+        cells = [name[:width]]
+        if model_view:
+            cells.append(stats.get("peer", "")[:11])
+        p50 = stats["ttft_ms_p50"]
+        cells.extend([
+            str(stats["total_calls" if total else "count"]),
+            str(stats["total_prompt_tokens" if total else "prompt_tokens"]),
+            str(stats["total_completion_tokens" if total else "completion_tokens"]),
+            f"{p50}ms" if p50 is not None else "-",
+        ])
+        money_start = len(cells)
+        prefix = "total_" if total else ""
+        cells.append(f"${stats[prefix + 'cost_usd']:.6f}")
+        if not model_view:
+            cells.append(f"${stats[prefix + 'estimated_savings_usd']:.6f}")
+        padded = [cell.ljust(size) for cell, size in zip(cells, widths)]
+        if total:
+            padded[0] = bold(padded[0])
+            padded[money_start:] = [green(cell) for cell in padded[money_start:]]
+        print(" ".join(padded))
+
+    print()
+    print(" ".join(bold(name.ljust(size)) for name, size in zip(headers, widths)))
+    rule = "-" * (sum(widths) + len(widths) - 1)
+    print(rule)
+    for name, stats in sorted(
+        groups.items(),
+        key=lambda pair: (pair[1]["cost_usd"], 0 if model_view else pair[1]["estimated_savings_usd"]),
+        reverse=True,
+    ):
+        print_row(name, stats)
+    print(rule)
+    print_row("Grand Total", summary, total=True)
+    if model_view:
         if summary["total_estimated_savings_usd"] > 0:
             print(dim("  Estimated local/LAN savings: $%0.6f" % summary["total_estimated_savings_usd"]))
     print()

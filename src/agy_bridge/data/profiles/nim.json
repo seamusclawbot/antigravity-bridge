@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "kind": "router",
+  "description": "NVIDIA NIM prototyping router profile (external non-TEE, NVIDIA_API_KEY, ~40 RPM, unknown trial pricing — prototyping only)",
+  "attestation_required": false,
+  "upstreams": {
+    "nim": {
+      "preset": "nim",
+      "api_key_env": "NVIDIA_API_KEY",
+      "upstream_timeout": 180
+    }
+  },
+  "routes": [
+    {
+      "virtual_model_id": "nim/nemotron-super",
+      "upstream": "nim",
+      "physical_model_id": "nvidia/llama-3.3-nemotron-super-49b-v1",
+      "policy": "general",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 131072,
+      "max_output_tokens": 16384,
+      "free": false,
+      "fallback_models": [
+        "nim/llama-3.1-70b"
+      ]
+    },
+    {
+      "virtual_model_id": "nim/llama-3.1-70b",
+      "upstream": "nim",
+      "physical_model_id": "meta/llama-3.1-70b-instruct",
+      "policy": "general",
+      "e2ee": false,
+      "tools": true,
+      "streaming": true,
+      "context_length": 131072,
+      "max_output_tokens": 16384,
+      "free": false,
+      "fallback_models": []
+    }
+  ],
+  "tiers": {
+    "pro": "nim/nemotron-super",
+    "flash": "nim/llama-3.1-70b",
+    "flash_lite": "nim/llama-3.1-70b"
+  },
+  "launch": {
+    "model": "nim/nemotron-super"
+  }
+}

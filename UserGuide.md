@@ -528,7 +528,9 @@ Verdicts are cached for 24 hours. Add `--refresh` to force a fresh sweep.
 
 ## 6. Hybrid Orchestrator Mode: "Agy Pro" Plugin & Subagents
 
-While **Method 1 (Full Gateway Mode)** routes your entire `agy` session through NEAR AI, **Method 2 (Hybrid Orchestrator Mode)** lets Google's native Gemini models (e.g. Gemini 3.5 Flash or Pro) remain your primary orchestrator in `agy`, delegating specialized multi-step tasks to NEAR AI models as subagents.
+While **Method 1 (Full Gateway Mode)** routes your entire `agy` session through NEAR AI, **Method 2 (Hybrid Orchestrator Mode)** lets Google's native Gemini models (Gemini 4 Carbon / Hydrogen / Orchestrator) remain your primary orchestrator in `agy`, delegating specialized multi-step tasks to NEAR AI models as subagents. These non-TEE models run on Google Cloud. Route confidential work through `nearai-private`.
+
+Antigravity’s built-in `/voice` mode works alongside Method 2 without affecting `GatewayProxy`, routing, or attestation.
 
 This pairs Gemini's expansive context window (1M+ tokens), fast reasoning, and native Antigravity workspace tooling with NEAR AI’s unique hardware-attested enclaves, refusal-free variants, and specialized open weights.
 
