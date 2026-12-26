@@ -12,10 +12,14 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import stat
 import sys
 import tempfile
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 stdlib lacks tomllib
+    tomllib = None  # type: ignore[assignment]
 import types
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -192,13 +196,22 @@ class TestV27Phase4A2A(unittest.TestCase):
 
 class TestV27Phase4Adapters(unittest.TestCase):
     def test_pyproject_core_deps_empty_and_extras_isolated(self) -> None:
-        data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-        self.assertEqual(data["project"]["dependencies"], [])
-        opt = data["project"]["optional-dependencies"]
-        self.assertIn("sdk", opt)
-        self.assertIn("adk", opt)
-        self.assertTrue(any("google-antigravity" in p for p in opt["sdk"]))
-        self.assertTrue(any("google-adk" in p for p in opt["adk"]))
+        raw = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        if tomllib is not None:
+            data = tomllib.loads(raw)
+            self.assertEqual(data["project"]["dependencies"], [])
+            opt = data["project"]["optional-dependencies"]
+            self.assertIn("sdk", opt)
+            self.assertIn("adk", opt)
+            self.assertTrue(any("google-antigravity" in p for p in opt["sdk"]))
+            self.assertTrue(any("google-adk" in p for p in opt["adk"]))
+        else:
+            self.assertRegex(raw, r"(?m)^dependencies\s*=\s*\[\s*\]\s*$")
+            opt_match = re.search(r"(?ms)^\[project\.optional-dependencies\]\s*(.*?)(?:^\[|\Z)", raw)
+            self.assertIsNotNone(opt_match)
+            opt_section = opt_match.group(1) if opt_match else ""
+            self.assertRegex(opt_section, r"(?ms)^sdk\s*=\s*\[.*?google-antigravity.*?\]")
+            self.assertRegex(opt_section, r"(?ms)^adk\s*=\s*\[.*?google-adk.*?\]")
 
     def test_probe_never_imports_optional_packages(self) -> None:
         with mock.patch("importlib.util.find_spec", return_value=None) as m_find:
