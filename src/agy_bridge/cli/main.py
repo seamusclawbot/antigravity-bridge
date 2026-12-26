@@ -3318,6 +3318,55 @@ def main(argv=None) -> int:
     p_eval_hist.add_argument("--json", dest="json_out", action="store_true", help="emit history output as JSON")
     p_eval_hist.set_defaults(func=eval_bench_wf.cmd_eval)
 
+    from agy_bridge.core.compat import DEFAULT_COMPAT_MAX_AGE_DAYS, cmd_compat
+
+    p_compat = sub.add_parser(
+        "compat",
+        parents=[common],
+        help="export, check, and diff sanitized model-hardware compatibility snapshots",
+    )
+    compat_sub = p_compat.add_subparsers(dest="compat_command")
+
+    p_compat_exp = compat_sub.add_parser(
+        "export",
+        parents=[common],
+        help="export a sanitized, SHA-256-hashed compatibility snapshot from probe cache",
+    )
+    p_compat_exp.add_argument("--probe-cache", dest="probe_cache", default=None, help="override probe.json path")
+    p_compat_exp.add_argument("--agy-version", dest="agy_version", default=None, help="override Antigravity version stamp")
+    p_compat_exp.add_argument("--include-silicon", dest="include_silicon", action="store_true", help="include coarse non-identifying hardware class (no paths)")
+    p_compat_exp.add_argument("--out", default=None, help="write snapshot atomically (mode 0600); omits stdout dump")
+    p_compat_exp.add_argument("--json", dest="json_out", action="store_true", help="emit JSON output")
+    p_compat_exp.set_defaults(func=cmd_compat)
+
+    p_compat_chk = compat_sub.add_parser(
+        "check",
+        parents=[common],
+        help="validate a compatibility snapshot and cross-check against local probes",
+    )
+    p_compat_chk.add_argument("--snapshot", default=None, help="snapshot JSON path (default: bundled compat_snapshot.json)")
+    p_compat_chk.add_argument("--agy-version", dest="agy_version", default=None, help="override current Antigravity version")
+    p_compat_chk.add_argument("--provider", default=None, help="filter by provider name")
+    p_compat_chk.add_argument("--model", default=None, help="filter by model ID substring")
+    p_compat_chk.add_argument("--hardware", default=None, help="filter by hardware target or accelerator ID")
+    p_compat_chk.add_argument("--tools-only", dest="tools_only", action="store_true", help="show only models with tool_call_ok=true")
+    p_compat_chk.add_argument("--max-age-days", dest="max_age_days", type=int, default=DEFAULT_COMPAT_MAX_AGE_DAYS, help="staleness threshold in days (default: 30)")
+    p_compat_chk.add_argument("--no-local-probe", dest="no_local_probe", action="store_true", help="skip cross-checking local probe cache")
+    p_compat_chk.add_argument("--strict", action="store_true", help="exit 2 on tampered hash or local regressions")
+    p_compat_chk.add_argument("--json", dest="json_out", action="store_true", help="emit check report as JSON")
+    p_compat_chk.set_defaults(func=cmd_compat)
+
+    p_compat_diff = compat_sub.add_parser(
+        "diff",
+        parents=[common],
+        help="diff two compatibility snapshots for regressions and improvements",
+    )
+    p_compat_diff.add_argument("old", help="baseline snapshot JSON path")
+    p_compat_diff.add_argument("new", help="new snapshot JSON path")
+    p_compat_diff.add_argument("--fail-on-regression", dest="fail_on_regression", action="store_true", help="exit 2 if any regression is detected")
+    p_compat_diff.add_argument("--json", dest="json_out", action="store_true", help="emit diff report as JSON")
+    p_compat_diff.set_defaults(func=cmd_compat)
+
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     run_passthrough_after_sep = None
     if raw_argv and raw_argv[0] == "run" and "--" in raw_argv:
@@ -3404,6 +3453,10 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "eval" and not getattr(args, "eval_command", None):
         p_eval.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "compat" and not getattr(args, "compat_command", None):
+        p_compat.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.

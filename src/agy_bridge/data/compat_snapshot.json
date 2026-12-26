@@ -1,0 +1,109 @@
+{
+  "agy_version": "1.6.4",
+  "bridge_version": "2.6.0",
+  "captured_at_utc": "2026-12-25T00:00:00Z",
+  "models": [
+    {
+      "effort_shim": false,
+      "hardware_targets": [
+        "apple-silicon",
+        "nvidia-rtx-16"
+      ],
+      "http_code": 200,
+      "model_id": "Qwen/Qwen3.8-27B",
+      "provider": "qwen",
+      "recorded_at_utc": "2026-12-25T00:00:00Z",
+      "streaming_ok": true,
+      "tok_per_s": null,
+      "tool_call_ok": true,
+      "verdict": "ok"
+    },
+    {
+      "effort_shim": false,
+      "hardware_targets": [
+        "apple-silicon",
+        "nvidia-rtx-16"
+      ],
+      "http_code": 200,
+      "model_id": "Qwen/Qwen3.8-27B-abliterated",
+      "provider": "qwen",
+      "recorded_at_utc": "2026-12-25T00:00:00Z",
+      "streaming_ok": true,
+      "tok_per_s": null,
+      "tool_call_ok": true,
+      "verdict": "ok"
+    },
+    {
+      "effort_shim": true,
+      "hardware_targets": [
+        "cloud"
+      ],
+      "http_code": 200,
+      "model_id": "anthropic/claude-sonnet-5-5",
+      "provider": "anthropic",
+      "recorded_at_utc": "2026-12-25T00:00:00Z",
+      "streaming_ok": true,
+      "tok_per_s": null,
+      "tool_call_ok": true,
+      "verdict": "ok"
+    },
+    {
+      "effort_shim": false,
+      "hardware_targets": [
+        "cloud"
+      ],
+      "http_code": 200,
+      "model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "provider": "deepseek",
+      "recorded_at_utc": "2026-12-25T00:00:00Z",
+      "streaming_ok": true,
+      "tok_per_s": null,
+      "tool_call_ok": true,
+      "verdict": "ok"
+    },
+    {
+      "effort_shim": false,
+      "hardware_targets": [
+        "cloud"
+      ],
+      "http_code": 200,
+      "model_id": "openai/gpt-5.4-nano",
+      "provider": "openai",
+      "recorded_at_utc": "2026-12-25T00:00:00Z",
+      "streaming_ok": true,
+      "tok_per_s": null,
+      "tool_call_ok": true,
+      "verdict": "ok"
+    },
+    {
+      "effort_shim": false,
+      "hardware_targets": [
+        "cloud"
+      ],
+      "http_code": 200,
+      "model_id": "openai/gpt-6.3-astra",
+      "provider": "openai",
+      "recorded_at_utc": "2026-12-25T00:00:00Z",
+      "streaming_ok": true,
+      "tok_per_s": null,
+      "tool_call_ok": true,
+      "verdict": "ok"
+    },
+    {
+      "effort_shim": false,
+      "hardware_targets": [
+        "cloud"
+      ],
+      "http_code": 200,
+      "model_id": "z-ai/glm-5.3-flash",
+      "provider": "z-ai",
+      "recorded_at_utc": "2026-12-25T00:00:00Z",
+      "streaming_ok": true,
+      "tok_per_s": null,
+      "tool_call_ok": true,
+      "verdict": "ok"
+    }
+  ],
+  "schema_version": 1,
+  "snapshot_sha256": "dcd6884119eec0de774986ed8a0cebf7abd37769fb67470ebc08a1608418c8d3"
+}

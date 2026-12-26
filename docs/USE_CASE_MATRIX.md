@@ -166,8 +166,11 @@ The six families generate `11` agents and `18` default skills plus the opt-in `a
 | `watchdog` | UC17 | Canonical (Nested: 3) | Zero-LLM health digests, read-only Colab lease watchdogs, and draft-only overnight council audits |
 | `sidecar` | UC17 | Canonical (Nested: 4) | Desktop-App `sidecar.json` templates and advisory fail-open `hooks.json` generator |
 | `marketplace` | UC03, UC12 | Canonical (Nested: 2) | Package and validate self-contained `Bridge Council` Marketplace plugin bundles |
+| `compat` | UC11, UC17 | Canonical (Nested: 3) | Sanitized model-hardware compatibility snapshots (`export`, `check`, `diff`) |
 
-### 3.2 Nested Subcommands (70) & `connect` Presets (11)
+### 3.2 Nested Subcommands (73) & `connect` Presets (11)
+
+- **`compat` (3):** `export` (UC11), `check` (UC11), `diff` (UC11/UC17)
 
 - **`marketplace` (2):** `build-council` (UC03/UC12), `validate` (UC03/UC12)
 - **`drift` (2):** `snapshot` (UC17), `check` (UC17)
