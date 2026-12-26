@@ -14,7 +14,7 @@
     {
       "virtual_model_id": "nim/nemotron-super",
       "upstream": "nim",
-      "physical_model_id": "nvidia/llama-3.3-nemotron-super-49b-v1",
+      "physical_model_id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
       "policy": "general",
       "e2ee": false,
       "tools": true,
@@ -23,13 +23,13 @@
       "max_output_tokens": 16384,
       "free": false,
       "fallback_models": [
-        "nim/llama-3.1-70b"
+        "nim/nemotron-lightning"
       ]
     },
     {
-      "virtual_model_id": "nim/llama-3.1-70b",
+      "virtual_model_id": "nim/nemotron-lightning",
       "upstream": "nim",
-      "physical_model_id": "meta/llama-3.1-70b-instruct",
+      "physical_model_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
       "policy": "general",
       "e2ee": false,
       "tools": true,
@@ -42,8 +42,8 @@
   ],
   "tiers": {
     "pro": "nim/nemotron-super",
-    "flash": "nim/llama-3.1-70b",
-    "flash_lite": "nim/llama-3.1-70b"
+    "flash": "nim/nemotron-lightning",
+    "flash_lite": "nim/nemotron-lightning"
   },
   "launch": {
     "model": "nim/nemotron-super"

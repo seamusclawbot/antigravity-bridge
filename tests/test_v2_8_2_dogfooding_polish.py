@@ -161,7 +161,18 @@ class DogfoodingTests(unittest.TestCase):
         table = compiled.route_table
         self.assertEqual(table.targets["nim"].api_key_env, "NVIDIA_API_KEY")
         self.assertEqual(table.targets["nim"].api_key, env["NVIDIA_API_KEY"])
-        self.assertEqual(set(table.active_routes), {"nim/nemotron-super", "nim/llama-3.1-70b"})
+        self.assertEqual(set(table.active_routes), {"nim/nemotron-super", "nim/nemotron-lightning"})
+        primary = table.active_routes["nim/nemotron-super"]
+        lightning = table.active_routes["nim/nemotron-lightning"]
+        self.assertEqual(primary.physical_model_id, "nvidia/nemotron-3.5-super-vl-120b-a12b")
+        self.assertEqual(lightning.physical_model_id, "nvidia/nemotron-3.5-lightning-30b-a3b")
+        self.assertEqual(primary.fallback_models, ("nim/nemotron-lightning",))
+        self.assertEqual(lightning.fallback_models, ())
+        self.assertEqual(profile["tiers"], {
+            "pro": "nim/nemotron-super",
+            "flash": "nim/nemotron-lightning",
+            "flash_lite": "nim/nemotron-lightning",
+        })
         for route in table.active_routes.values():
             self.assertEqual(route.effective_trust, "external")
             self.assertEqual(route.policy, "general")
