@@ -108,7 +108,9 @@ def test_protocol_surface(ui, swarm):
     assert ("resources" in caps) is ui
     tools = rpc(server, "tools/list")["result"]["tools"]
     indexed = {t["name"]: t for t in tools}
-    expected = BASE | (SWARM if swarm else set()) | (PANE | {OPEN} if ui else set())
+    expected = BASE | (SWARM if swarm else set()) | (
+        PANE | {OPEN, app.OPEN_COMMAND_CENTER, app.OPEN_FILE_VIEWER} if ui else set()
+    )
     assert len(tools) == len(expected)
     assert set(indexed) == set(server.tool_handlers) == expected
     listing = rpc(server, "resources/list")
@@ -120,6 +122,8 @@ def test_protocol_surface(ui, swarm):
         (URI, MIME),
         (app.COUNCIL_CARD_URI, MIME),
         (app.PRIVACY_CARD_URI, MIME),
+        (app.COMMAND_CENTER_URI, MIME),
+        (app.FILE_VIEWER_URI, MIME),
     ]
     content, = read["result"]["contents"]
     assert (content["uri"], content["mimeType"]) == (URI, MIME)
@@ -129,6 +133,15 @@ def test_protocol_surface(ui, swarm):
     assert meta["ui"]["resourceUri"] == URI
     entry, = meta["com.google.antigravity/ui"]["entrypoints"]
     assert entry["type"] == "aux_pane" and entry["hideFloatingComposer"] is True
+    cc_meta = indexed[app.OPEN_COMMAND_CENTER]["_meta"]
+    assert cc_meta["ui"]["resourceUri"] == app.COMMAND_CENTER_URI
+    cc_entry, = cc_meta["com.google.antigravity/ui"]["entrypoints"]
+    assert cc_entry["type"] == "global"
+    fv_meta = indexed[app.OPEN_FILE_VIEWER]["_meta"]
+    assert fv_meta["ui"]["resourceUri"] == app.FILE_VIEWER_URI
+    fv_entry, = fv_meta["com.google.antigravity/ui"]["entrypoints"]
+    assert fv_entry["type"] == "file"
+    assert fv_entry["extensions"] == list(app.FILE_VIEWER_EXTENSIONS)
     for name in PANE:
         assert indexed[name]["_meta"]["ui"]["visibility"] == ["app"]
 

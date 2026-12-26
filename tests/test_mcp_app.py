@@ -16,7 +16,7 @@ def request(server, method, **params):
 def test_resources_and_gates(tmp_path):
     path = tmp_path / "pane.html"
     path.write_text("<main>test</main>")
-    for ui, swarm, size in [(False, False, 3), (False, True, 5), (True, False, 11), (True, True, 13)]:
+    for ui, swarm, size in [(False, False, 3), (False, True, 5), (True, False, 13), (True, True, 15)]:
         server = McpServer(enable_ui=ui, enable_swarm_tools=swarm, ui_html_path=str(path))
         tools = request(server, "tools/list")["result"]["tools"]
         assert len(tools) == size

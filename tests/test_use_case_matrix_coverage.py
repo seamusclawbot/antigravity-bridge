@@ -108,14 +108,25 @@ class TestUseCaseMatrixCoverage(unittest.TestCase):
         section = _extract_section(self.matrix_text, "3.3 Profiles")
         base = {"tee_attestation_preflight", "privacy_filter", "council_review"}
         swarm_tools = {"quota_status", "semantic_search"}
-        pane = {"open_agy_bridge_assistant", "ui_team_state", "ui_team_validate",
-                "ui_team_save", "ui_usage_summary", "ui_quota_refresh", "ui_readiness",
-                "ui_attestation_check"}
+        pane = {
+            "open_agy_bridge_assistant",
+            "open_agy_bridge_command_center",
+            "open_agy_bridge_file_viewer",
+            "ui_team_state",
+            "ui_team_validate",
+            "ui_team_save",
+            "ui_usage_summary",
+            "ui_quota_refresh",
+            "ui_readiness",
+            "ui_attestation_check",
+        }
         uri = "ui://agy-bridge/assistant.html"
         expected_uris = [
             "ui://agy-bridge/assistant.html",
             "ui://agy-bridge/council-card.html",
             "ui://agy-bridge/privacy-card.html",
+            "ui://agy-bridge/command-center.html",
+            "ui://agy-bridge/file-viewer.html",
         ]
 
         def rpc(server, method, **params):

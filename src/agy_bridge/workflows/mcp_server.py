@@ -37,11 +37,14 @@ from agy_bridge.core.quota import collect_quota_snapshot
 from agy_bridge.workflows.council import (
     COUNCIL_PRESETS,
     COUNCIL_TEMPLATES,
+    EVIDENCE_KINDS,
+    MAX_COUNCIL_INPUT_CHARS,
     collect_review_input,
     format_council_markdown,
     require_tee_model,
     resolve_council_panel,
     run_council,
+    sanitize_inline_runtime_evidence,
 )
 from agy_bridge.workflows.search import (
     DEFAULT_EMBED_MODEL,
@@ -348,6 +351,16 @@ _BASE_TOOL_DEFS: list[dict[str, Any]] = [
                     "default": "review",
                     "description": "Review template: 'review' (default) or 'debug-hypotheses'.",
                 },
+                "evidence_text": {
+                    "type": "string",
+                    "description": "Optional inline sanitized runtime evidence (max 64 KiB, Layer-A redacted).",
+                },
+                "evidence_kind": {
+                    "type": "string",
+                    "enum": list(EVIDENCE_KINDS),
+                    "default": "log",
+                    "description": "Kind of inline runtime evidence provided in 'evidence_text'.",
+                },
             },
             "additionalProperties": False,
         },
@@ -640,8 +653,27 @@ def _build_council_structured_content(report: dict[str, Any], template: str) -> 
         sev = issue["severity"]
         by_severity[sev] = by_severity.get(sev, 0) + 1
     priv = report.get("privacy") if isinstance(report.get("privacy"), dict) else {}
+    raw_ev = report.get("runtime_evidence") if isinstance(report.get("runtime_evidence"), list) else []
+    ev_manifest = [
+        {
+            "kind": str(e.get("kind") or "log"),
+            "label": redact_secrets(str(e.get("label") or "")),
+            "bytes": int(e.get("bytes") or 0),
+            "truncated": bool(e.get("truncated", False)),
+            "dlp_redactions": int(e.get("dlp_redactions") or 0),
+        }
+        for e in raw_ev
+        if isinstance(e, dict)
+    ]
+    ev_mode = (
+        "runtime_evidence_attached"
+        if report.get("evidence_mode") == "runtime_evidence_attached" and ev_manifest
+        else "static_review_only"
+    )
     return {
         "template": str(report.get("template") or template),
+        "evidence_mode": ev_mode,
+        "runtime_evidence": ev_manifest,
         "panel": [str(m) for m in (report.get("panel") or [])],
         "succeeded": int(report.get("succeeded") or 0),
         "failed": int(report.get("failed") or 0),
@@ -661,6 +693,25 @@ def _build_council_structured_content(report: dict[str, Any], template: str) -> 
     }
 
 
+_COUNCIL_ALLOWED_KEYS = frozenset({
+    "text",
+    "staged",
+    "diff_range",
+    "cwd",
+    "preset",
+    "panel",
+    "tee_only",
+    "dlp_mode",
+    "strict_dlp",
+    "privacy_filter",
+    "timeout",
+    "format",
+    "template",
+    "evidence_text",
+    "evidence_kind",
+})
+
+
 def _handle_council_review(
     args: dict[str, Any],
     *,
@@ -670,9 +721,23 @@ def _handle_council_review(
     untrusted_workspace: bool = False,
     **_unused: Any,
 ) -> dict[str, Any]:
+    extra = sorted(set(args.keys()) - _COUNCIL_ALLOWED_KEYS)
+    if extra:
+        raise _InvalidParamsError(f"Unexpected parameter(s) for council_review: {', '.join(extra)}")
     text = args.get("text")
     if text is not None and not isinstance(text, str):
         raise _InvalidParamsError("'text' must be a string")
+    raw_ev_text = args.get("evidence_text")
+    if raw_ev_text is not None and not isinstance(raw_ev_text, str):
+        raise _InvalidParamsError("'evidence_text' must be a string")
+    raw_ev_kind = args.get("evidence_kind", "log")
+    if not isinstance(raw_ev_kind, str):
+        raise _InvalidParamsError("'evidence_kind' must be a string")
+    evidence_kind = raw_ev_kind.strip().lower()
+    if evidence_kind not in EVIDENCE_KINDS:
+        raise _InvalidParamsError(
+            f"'evidence_kind' must be one of: {', '.join(EVIDENCE_KINDS)}"
+        )
     staged = _require_bool(args, "staged", False)
     diff_range = args.get("diff_range")
     if diff_range is not None and not isinstance(diff_range, str):
@@ -772,6 +837,19 @@ def _handle_council_review(
     except Exception as exc:
         raise _InvalidParamsError(redact_secrets(str(exc))) from exc
 
+    runtime_evidence_manifest: list[dict[str, Any]] | None = None
+    if raw_ev_text and raw_ev_text.strip():
+        try:
+            ev_section, ev_entry = sanitize_inline_runtime_evidence(raw_ev_text, evidence_kind)
+        except ValueError as exc:
+            raise _InvalidParamsError(str(exc)) from exc
+        combined = review_text + "\n\n" + ev_section
+        if len(combined) > MAX_COUNCIL_INPUT_CHARS:
+            combined = combined[:MAX_COUNCIL_INPUT_CHARS] + "\n\n[... truncated for council context budget ...]"
+            ev_entry["truncated"] = True
+        review_text = combined
+        runtime_evidence_manifest = [ev_entry]
+
     try:
         gateway_url = _resolve_gateway(None, default_gateway)
     except ValueError as exc:
@@ -794,6 +872,7 @@ def _handle_council_review(
             privacy_filter=privacy_filter,
             catalog=catalog,
             template=template,
+            runtime_evidence=runtime_evidence_manifest,
         )
     except Exception as exc:
         return _tool_text_result(
@@ -1329,7 +1408,14 @@ class McpServer:
                 return self._error_response(req_id, _ERR_INVALID_PARAMS, "Missing tool 'name'")
             if not self.enable_swarm_tools and tool_name in _SWARM_TOOL_HANDLERS:
                 return self._error_response(req_id, _ERR_INVALID_PARAMS, f"Unknown tool: {tool_name}")
-            if not self.enable_ui and (tool_name == "open_agy_bridge_assistant" or tool_name.startswith("ui_")):
+            if not self.enable_ui and (
+                tool_name in (
+                    "open_agy_bridge_assistant",
+                    "open_agy_bridge_command_center",
+                    "open_agy_bridge_file_viewer",
+                )
+                or tool_name.startswith("ui_")
+            ):
                 return self._error_response(req_id, _ERR_INVALID_PARAMS, f"Unknown tool: {tool_name}")
             handler = self.tool_handlers.get(tool_name)
             if handler is None:

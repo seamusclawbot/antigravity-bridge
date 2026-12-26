@@ -233,13 +233,24 @@ jobs:
           bundle = resources.joinpath("assistant.html")
           council_card = resources.joinpath("council-card.html")
           privacy_card = resources.joinpath("privacy-card.html")
+          command_center = resources.joinpath("command-center.html")
+          file_viewer = resources.joinpath("file-viewer.html")
           logo = resources.joinpath("assets", "logo.svg")
-          assert bundle.is_file() and council_card.is_file() and privacy_card.is_file() and logo.is_file()
+          assert (
+              bundle.is_file()
+              and council_card.is_file()
+              and privacy_card.is_file()
+              and command_center.is_file()
+              and file_viewer.is_file()
+              and logo.is_file()
+          )
           data = bundle.read_bytes()
           assert 0 < len(data) <= 10 * 1024 * 1024
           html = data.decode("utf-8")
           council_html = council_card.read_bytes().decode("utf-8")
           privacy_html = privacy_card.read_bytes().decode("utf-8")
+          command_center_html = command_center.read_bytes().decode("utf-8")
+          file_viewer_html = file_viewer.read_bytes().decode("utf-8")
           svg = logo.read_bytes().decode("utf-8")
           tree = ET.fromstring(svg)
           assert tree.tag.split("}")[-1] == "svg"
@@ -256,6 +267,8 @@ jobs:
           uri = "ui://agy-bridge/assistant.html"
           council_uri = "ui://agy-bridge/council-card.html"
           privacy_uri = "ui://agy-bridge/privacy-card.html"
+          command_center_uri = "ui://agy-bridge/command-center.html"
+          file_viewer_uri = "ui://agy-bridge/file-viewer.html"
           requests = [
               dict(id=1, method="initialize", params=dict(protocolVersion="2025-06-18",
                    capabilities={}, clientInfo=dict(name="wheel-test", version="1"))),
@@ -264,19 +277,29 @@ jobs:
               dict(id=3, method="resources/read", params=dict(uri=uri)),
               dict(id=4, method="resources/read", params=dict(uri=council_uri)),
               dict(id=5, method="resources/read", params=dict(uri=privacy_uri)),
+              dict(id=6, method="resources/read", params=dict(uri=command_center_uri)),
+              dict(id=7, method="resources/read", params=dict(uri=file_viewer_uri)),
           ]
           payload = "".join(json.dumps(dict(jsonrpc="2.0", **req)) + "\n" for req in requests)
           result = subprocess.run([cli, "mcp-serve", "--enable-ui"], cwd=temp,
                                   input=payload.encode(), stdout=subprocess.PIPE, timeout=30)
           assert result.returncode == 0
           replies = [json.loads(line) for line in result.stdout.splitlines()]
-          assert [r["id"] for r in replies] == [1, 2, 3, 4, 5]
+          assert [r["id"] for r in replies] == [1, 2, 3, 4, 5, 6, 7]
           assert all(r["jsonrpc"] == "2.0" for r in replies)
           assert "resources" in replies[0]["result"]["capabilities"]
-          assert [r["uri"] for r in replies[1]["result"]["resources"]] == [uri, council_uri, privacy_uri]
+          assert [r["uri"] for r in replies[1]["result"]["resources"]] == [
+              uri,
+              council_uri,
+              privacy_uri,
+              command_center_uri,
+              file_viewer_uri,
+          ]
           assert replies[2]["result"]["contents"][0]["text"] == html
           assert replies[3]["result"]["contents"][0]["text"] == council_html
           assert replies[4]["result"]["contents"][0]["text"] == privacy_html
+          assert replies[5]["result"]["contents"][0]["text"] == command_center_html
+          assert replies[6]["result"]["contents"][0]["text"] == file_viewer_html
 
           root = temp / "dist-ui"
           def ui(action):

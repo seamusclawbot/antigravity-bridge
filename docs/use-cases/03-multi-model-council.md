@@ -87,6 +87,11 @@ agy-bridge diff-review --staged --preset fast -o review.md
 agy-bridge diff-review --staged --preset tee-security --tee-only --json --output review.json
 ```
 
+> **`v2.6.0` Runtime-Evidence Mode (`--evidence [KIND:]PATH`):** Pass repeatable `--evidence` flags (kinds: `pytest`, `chrome-devtools`, `android`, `log`, `json`; symlinks rejected; `64 KiB` per file / `192 KiB` total cap; Layer-A secret redaction) so reviewers cross-check findings against sanitized runtime evidence. Reports clearly distinguish **`Runtime evidence attached (N artifact(s))`** (`evidence_mode: "runtime_evidence_attached"`) from **`Static/document review only — no runtime evidence attached`** (`evidence_mode: "static_review_only"`).
+> ```sh
+> agy-bridge diff-review --staged --evidence pytest:pytest.log --evidence trace.json --json -o review.council.json
+> ```
+
 > **`v2.2.0` Tip — Save Report & Return Short Summary (`--out --ack-json`):** Ask *"Have a security panel review our staged diff, save the report, and just post a short summary."* Passing `--out PATH --ack-json` streams the full report atomically (`0600`) to disk and emits exactly one redacted JSON ack (`<= 2048` bytes) to stdout so large reviews do not flood your context window or `/swarm` board.
 > ```sh
 > agy-bridge diff-review --staged --preset tee-security --out /tmp/review.md --ack-json

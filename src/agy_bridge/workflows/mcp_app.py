@@ -3,14 +3,15 @@ import json
 import math
 import os
 import re
+import stat
 from datetime import datetime, timezone
 from functools import partial
 from importlib import resources
 from pathlib import Path
 
-from agy_bridge.attestation.evidence import collect_evidence, build_verification_summary
+from agy_bridge.attestation.evidence import collect_evidence, build_verification_summary, redact_secrets
 from agy_bridge.core.ledger import load_ledger_entries, summarize_ledger, get_ledger_health
-from agy_bridge.core.privacy import DLP_MODES, scan_text_for_secrets
+from agy_bridge.core.privacy import DLP_MODES, redact_text_secrets, scan_text_for_secrets
 from agy_bridge.core.quota import collect_quota_snapshot
 from agy_bridge.core.readiness import collect_swarm_readiness
 from agy_bridge.core.trust import ATTESTATION_STATES
@@ -20,15 +21,22 @@ from agy_bridge.core.ui_state import (
 )
 from agy_bridge.peers.claude import detect_claude_auth
 from agy_bridge.peers.codex import detect_codex_auth
+from agy_bridge.peers.colab import get_colab_lease_status
+from agy_bridge.peers.colab_hosted import list_owned_sessions
 from agy_bridge.peers.grok import detect_grok_auth
 from .council import COUNCIL_PRESETS, is_model_tee, resolve_council_panel
+from .eval_bench import load_eval_history, rank_from_eval_history
 from .mcp_server import _load_offline_catalog, _resolve_gateway, _resolve_optional_api_key
 
 UI_RESOURCE_URI = "ui://agy-bridge/assistant.html"
 COUNCIL_CARD_URI = "ui://agy-bridge/council-card.html"
 PRIVACY_CARD_URI = "ui://agy-bridge/privacy-card.html"
+COMMAND_CENTER_URI = "ui://agy-bridge/command-center.html"
+FILE_VIEWER_URI = "ui://agy-bridge/file-viewer.html"
 UI_RESOURCE_MIME = "text/html;profile=mcp-app"
 MAX_UI_HTML_BYTES = 10 * 1024 * 1024
+FILE_VIEWER_EXTENSIONS = (".agy-profile.json", ".attest.json", ".council.json")
+MAX_VIEWER_FILE_BYTES = 2 * 1024 * 1024
 UI_RESOURCES: dict[str, tuple[str, str, str]] = {
     UI_RESOURCE_URI: (
         "assistant.html",
@@ -45,12 +53,38 @@ UI_RESOURCES: dict[str, tuple[str, str, str]] = {
         "Antigravity Bridge Privacy Card",
         "Sanitized two-layer DLP redaction preview card",
     ),
+    COMMAND_CENTER_URI: (
+        "command-center.html",
+        "Bridge Command Center",
+        "Full-page Bridge overview of team, usage, readiness, evals and Colab leases",
+    ),
+    FILE_VIEWER_URI: (
+        "file-viewer.html",
+        "Bridge Artifact Viewer",
+        "Read-only viewer for .agy-profile.json, .attest.json and .council.json",
+    ),
 }
 UI_APP_TOOL_META = {"ui": {"visibility": ["app"]}}
 UI_ENTRYPOINT_TOOL_META = {
     "ui": {"resourceUri": UI_RESOURCE_URI},
     "com.google.antigravity/ui": {"entrypoints": [
         {"type": "aux_pane", "title": "Antigravity Bridge", "hideFloatingComposer": True}
+    ]},
+}
+COMMAND_CENTER_ENTRYPOINT_META = {
+    "ui": {"resourceUri": COMMAND_CENTER_URI},
+    "com.google.antigravity/ui": {"entrypoints": [
+        {"type": "global", "title": "Bridge Command Center"}
+    ]},
+}
+FILE_VIEWER_ENTRYPOINT_META = {
+    "ui": {"resourceUri": FILE_VIEWER_URI},
+    "com.google.antigravity/ui": {"entrypoints": [
+        {
+            "type": "file",
+            "title": "Bridge Artifact Viewer",
+            "extensions": list(FILE_VIEWER_EXTENSIONS),
+        }
     ]},
 }
 _LOCAL_RO_ANNOTATIONS = {
@@ -73,6 +107,8 @@ _LOCAL_RW_ANNOTATIONS = {
 }
 NOTE = "Budget is an advisory target, not a guaranteed proxy spend cap."
 OPEN = "open_agy_bridge_assistant"
+OPEN_COMMAND_CENTER = "open_agy_bridge_command_center"
+OPEN_FILE_VIEWER = "open_agy_bridge_file_viewer"
 
 
 class UIHtmlError(ValueError):
@@ -125,16 +161,23 @@ TEAM = dict(mode=_enum("swarm", "council"), preset=STRING,
             dlp_mode=_enum(*DLP_MODES), budget_target_usd=BUDGET)
 
 
-def _tool(name, description, fields, required=(), *, annotations=None):
+def _tool(name, description, fields, required=(), *, annotations=None, meta=None):
     schema = dict(type="object", properties=fields, required=list(required), additionalProperties=False)
+    resolved_meta = meta if meta is not None else (UI_ENTRYPOINT_TOOL_META if name == OPEN else UI_APP_TOOL_META)
     return dict(name=name, description=description, inputSchema=schema,
                 annotations=dict(annotations or _LOCAL_RO_ANNOTATIONS),
-                _meta=UI_ENTRYPOINT_TOOL_META if name == OPEN else UI_APP_TOOL_META)
+                _meta=resolved_meta)
 
 
 UI_TOOL_DEFS = [
     _tool(OPEN, "Open Antigravity Bridge Assistant", dict(tab=_enum("team", "usage", "checks")),
           annotations=_LOCAL_RO_ANNOTATIONS),
+    _tool(OPEN_COMMAND_CENTER, "Open Bridge Command Center",
+          dict(section=_enum("overview", "team", "usage", "readiness", "evals", "colab")),
+          annotations=_LOCAL_RO_ANNOTATIONS, meta=COMMAND_CENTER_ENTRYPOINT_META),
+    _tool(OPEN_FILE_VIEWER, "Open Bridge Artifact Viewer (read-only)",
+          dict(path=STRING), ["path"],
+          annotations=_LOCAL_RO_ANNOTATIONS, meta=FILE_VIEWER_ENTRYPOINT_META),
     _tool("ui_team_state", "Read cached models and defaults", dict(mode=TEAM["mode"], search=STRING),
           annotations=_LOCAL_RO_ANNOTATIONS),
     _tool("ui_team_validate", "Validate team policy", TEAM, ["mode"],
@@ -407,7 +450,244 @@ def _attestation(args, default_gateway):
                 verification_summary=_fields(summary, "overall request_binding tls_binding gateway_quote model_execution"))
 
 
-def _dispatch(name, args, default_gateway):
+def _eval_summary() -> dict:
+    """Return read-only sanitized empirical eval summary (zero network)."""
+    try:
+        rows = load_eval_history()
+        ranked = rank_from_eval_history()
+    except Exception:
+        return dict(status="unavailable", total_runs=0, top_ranked=[])
+    top_ranked = []
+    for row in ranked[:5]:
+        if not isinstance(row, dict):
+            continue
+        raw_rate = row.get("pass_rate")
+        pass_rate = float(raw_rate) if (type(raw_rate) in (int, float) and math.isfinite(raw_rate)) else None
+        raw_cost = row.get("cost_per_successful_task_usd")
+        cost = float(raw_cost) if (type(raw_cost) in (int, float) and math.isfinite(raw_cost)) else None
+        top_ranked.append(dict(
+            model=_safe(row.get("model") or row.get("candidate_id") or row.get("label")),
+            provider=_safe(row.get("provider") or row.get("peer")),
+            task_class=_safe(row.get("task_class")),
+            pass_rate=pass_rate,
+            cost_per_successful_task_usd=cost,
+        ))
+    return dict(status="ok", total_runs=len(rows), top_ranked=top_ranked)
+
+
+def _colab_leases_summary() -> dict:
+    """Return read-only sanitized Colab lease and owned-session counts (zero network)."""
+    lease_status = "unavailable"
+    active_leases = 0
+    owned_sessions = 0
+    try:
+        leases = get_colab_lease_status(read_only=True)
+        if isinstance(leases, dict):
+            raw_status = leases.get("status")
+            lease_status = _safe(raw_status) or ("ok" if leases.get("no_active_local_leases") is not None else "unavailable")
+            raw_list = leases.get("leases") or leases.get("active_leases")
+            if isinstance(raw_list, list):
+                active_leases = len(raw_list)
+            elif leases.get("active_count") is not None and type(leases.get("active_count")) is int:
+                active_leases = max(0, leases["active_count"])
+    except Exception:
+        lease_status = "unavailable"
+    try:
+        sessions = list_owned_sessions(read_only=True)
+        if isinstance(sessions, dict):
+            raw_sessions = sessions.get("sessions")
+            if isinstance(raw_sessions, list):
+                owned_sessions = len(raw_sessions)
+            elif type(sessions.get("count")) is int:
+                owned_sessions = max(0, sessions["count"])
+    except Exception:
+        owned_sessions = 0
+    return dict(
+        status=lease_status,
+        active_lease_count=active_leases,
+        owned_session_count=owned_sessions,
+        read_only=True,
+    )
+
+
+def _command_center(args, catalog) -> dict:
+    return dict(
+        team=_team({}, catalog),
+        usage=_usage({}),
+        readiness=_readiness({}, catalog),
+        eval_summary=_eval_summary(),
+        colab_leases=_colab_leases_summary(),
+        initial_section=args.get("section", "overview"),
+        surface_capabilities=dict(
+            surface="global",
+            can_save_defaults=True,
+            can_copy_cli=True,
+            can_attach_context=False,
+            can_send_message=False,
+        ),
+    )
+
+
+def _redact_json_deep(value, *, _depth: int = 0):
+    if _depth > 32:
+        return "[truncated:max_depth]"
+    if isinstance(value, str):
+        after_a, _ = redact_text_secrets(value)
+        return redact_secrets(after_a)
+    if isinstance(value, bool) or value is None:
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, list):
+        return [_redact_json_deep(v, _depth=_depth + 1) for v in value]
+    if isinstance(value, dict):
+        return {
+            _redact_json_deep(str(k), _depth=_depth + 1): _redact_json_deep(v, _depth=_depth + 1)
+            for k, v in value.items()
+        }
+    return redact_secrets(str(value))
+
+
+def _summarize_viewer_artifact(ext: str, data: dict) -> dict:
+    if ext == ".agy-profile.json":
+        slots = data.get("models")
+        if not isinstance(slots, list):
+            routes = data.get("routes")
+            slots = routes if isinstance(routes, list) else []
+        slot_count = len(slots)
+        return dict(slot_count=slot_count, slot_limit=32, slot_limit_ok=slot_count <= 32)
+    if ext == ".attest.json":
+        vs = data.get("verification_summary") if isinstance(data.get("verification_summary"), dict) else {}
+        raw_overall = vs.get("overall") or data.get("overall") or data.get("status") or "unverified"
+        low = str(raw_overall).strip().lower()
+        overall = low if low in ("verified", "failed", "unverified") else "unverified"
+        return dict(overall=overall)
+    if ext == ".council.json":
+        ev = data.get("runtime_evidence") if isinstance(data.get("runtime_evidence"), list) else []
+        raw_mode = data.get("evidence_mode")
+        ev_mode = (
+            "runtime_evidence_attached"
+            if raw_mode == "runtime_evidence_attached" and ev
+            else "static_review_only"
+        )
+        consensus = len(data.get("consensus_issues") or []) if isinstance(data.get("consensus_issues"), list) else 0
+        unique = len(data.get("unique_catches") or []) if isinstance(data.get("unique_catches"), list) else 0
+        return dict(evidence_mode=ev_mode, consensus=consensus, unique=unique)
+    return {}
+
+
+class _ViewerValidationError(ValueError):
+    """Sanitized file viewer validation error safe to expose to MCP clients."""
+
+
+def _file_viewer(args, *, untrusted_workspace: bool = False) -> dict:
+    raw_path = args.get("path", "")
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        raise _ViewerValidationError("File path is required.")
+    if "\x00" in raw_path:
+        raise _ViewerValidationError("File path must not contain null bytes.")
+
+    p = Path(raw_path).expanduser()
+    low_name = p.name.lower()
+    matched_ext = next((ext for ext in FILE_VIEWER_EXTENSIONS if low_name.endswith(ext)), None)
+    if matched_ext is None:
+        raise _ViewerValidationError(
+            "Unsupported file extension; expected one of: " + ", ".join(FILE_VIEWER_EXTENSIONS)
+        )
+
+    try:
+        st = os.lstat(p)
+    except FileNotFoundError as exc:
+        raise _ViewerValidationError("Artifact file not found.") from exc
+    except OSError as exc:
+        raise _ViewerValidationError("Unable to access artifact file.") from exc
+
+    if stat.S_ISLNK(st.st_mode):
+        raise _ViewerValidationError("Refusing to open symlinked artifact file.")
+    if not stat.S_ISREG(st.st_mode):
+        raise _ViewerValidationError("Artifact path must be a regular file.")
+    if st.st_size > MAX_VIEWER_FILE_BYTES:
+        raise _ViewerValidationError("Artifact file exceeds 2 MiB limit.")
+
+    if untrusted_workspace:
+        cwd_root = Path.cwd().resolve()
+        try:
+            resolved = p.resolve()
+            rel = resolved.relative_to(cwd_root)
+        except ValueError as exc:
+            raise _ViewerValidationError(
+                "Untrusted workspace guard blocked file outside workspace directory."
+            ) from exc
+        cur = cwd_root
+        for part in rel.parts:
+            cur = cur / part
+            if cur.is_symlink():
+                raise _ViewerValidationError(
+                    "Untrusted workspace guard blocked symlinked path component."
+                )
+
+    try:
+        with p.open("rb") as stream:
+            raw_bytes = stream.read(MAX_VIEWER_FILE_BYTES + 1)
+    except OSError as exc:
+        raise _ViewerValidationError("Unable to read artifact file.") from exc
+
+    if len(raw_bytes) > MAX_VIEWER_FILE_BYTES:
+        raise _ViewerValidationError("Artifact file exceeds 2 MiB limit.")
+
+    try:
+        raw_text = raw_bytes.decode("utf-8")
+        parsed = json.loads(raw_text)
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise _ViewerValidationError("Artifact file is not valid UTF-8 JSON.") from exc
+
+    if not isinstance(parsed, dict):
+        raise _ViewerValidationError("Artifact file must contain a JSON object.")
+
+    redacted_data = _redact_json_deep(parsed)
+    was_redacted = json.dumps(redacted_data, sort_keys=True) != json.dumps(parsed, sort_keys=True)
+    summary = _summarize_viewer_artifact(matched_ext, redacted_data)
+    return dict(
+        filename=redact_secrets(p.name),
+        extension=matched_ext,
+        bytes=len(raw_bytes),
+        read_only=True,
+        redacted=was_redacted,
+        summary=summary,
+        data=redacted_data,
+    )
+
+
+def _format_command_center_fallback_summary(data: dict) -> str:
+    section = data.get("initial_section") if data.get("initial_section") in (
+        "overview", "team", "usage", "readiness", "evals", "colab"
+    ) else "overview"
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    calls = usage.get("calls") if type(usage.get("calls")) is int and usage["calls"] >= 0 else 0
+    raw_spend = usage.get("spend_usd")
+    spend = float(raw_spend) if (type(raw_spend) in (int, float) and math.isfinite(raw_spend) and raw_spend >= 0) else 0.0
+    evals = data.get("eval_summary") if isinstance(data.get("eval_summary"), dict) else {}
+    eval_runs = evals.get("total_runs") if type(evals.get("total_runs")) is int and evals["total_runs"] >= 0 else 0
+    colab = data.get("colab_leases") if isinstance(data.get("colab_leases"), dict) else {}
+    leases = colab.get("active_lease_count") if type(colab.get("active_lease_count")) is int else 0
+    summary = (
+        f"Command Center opened on {section}. "
+        f"24h: {calls} calls, ${spend:.2f}. "
+        f"Evals: {eval_runs} run(s). Colab leases: {leases} active. "
+        "Global view (save defaults / copy CLI only)."
+    )
+    if len(summary) > 320:
+        summary = summary[:317] + "..."
+    if scan_text_for_secrets(summary):
+        return f"Command Center opened on {section}. Summary redacted."
+    return summary
+
+
+def _dispatch(name, args, default_gateway, *, untrusted_workspace: bool = False):
+    if name == OPEN_FILE_VIEWER:
+        return _file_viewer(args, untrusted_workspace=untrusted_workspace)
     if name == "ui_usage_summary":
         return _usage(args)
     if name == "ui_quota_refresh":
@@ -418,6 +698,8 @@ def _dispatch(name, args, default_gateway):
     if name == OPEN:
         return dict(team=_team({}, catalog), usage=_usage({}), readiness=_readiness({}, catalog),
                     initial_tab=args.get("tab", "team"))
+    if name == OPEN_COMMAND_CENTER:
+        return _command_center(args, catalog)
     if name == "ui_team_state":
         return _team(args, catalog)
     if name == "ui_readiness":
@@ -491,7 +773,7 @@ def _format_open_fallback_summary(data: dict) -> str:
     return summary
 
 
-def _call(tool, args, *, default_gateway=None, **unused):
+def _call(tool, args, *, default_gateway=None, untrusted_workspace: bool = False, **unused):
     schema = tool["inputSchema"]
     name = tool["name"]
     try:
@@ -499,18 +781,25 @@ def _call(tool, args, *, default_gateway=None, **unused):
             raise ValueError
         for key, value in args.items():
             _check(value, schema["properties"][key])
-        data = _dispatch(name, args.copy(), default_gateway)
+        data = _dispatch(name, args.copy(), default_gateway, untrusted_workspace=untrusted_workspace)
         json.dumps(data, allow_nan=False)  # Never emit invalid JSON from malformed ledger values.
+    except _ViewerValidationError as exc:
+        msg = redact_secrets(str(exc))
+        data = dict(valid=False, errors=[msg], error=msg)
     except ValueError:
         data = dict(valid=False, errors=["Invalid arguments or unsafe configuration."], error="Validation failed")
     except (Exception, SystemExit):
         data = dict(error="Assistant operation failed. Check local configuration or service availability.")
     failed = "error" in data or (name == "ui_team_save" and data.get("valid") is False)
     message = data.get("error") or tool["description"]
-    if data.get("valid") is False:
-        message = "Team validation failed" if name.startswith("ui_team_") else message
+    if data.get("valid") is False and name.startswith("ui_team_"):
+        message = "Team validation failed"
     if name == OPEN and not failed:
         message = _format_open_fallback_summary(data)
+    elif name == OPEN_COMMAND_CENTER and not failed:
+        message = _format_command_center_fallback_summary(data)
+    elif name == OPEN_FILE_VIEWER and not failed:
+        message = f"Loaded {data['filename']} ({data['extension']})."
     return dict(content=[dict(type="text", text=message)], structuredContent=data, isError=failed)
 
 

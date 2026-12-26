@@ -40,6 +40,8 @@ def test_all_mcp_tools_have_audited_annotations():
 
     expected = {
         "open_agy_bridge_assistant": local_ro,
+        "open_agy_bridge_command_center": local_ro,
+        "open_agy_bridge_file_viewer": local_ro,
         "ui_team_state": local_ro,
         "ui_team_validate": local_ro,
         "ui_usage_summary": local_ro,
@@ -246,8 +248,16 @@ def test_inline_cards_exposed_only_when_ui_enabled():
         app.UI_RESOURCE_URI,
         app.COUNCIL_CARD_URI,
         app.PRIVACY_CARD_URI,
+        app.COMMAND_CENTER_URI,
+        app.FILE_VIEWER_URI,
     ]
-    for uri in (app.UI_RESOURCE_URI, app.COUNCIL_CARD_URI, app.PRIVACY_CARD_URI):
+    for uri in (
+        app.UI_RESOURCE_URI,
+        app.COUNCIL_CARD_URI,
+        app.PRIVACY_CARD_URI,
+        app.COMMAND_CENTER_URI,
+        app.FILE_VIEWER_URI,
+    ):
         read = _rpc(ui_srv, "resources/read", uri=uri)["result"]["contents"][0]
         assert read["uri"] == uri
         assert read["mimeType"] == app.UI_RESOURCE_MIME
@@ -263,6 +273,8 @@ def test_inline_cards_exposed_only_when_ui_enabled():
     assert _rpc(plain_srv, "resources/list")["error"]["code"] == -32601
     assert _rpc(plain_srv, "resources/read", uri=app.COUNCIL_CARD_URI)["error"]["code"] == -32601
     assert _rpc(plain_srv, "resources/read", uri=app.PRIVACY_CARD_URI)["error"]["code"] == -32601
+    assert _rpc(plain_srv, "resources/read", uri=app.COMMAND_CENTER_URI)["error"]["code"] == -32601
+    assert _rpc(plain_srv, "resources/read", uri=app.FILE_VIEWER_URI)["error"]["code"] == -32601
 
 
 def test_privacy_card_structured_content_never_leaks_raw_secrets():

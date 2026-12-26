@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Tlj+Kvq85qq4NNvvLaTq4wUK5VndHiB5AX1PnSyELv0='; style-src 'sha256-cGOxELQdKhFxoeJbWqEdzt3mr9RMckGzCmy94YXN+Wk='">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bridge Command Center</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #18181b;
+  --muted: #52525b;
+  --border: #e4e4e7;
+  --surface: #f4f4f5;
+  --accent: #2563eb;
+  --accent-fg: #ffffff;
+  --ok: #15803d;
+  --warn: #b45309;
+  --danger: #b91c1c;
+}
+html[data-theme="dark"] {
+  --bg: #18181b;
+  --fg: #f4f4f5;
+  --muted: #a1a1aa;
+  --border: #27272a;
+  --surface: #202024;
+  --accent: #3b82f6;
+  --accent-fg: #ffffff;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --danger: #f87171;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 16px;
+  font: 13px/1.45 system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+}
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.title { font-size: 16px; font-weight: 600; margin: 0; }
+.subtitle { font-size: 12px; color: var(--muted); margin: 2px 0 0; }
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  text-transform: uppercase;
+}
+.badge.ok { color: var(--ok); border-color: var(--ok); }
+.badge.warn { color: var(--warn); border-color: var(--warn); }
+.badge.danger { color: var(--danger); border-color: var(--danger); }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.card {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.card h2 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.kv {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 12px;
+}
+.kv-key { color: var(--muted); }
+.kv-val { font-weight: 600; text-align: right; word-break: break-word; }
+.note { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+.list { margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; }
+.list li {
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+  word-break: break-word;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+button {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: 12px/1.2 system-ui, -apple-system, sans-serif;
+  font-weight: 600;
+  cursor: pointer;
+}
+button.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.cmd {
+  display: block;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  font: 12px/1.4 ui-monospace, monospace;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.status { font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1 class="title">Bridge Command Center</h1>
+      <p class="subtitle">Global dashboard (read-only view, validated default saves, CLI copy only; no chat attachment or prompt submission).</p>
+    </div>
+    <span id="surface-badge" class="badge">global</span>
+  </div>
+  <div id="grid" class="grid">
+    <div class="card">
+      <h2>Status</h2>
+      <p class="note">Waiting for Command Center snapshot...</p>
+    </div>
+  </div>
+  <div class="actions">
+    <button id="save-btn" class="primary" type="button" disabled>Save current team defaults</button>
+    <button id="copy-doctor-btn" type="button">Copy doctor command</button>
+    <button id="copy-eval-btn" type="button">Copy eval rank command</button>
+    <span id="status" class="status" role="status" aria-live="polite"></span>
+  </div>
+  <code id="cmd-preview" class="cmd">agy-bridge doctor --swarm --offline</code>
+<script>
+(() => {
+  const PROTO_VER = "2025-06-18";
+  let nextId = 1;
+  let currentData = null;
+
+  const el = (id) => document.getElementById(id);
+  const make = (tag, text, cls) => {
+    const n = document.createElement(tag);
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    if (cls) n.className = cls;
+    return n;
+  };
+  const clear = (node) => {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  };
+  const post = (packet) => {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(Object.assign({ jsonrpc: "2.0" }, packet), "*");
+    }
+  };
+  const setStatus = (msg) => { el("status").textContent = msg; };
+
+  function addRow(parent, key, value) {
+    const row = make("div", "", "kv");
+    row.appendChild(make("span", key, "kv-key"));
+    row.appendChild(make("span", value, "kv-val"));
+    parent.appendChild(row);
+  }
+
+  function renderDashboard(data) {
+    currentData = data;
+    const grid = el("grid");
+    clear(grid);
+
+    const team = data.team || {};
+    const mode = String(team.mode || "swarm");
+    const defaults = (team.defaults && team.defaults[mode]) || {};
+    const panel = Array.isArray(defaults.panel) ? defaults.panel : [];
+    const teamCard = make("div", "", "card");
+    teamCard.appendChild(make("h2", "Team Defaults"));
+    addRow(teamCard, "Mode", mode);
+    addRow(teamCard, "Revision", String(Number(team.revision || 0)));
+    addRow(teamCard, "Preset", String(defaults.preset || "default"));
+    addRow(teamCard, "DLP mode", String(defaults.dlp_mode || "warn"));
+    addRow(teamCard, "TEE only", defaults.tee_only ? "Yes" : "No");
+    addRow(teamCard, "Panel size", String(panel.length));
+    grid.appendChild(teamCard);
+
+    const usage = data.usage || {};
+    const usageCard = make("div", "", "card");
+    usageCard.appendChild(make("h2", "Usage (24h Ledger)"));
+    addRow(usageCard, "Calls", String(Number(usage.calls || 0)));
+    addRow(usageCard, "Tokens", String(Number(usage.tokens || 0)));
+    addRow(usageCard, "Recorded spend", "$" + Number(usage.spend_usd || 0).toFixed(4));
+    addRow(usageCard, "Est. savings", "$" + Number(usage.estimated_savings_usd || 0).toFixed(4));
+    usageCard.appendChild(make("p", "Advisory targets only; use --max-spend-usd for session caps.", "note"));
+    grid.appendChild(usageCard);
+
+    const readiness = data.readiness || {};
+    const readyCard = make("div", "", "card");
+    readyCard.appendChild(make("h2", "Readiness & Trust"));
+    addRow(readyCard, "Local ready", readiness.ready ? "Ready" : "Check issues");
+    addRow(readyCard, "Policy valid", readiness.policy_valid ? "Valid" : "Invalid");
+    addRow(readyCard, "TEE eligible", String(Number(readiness.tee_eligible_count || 0)) + "/" + String(Number(readiness.selected_count || 0)));
+    addRow(readyCard, "Attestation", String(readiness.attestation_status || "unchecked"));
+    grid.appendChild(readyCard);
+
+    const evalSum = data.eval_summary || {};
+    const evalCard = make("div", "", "card");
+    evalCard.appendChild(make("h2", "Empirical Evals"));
+    addRow(evalCard, "Recorded runs", String(Number(evalSum.total_runs || 0)));
+    addRow(evalCard, "Ranked entries", String(Array.isArray(evalSum.top_ranked) ? evalSum.top_ranked.length : 0));
+    const top = Array.isArray(evalSum.top_ranked) ? evalSum.top_ranked : [];
+    if (top.length) {
+      const ul = make("ul", "", "list");
+      top.slice(0, 3).forEach((row) => {
+        const rate = typeof row.pass_rate === "number" ? Math.round(row.pass_rate * 100) + "%" : "n/a";
+        ul.appendChild(make("li", String(row.model || row.label || "entry") + " · pass " + rate));
+      });
+      evalCard.appendChild(ul);
+    } else {
+      evalCard.appendChild(make("p", "No local eval history recorded yet.", "note"));
+    }
+    grid.appendChild(evalCard);
+
+    const colab = data.colab_leases || {};
+    const colabCard = make("div", "", "card");
+    colabCard.appendChild(make("h2", "Colab Leases & Sessions"));
+    addRow(colabCard, "Lease status", String(colab.status || "unavailable"));
+    addRow(colabCard, "Active leases", String(Number(colab.active_lease_count || 0)));
+    addRow(colabCard, "Owned sessions", String(Number(colab.owned_session_count || 0)));
+    colabCard.appendChild(make("p", "Read-only view. Remote GPUs are never modified from this screen.", "note"));
+    grid.appendChild(colabCard);
+
+    el("save-btn").disabled = !(defaults && typeof defaults === "object");
+    setStatus("Loaded " + String(data.initial_section || "overview") + " snapshot.");
+  }
+
+  function copyCmd(cmd) {
+    el("cmd-preview").textContent = cmd;
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(cmd).then(
+        () => setStatus("Copied CLI command."),
+        () => setStatus("Command ready below — copy manually.")
+      );
+      return;
+    }
+    setStatus("Command ready below — copy manually.");
+  }
+
+  el("save-btn").addEventListener("click", () => {
+    if (!currentData || !currentData.team) return;
+    const team = currentData.team;
+    const mode = String(team.mode || "swarm");
+    const defaults = (team.defaults && team.defaults[mode]) || {};
+    const args = {
+      mode: mode,
+      preset: String(defaults.preset || "frontier"),
+      panel: Array.isArray(defaults.panel) ? defaults.panel : [],
+      tee_only: Boolean(defaults.tee_only),
+      dlp_mode: String(defaults.dlp_mode || "warn"),
+      budget_target_usd: typeof defaults.budget_target_usd === "number" ? defaults.budget_target_usd : null,
+      expected_revision: Number(team.revision || 0),
+    };
+    post({
+      id: nextId++,
+      method: "tools/call",
+      params: { name: "ui_team_save", arguments: args },
+    });
+    setStatus("Requested default save via ui_team_save...");
+  });
+
+  el("copy-doctor-btn").addEventListener("click", () => {
+    copyCmd("agy-bridge doctor --swarm --offline");
+  });
+
+  el("copy-eval-btn").addEventListener("click", () => {
+    copyCmd("agy-bridge eval rank --json");
+  });
+
+  window.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || data.jsonrpc !== "2.0") return;
+    if (data.result && data.result.hostCapabilities) {
+      const ctx = data.result.hostContext;
+      if (ctx && ctx.theme) document.documentElement.dataset.theme = String(ctx.theme);
+      post({ method: "ui/notifications/initialized", params: {} });
+      return;
+    }
+    if (data.result && data.result.structuredContent) {
+      const sc = data.result.structuredContent;
+      if (typeof sc.revision === "number" && currentData && currentData.team) {
+        currentData.team.revision = sc.revision;
+        currentData.team.defaults = sc.defaults || currentData.team.defaults;
+        renderDashboard(currentData);
+        setStatus("Saved team defaults (revision " + sc.revision + ").");
+      } else if (sc.error) {
+        setStatus("Save failed: " + String(sc.error));
+      }
+      return;
+    }
+    if (data.method === "ui/notifications/host-context-changed" && data.params && data.params.theme) {
+      document.documentElement.dataset.theme = String(data.params.theme);
+      return;
+    }
+    if (data.method === "ui/notifications/tool-result" && data.params) {
+      const sc = data.params.structuredContent;
+      if (sc && typeof sc === "object") renderDashboard(sc);
+    }
+  });
+
+  post({
+    id: nextId++,
+    method: "ui/initialize",
+    params: {
+      protocolVersion: PROTO_VER,
+      appInfo: { name: "Bridge Command Center", version: "1.0.0" },
+      appCapabilities: {},
+    },
+  });
+})();
+</script>
+</body>
+</html>

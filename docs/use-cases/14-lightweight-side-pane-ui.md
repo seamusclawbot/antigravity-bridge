@@ -136,6 +136,13 @@ agy-bridge ui uninstall
 
 Uninstall removes owned files including `assets/logo.svg` and prunes empty directories. It preserves unrelated files and retains `ui_state.json`. For a deliberate reset, close the pane, back up any preferences you want to keep and delete only `~/.config/nearai-agy/ui_state.json`.
 
+### `v2.6.0` · Full-Page Command Center (`global`) & Read-Only Artifact Viewers (`file`)
+
+When `--enable-ui` is enabled, two additional strict SHA-256 CSP static HTML views (`default-src 'none'`, zero `innerHTML`, zero `updateModelContext`/`sendMessage`) ship alongside the side pane:
+
+- **Bridge Command Center (`open_agy_bridge_command_center`, `ui://agy-bridge/command-center.html`, `global`):** Read-only overview aggregating team defaults, 24h ledger usage, readiness/TEE eligibility, local empirical eval rankings (`eval_history.jsonl`), and read-only Colab leases/owned sessions. Supports saving validated defaults via `ui_team_save` and copying CLI commands only — `global` surfaces never attach chat context or send prompts.
+- **Bridge Artifact Viewer (`open_agy_bridge_file_viewer`, `ui://agy-bridge/file-viewer.html`, `file`):** Strictly read-only viewer for `.agy-profile.json` (slot count vs. 32-cap), `.attest.json` (`overall` verification banner), and `.council.json` (`evidence_mode`, consensus/unique counts). Rejects symlinks, files `> 2 MiB`, disallowed extensions, and outside-workspace files when `--untrusted-workspace` is set, and redacts secrets before rendering.
+
 ## Prerequisites
 
 - Install Antigravity Bridge and a compatible Desktop App or IDE. Configure credentials for the peers you plan to use.

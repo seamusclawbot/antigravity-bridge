@@ -12,10 +12,10 @@ You’re reviewing a patch in another editor and want to check the route, screen
 | --- | --- |
 | Default (no flags) | 3 base tools |
 | `--enable-swarm-tools` | Base plus 2 swarm tools (5 total) |
-| `--enable-ui` | Base plus `open_agy_bridge_assistant` and 7 tools with `visibility: ["app"]` (11 total), plus `ui://agy-bridge/assistant.html` |
-| `--enable-swarm-tools --enable-ui` | Union of both sets (13 tools, no duplicates) and the same UI resource |
+| `--enable-ui` | Base plus `open_agy_bridge_assistant`, `open_agy_bridge_command_center`, `open_agy_bridge_file_viewer`, and 7 tools with `visibility: ["app"]` (13 total), plus 5 `ui://` HTML resources (`assistant.html`, `council-card.html`, `privacy-card.html`, `command-center.html`, `file-viewer.html`) |
+| `--enable-swarm-tools --enable-ui` | Union of both sets (15 tools, no duplicates) and the same 5 UI resources |
 
-In a compatible host, invoke `open_agy_bridge_assistant` to open the pane. Host visibility controls presentation only. The server validates requests independently of host filtering.
+In a compatible host, invoke `open_agy_bridge_assistant` (`aux_pane`), `open_agy_bridge_command_center` (`global` dashboard — save defaults / copy CLI only, no chat attachment or prompt submission), or `open_agy_bridge_file_viewer` (read-only `file` viewer for `.agy-profile.json`, `.attest.json`, `.council.json`). Host visibility controls presentation only. The server validates requests independently of host filtering.
 
 Use the bundled HTML unless a trusted operator supplies an override via `--ui-html PATH` or `AGY_BRIDGE_UI_HTML` with UI enabled. The file must be UTF-8 HTML within the 10 MiB limit.
 
@@ -88,7 +88,7 @@ agy-bridge mcp-serve --print-config
 
 **Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
 
-Call `council_review` with `staged` and `tee_only` set to `true`, `preset` set to `tee-security` and `cwd` set to the repository path. For other inputs, supply `text` or `diff_range` instead of `staged`. Use `panel` for two to four explicit model IDs. Run the equivalent [staged review](03-multi-model-council.md) from the repository to compare results.
+Call `council_review` with `staged` and `tee_only` set to `true`, `preset` set to `tee-security` and `cwd` set to the repository path. For other inputs, supply `text` or `diff_range` instead of `staged`. Optionally pass inline `evidence_text` (max `64 KiB`, Layer-A redacted) and `evidence_kind` (`pytest`, `chrome-devtools`, `android`, `log`, `json`); arbitrary host file paths are never read over MCP. Use `panel` for two to four explicit model IDs. Run the equivalent [staged review](03-multi-model-council.md) from the repository to compare results.
 
 ```sh
 agy-bridge diff-review --staged --preset tee-security --tee-only

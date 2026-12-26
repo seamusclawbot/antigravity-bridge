@@ -7,6 +7,7 @@ import os
 import queue
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -100,6 +101,18 @@ SEVERITY_ORDER = {
 MAX_COUNCIL_INPUT_CHARS = 80_000
 MAX_FILE_BYTES = 64 * 1024
 MAX_TOTAL_FILES_BYTES = 256 * 1024
+
+EVIDENCE_KINDS: tuple[str, ...] = ("pytest", "chrome-devtools", "android", "log", "json")
+MAX_EVIDENCE_FILE_BYTES = 64 * 1024
+MAX_TOTAL_EVIDENCE_BYTES = 192 * 1024
+
+_COUNCIL_EVIDENCE_INSTRUCTION = (
+    "\n\nRuntime evidence is attached under '## Runtime Evidence (Sanitized)'. "
+    "Cross-check every hypothesis and finding against this runtime evidence. "
+    "Explicitly distinguish issues confirmed by runtime evidence from static or "
+    "hypothetical concerns, and do not claim runtime verification for anything "
+    "not directly supported by the attached artifacts."
+)
 
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*(\{[\s\S]*?\}|\[[\s\S]*?\])\s*```", re.IGNORECASE)
 _STOPWORDS = frozenset({
@@ -253,6 +266,134 @@ def _run_git_diff(*, staged: bool = False, range_spec: str | None = None, cwd: P
     return out
 
 
+def _infer_evidence_kind(path_str: str) -> str:
+    """Infer runtime evidence kind from filename or extension."""
+    low_name = Path(path_str).name.lower()
+    if any(tok in low_name for tok in ("pytest", "junit")):
+        return "pytest"
+    if any(tok in low_name for tok in ("devtools", "chrome", "lighthouse", "har")):
+        return "chrome-devtools"
+    if any(tok in low_name for tok in ("android", "adb", "logcat")):
+        return "android"
+    if low_name.endswith((".json", ".jsonl")):
+        return "json"
+    return "log"
+
+
+def _redact_evidence_text(raw_text: str) -> tuple[str, int]:
+    """Apply Layer A secret redaction to runtime evidence text and return (sanitized, count)."""
+    after_layer_a, hits = redact_text_secrets(raw_text)
+    after_ev = redact_secrets(after_layer_a)
+    redaction_count = len(hits)
+    if after_ev != after_layer_a and redaction_count == 0:
+        redaction_count = 1
+    elif after_ev != after_layer_a:
+        redaction_count += 1
+    return after_ev, redaction_count
+
+
+def sanitize_inline_runtime_evidence(
+    evidence_text: str,
+    evidence_kind: str = "log",
+) -> tuple[str, dict[str, Any]]:
+    """Sanitize inline runtime evidence text and return (markdown_section, manifest_entry)."""
+    kind = (evidence_kind or "log").strip().lower()
+    if kind not in EVIDENCE_KINDS:
+        raise ValueError(
+            f"Unknown evidence kind {evidence_kind!r}; expected one of: {', '.join(EVIDENCE_KINDS)}"
+        )
+    encoded = (evidence_text or "").encode("utf-8", errors="replace")
+    truncated = len(encoded) > MAX_EVIDENCE_FILE_BYTES
+    if truncated:
+        encoded = encoded[:MAX_EVIDENCE_FILE_BYTES]
+    decoded = encoded.decode("utf-8", errors="ignore" if truncated else "replace")
+    sanitized, redactions = _redact_evidence_text(decoded)
+    label = f"inline-{kind}"
+    manifest_entry: dict[str, Any] = {
+        "kind": kind,
+        "label": label,
+        "bytes": len(encoded),
+        "truncated": truncated,
+        "dlp_redactions": redactions,
+    }
+    section = f"## Runtime Evidence (Sanitized)\n### [{kind}] {label}\n```\n{sanitized}\n```"
+    return section, manifest_entry
+
+
+def collect_runtime_evidence(evidence_specs: list[str]) -> tuple[str, list[dict[str, Any]]]:
+    """Read, validate, cap, and Layer-A-redact runtime evidence files for council reviews."""
+    if not evidence_specs:
+        return "", []
+
+    blocks: list[str] = []
+    manifest: list[dict[str, Any]] = []
+    total_bytes = 0
+
+    for raw_spec in evidence_specs:
+        spec = (raw_spec or "").strip()
+        if not spec:
+            continue
+        if ":" in spec:
+            prefix, rest = spec.split(":", 1)
+            if prefix.lower() in EVIDENCE_KINDS and rest:
+                kind = prefix.lower()
+                raw_path = rest
+            elif (
+                len(prefix) >= 2
+                and prefix.replace("-", "").isalpha()
+                and not Path(spec).expanduser().exists()
+            ):
+                raise ValueError(
+                    f"Unknown evidence kind {prefix!r}; expected one of: {', '.join(EVIDENCE_KINDS)}"
+                )
+            else:
+                raw_path = spec
+                kind = _infer_evidence_kind(raw_path)
+        else:
+            raw_path = spec
+            kind = _infer_evidence_kind(raw_path)
+
+        p = Path(raw_path).expanduser()
+        try:
+            st = os.lstat(p)
+        except FileNotFoundError as exc:
+            raise FileNotFoundError(f"Evidence file not found: {p.name}") from exc
+        except OSError as exc:
+            raise ValueError(f"Unable to stat evidence file {p.name}: {redact_secrets(str(exc))}") from exc
+
+        if stat.S_ISLNK(st.st_mode):
+            raise ValueError(f"Refusing symlinked evidence file: {p.name}")
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"Evidence path is not a regular file: {p.name}")
+
+        remaining = MAX_TOTAL_EVIDENCE_BYTES - total_bytes
+        if remaining <= 0:
+            break
+        read_cap = min(MAX_EVIDENCE_FILE_BYTES, remaining)
+        with p.open("rb") as stream:
+            data = stream.read(read_cap + 1)
+        truncated = len(data) > read_cap
+        if truncated:
+            data = data[:read_cap]
+        total_bytes += len(data)
+
+        decoded = data.decode("utf-8", errors="ignore" if truncated else "replace")
+        sanitized, redactions = _redact_evidence_text(decoded)
+        label = redact_secrets(p.name)
+        manifest.append({
+            "kind": kind,
+            "label": label,
+            "bytes": len(data),
+            "truncated": truncated,
+            "dlp_redactions": redactions,
+        })
+        blocks.append(f"### [{kind}] {label}\n```\n{sanitized}\n```")
+
+    if not blocks:
+        return "", []
+    return "## Runtime Evidence (Sanitized)\n" + "\n\n".join(blocks), manifest
+
+
 def collect_review_input(
     *,
     prompt: str | None = None,
@@ -261,12 +402,13 @@ def collect_review_input(
     staged: bool = False,
     range_spec: str | None = None,
     diff_file: str | None = None,
+    evidence_specs: list[str] | None = None,
     stdin_text: str | None = None,
     cwd: Path | None = None,
 ) -> tuple[str, dict[str, Any]]:
-    """Assemble review target text from prompt, files, git diff, or stdin."""
+    """Assemble review target text from prompt, files, git diff, runtime evidence, or stdin."""
     sections: list[str] = []
-    meta: dict[str, Any] = {"sources": [], "truncated": False}
+    meta: dict[str, Any] = {"sources": [], "truncated": False, "runtime_evidence": []}
 
     if prompt and prompt.strip():
         sections.append("## Review Request\n" + prompt.strip())
@@ -307,6 +449,15 @@ def collect_review_input(
             raise ValueError("git diff produced no changes to review.")
         sections.append("## Git Diff\n```diff\n" + diff_text.strip() + "\n```")
         meta["sources"].append("git_diff")
+
+    if evidence_specs:
+        ev_section, ev_manifest = collect_runtime_evidence(evidence_specs)
+        if ev_section and ev_manifest:
+            sections.append(ev_section)
+            meta["sources"].append("runtime_evidence")
+            meta["runtime_evidence"] = ev_manifest
+            if any(entry.get("truncated") for entry in ev_manifest):
+                meta["truncated"] = True
 
     if not sections and stdin_text and stdin_text.strip():
         sections.append("## Input\n" + stdin_text.strip())
@@ -825,6 +976,33 @@ def synthesize_council_results(member_results: list[dict[str, Any]]) -> dict[str
     }
 
 
+def _sanitize_evidence_manifest(entries: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Return a clean, secret-free runtime evidence manifest list."""
+    clean: list[dict[str, Any]] = []
+    for entry in entries or []:
+        if not isinstance(entry, dict):
+            continue
+        raw_kind = str(entry.get("kind") or "log").strip().lower()
+        kind = raw_kind if raw_kind in EVIDENCE_KINDS else "log"
+        label = redact_secrets(Path(str(entry.get("label") or f"artifact-{kind}")).name)
+        try:
+            nbytes = max(0, int(entry.get("bytes") or 0))
+        except (TypeError, ValueError):
+            nbytes = 0
+        try:
+            redactions = max(0, int(entry.get("dlp_redactions") or 0))
+        except (TypeError, ValueError):
+            redactions = 0
+        clean.append({
+            "kind": kind,
+            "label": label,
+            "bytes": nbytes,
+            "truncated": bool(entry.get("truncated", False)),
+            "dlp_redactions": redactions,
+        })
+    return clean
+
+
 def run_council(
     *,
     review_text: str,
@@ -839,6 +1017,7 @@ def run_council(
     privacy_filter: bool = False,
     catalog: dict[str, Any] | None = None,
     template: str = "review",
+    runtime_evidence: list[dict[str, Any]] | None = None,
     invoker=_invoke_panel_member,
 ) -> dict[str, Any]:
     """Run privacy gate + concurrent fan-out + synthesis across 2-4 models."""
@@ -847,11 +1026,15 @@ def run_council(
         raise ValueError(
             f"Unknown council template {template!r} (expected: {', '.join(COUNCIL_TEMPLATES)})"
         )
+    ev_manifest = _sanitize_evidence_manifest(runtime_evidence)
+    evidence_mode = "runtime_evidence_attached" if ev_manifest else "static_review_only"
     system_prompt = (
         _COUNCIL_DEBUG_SYSTEM_PROMPT
         if norm_template == "debug-hypotheses"
         else _COUNCIL_SYSTEM_PROMPT
     )
+    if ev_manifest:
+        system_prompt += _COUNCIL_EVIDENCE_INSTRUCTION
 
     gated_text, privacy_info = apply_council_privacy_gate(
         review_text,
@@ -933,6 +1116,8 @@ def run_council(
 
     return {
         "template": norm_template,
+        "evidence_mode": evidence_mode,
+        "runtime_evidence": ev_manifest,
         "panel": panel,
         "succeeded": succeeded,
         "failed": len(panel) - succeeded,
@@ -950,6 +1135,15 @@ def format_council_markdown(report: dict[str, Any]) -> str:
     lines.append("")
     if report.get("template") == "debug-hypotheses":
         lines.append("- **Template:** `debug-hypotheses`")
+    ev_manifest = report.get("runtime_evidence") or []
+    if report.get("evidence_mode") == "runtime_evidence_attached" and ev_manifest:
+        lines.append(
+            f"- **Evidence Mode:** Runtime evidence attached ({len(ev_manifest)} artifact(s))"
+        )
+    else:
+        lines.append(
+            "- **Evidence Mode:** Static/document review only — no runtime evidence attached"
+        )
     lines.append(
         f"- **Panel:** {', '.join(report.get('panel', []))} "
         f"({report.get('succeeded', 0)}/{len(report.get('panel', []))} succeeded)"
@@ -1112,6 +1306,7 @@ def cmd_council(args, *, default_diff: bool = False) -> int:
             staged=staged,
             range_spec=range_spec,
             diff_file=diff_file,
+            evidence_specs=getattr(args, "evidence", None),
             stdin_text=stdin_text,
         )
     except Exception as exc:
@@ -1145,6 +1340,7 @@ def cmd_council(args, *, default_diff: bool = False) -> int:
             privacy_filter=bool(getattr(args, "privacy_filter", False)),
             catalog=catalog,
             template=template,
+            runtime_evidence=input_meta.get("runtime_evidence") or None,
         )
     except PermissionError as exc:
         if ack_json:

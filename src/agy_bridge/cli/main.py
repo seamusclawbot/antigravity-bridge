@@ -63,7 +63,13 @@ from agy_bridge.core.launchers import (
 )
 from agy_bridge.core.ledger import cmd_ledger, cmd_pro_ledger, get_ledger_health
 from agy_bridge.core.quota import DEFAULT_QUOTA_TIMEOUT, cmd_quota
-from agy_bridge.workflows.council import COUNCIL_PRESETS, COUNCIL_TEMPLATES, cmd_council, cmd_diff_review
+from agy_bridge.workflows.council import (
+    COUNCIL_PRESETS,
+    COUNCIL_TEMPLATES,
+    EVIDENCE_KINDS,
+    cmd_council,
+    cmd_diff_review,
+)
 from agy_bridge.workflows import eval_bench as eval_bench_wf
 from agy_bridge.workflows import graduate as graduate_wf
 from agy_bridge.workflows.mcp_server import cmd_mcp_serve
@@ -1822,6 +1828,16 @@ def main(argv=None) -> int:
         p.add_argument("--staged", action="store_true", help="include staged git diff (--staged)")
         p.add_argument("--range", dest="range_spec", metavar="REV_RANGE", help="include git diff for a commit range")
         p.add_argument("--diff-file", metavar="PATH", help="read diff from a file instead of running git diff")
+        p.add_argument(
+            "--evidence",
+            action="append",
+            default=None,
+            metavar="[KIND:]PATH",
+            help=(
+                "attach sanitized runtime evidence file (repeatable; "
+                f"optional kind prefix: {', '.join(EVIDENCE_KINDS)})"
+            ),
+        )
         p.add_argument("--local-url", metavar="URL", help="OpenAI-compatible base URL for local:<model> entries")
         p.add_argument("--allow-lan", action="store_true", help="allow RFC1918/mDNS LAN URLs for --local-url")
         p.add_argument("--timeout", type=float, default=90.0, help="per-model request timeout in seconds (default: 90)")
