@@ -43,6 +43,7 @@ Antigravity Bridge lets you use cloud, local, and specialist AI models together 
 - **Evaluating a new model or separating client projects?** Run side-by-side `--isolated` IDE/CLI sessions with live tool-calling probes (`probe --validate-tools`).
 - **Using Codex CLI, Claude Code, Cursor, or Zed?** Expose `tee_attestation_preflight`, `privacy_filter`, and `council_review` over standard stdio MCP (`agy-bridge mcp-serve`), plus opt-in `quota_status` and root-jailed `semantic_search` (`--enable-swarm-tools`).
 - **Running native Antigravity `/swarm` sessions?** Add pre-flight checks (`doctor --swarm`), snapshot-diffing `quota`, tiny-ack `--out --ack-json` outputs, advisory `colab lease`, or launch a multi-upstream Virtual Router (`swarm-tee`, `swarm-budget`, `swarm-hybrid`) with reservation-based `--max-spend-usd` protection.
+- **Graduating shrunk open models safely?** Manage Hosted Colab sessions (`colab hosted`), bundle sanitized Kaggle weekly-quota kernels (`kaggle status|fit|bundle`, non-TEE, `pricing_source="unknown"`), and run held-out local acceptance suites (`graduate init-suite|run`) before registering locally.
 
 ---
 

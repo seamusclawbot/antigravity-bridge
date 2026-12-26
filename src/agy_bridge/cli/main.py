@@ -32,7 +32,9 @@ from agy_bridge.attestation.evidence import redact_secrets
 from agy_bridge.peers import claude as claude_peer
 from agy_bridge.peers import codex as codex_peer
 from agy_bridge.peers import colab as colab_hf
+from agy_bridge.peers import colab_hosted
 from agy_bridge.peers import grok as grok_peer
+from agy_bridge.peers import kaggle as kaggle_peer
 from agy_bridge.peers import local as local_peer
 from agy_bridge.core import catalog as _catalog
 from agy_bridge.core import config as _config
@@ -62,6 +64,7 @@ from agy_bridge.core.launchers import (
 from agy_bridge.core.ledger import cmd_ledger, cmd_pro_ledger, get_ledger_health
 from agy_bridge.core.quota import DEFAULT_QUOTA_TIMEOUT, cmd_quota
 from agy_bridge.workflows.council import COUNCIL_PRESETS, COUNCIL_TEMPLATES, cmd_council, cmd_diff_review
+from agy_bridge.workflows import graduate as graduate_wf
 from agy_bridge.workflows.mcp_server import cmd_mcp_serve
 from agy_bridge.workflows.search import (
     DEFAULT_EMBED_MODEL,
@@ -2072,7 +2075,17 @@ def main(argv=None) -> int:
     p_colab_serve.add_argument("--gguf-file", dest="gguf_file", help="optional path to an existing .gguf file on Colab when using llama-server")
     p_colab_serve.add_argument("--target", choices=LAUNCH_TARGETS, default="cli", help="target Antigravity client printed in the connect command: cli (default), ide, or app")
     p_colab_serve.add_argument("--output", help="write generated Mode B serving script to a chmod-600 file instead of stdout")
+    p_colab_serve.add_argument("--json", dest="json_out", action="store_true", help="emit serving metadata and proxy policy notice as JSON")
     p_colab_serve.set_defaults(func=colab_hf.cmd_colab_serve)
+
+    p_colab_hosted = colab_sub.add_parser("hosted", parents=[common], help="ownership-safe Hosted Colab MCP/REST discovery, sessions, recovery, and teardown")
+    p_colab_hosted.add_argument("--action", default="sessions", choices=("discover", "sessions", "recover", "close", "delete-runtime"), help="hosted Colab action (default: sessions)")
+    p_colab_hosted.add_argument("--session-id", dest="session_id", default=None, help="tracked session ID (for recover/close)")
+    p_colab_hosted.add_argument("--execution-id", dest="execution_id", default=None, help="persisted execution ID (for recover; never retries blindly)")
+    p_colab_hosted.add_argument("--runtime-id", dest="runtime_id", default=None, help="Bridge-owned runtime ID (for delete-runtime)")
+    p_colab_hosted.add_argument("--confirm-runtime-id", dest="confirm_runtime_id", default=None, help="explicit confirmation matching --runtime-id (required for delete-runtime)")
+    p_colab_hosted.add_argument("--json", dest="json_out", action="store_true", help="emit hosted Colab result as JSON")
+    p_colab_hosted.set_defaults(func=colab_hosted.cmd_colab_hosted)
 
     p_colab_lease = colab_sub.add_parser("lease", parents=[common], help="advisory multi-process Colab runtime lease manager")
     colab_lease_sub = p_colab_lease.add_subparsers(dest="lease_command")
@@ -2916,6 +2929,12 @@ def main(argv=None) -> int:
                     print(f"  - {rem}")
                 if not report.get("reminders"):
                     print("  No expiring or unverified local Colab leases.")
+                owned = report.get("owned_sessions") or {}
+                if owned.get("status") == "ok":
+                    print(
+                        f"  Owned Hosted Colab sessions: open={owned.get('open_count', 0)} "
+                        f"stale={owned.get('stale_count', 0)}"
+                    )
             return 0
 
         if subcmd == "council-audit":
@@ -3172,6 +3191,62 @@ def main(argv=None) -> int:
     p_mkt_val.add_argument("--json", dest="json_out", action="store_true", help="emit validation report as JSON")
     p_mkt_val.set_defaults(func=cmd_marketplace)
 
+    p_kaggle = sub.add_parser(
+        "kaggle",
+        parents=[common],
+        help="Kaggle free weekly GPU/TPU sibling peer for sanitized cloud evaluation and shrinking (non-TEE, pricing unknown)",
+    )
+    kaggle_sub = p_kaggle.add_subparsers(dest="kaggle_command")
+
+    p_kg_status = kaggle_sub.add_parser("status", parents=[common], help="inspect local Kaggle CLI/env/file auth readiness (never prints keys)")
+    p_kg_status.add_argument("--json", dest="json_out", action="store_true", help="emit status as JSON")
+    p_kg_status.set_defaults(func=kaggle_peer.cmd_kaggle)
+
+    p_kg_fit = kaggle_sub.add_parser("fit", parents=[common], help="estimate Hugging Face model fit across Kaggle T4x2/P100/TPU v3 profiles")
+    p_kg_fit.add_argument("model_id", help="Hugging Face repo ID (e.g., Qwen/Qwen2.5-1.5B-Instruct)")
+    p_kg_fit.add_argument("--context", type=int, default=colab_hf.DEFAULT_CONTEXT_LENGTH, help="context length for KV-cache sizing (default: 4096)")
+    p_kg_fit.add_argument("--config-file", dest="config_file", default=None, help="read local config.json instead of fetching from Hugging Face Hub")
+    p_kg_fit.add_argument("--json", dest="json_out", action="store_true", help="emit fit analysis as JSON")
+    p_kg_fit.set_defaults(func=kaggle_peer.cmd_kaggle)
+
+    p_kg_bundle = kaggle_sub.add_parser("bundle", parents=[common], help="generate a private, secret-scanned Kaggle kernel bundle")
+    p_kg_bundle.add_argument("model_id", help="Hugging Face repo ID")
+    p_kg_bundle.add_argument("--task", default="eval", choices=kaggle_peer.VALID_KAGGLE_TASKS, help="kernel task: eval (default) or shrink")
+    p_kg_bundle.add_argument("--accelerator", default="gpu", choices=kaggle_peer.VALID_KAGGLE_ACCELERATORS, help="accelerator: gpu (default), tpu, or none")
+    p_kg_bundle.add_argument("--out-dir", dest="out_dir", default=None, help="write kernel-metadata.json and run.py atomically (mode 0600)")
+    p_kg_bundle.add_argument("--dataset", default=None, help="optional local dataset path to scan for secrets before bundling")
+    p_kg_bundle.add_argument("--prompt", default=None, help="sanitized prompt text for the kernel script")
+    p_kg_bundle.add_argument("--json", dest="json_out", action="store_true", help="emit bundle metadata as JSON")
+    p_kg_bundle.set_defaults(func=kaggle_peer.cmd_kaggle)
+
+    p_graduate = sub.add_parser(
+        "graduate",
+        parents=[common],
+        help="UC22 held-out local acceptance harness for shrunk/fine-tuned open models",
+    )
+    graduate_sub = p_graduate.add_subparsers(dest="graduate_command")
+
+    p_grad_init = graduate_sub.add_parser("init-suite", parents=[common], help="emit a starter secret-free JSONL acceptance suite")
+    p_grad_init.add_argument("--out", default=None, help="write starter suite atomically (mode 0600)")
+    p_grad_init.add_argument("--json", dest="json_out", action="store_true", help="emit JSON status when --out is used")
+    p_grad_init.set_defaults(func=graduate_wf.cmd_graduate)
+
+    p_grad_run = graduate_sub.add_parser("run", parents=[common], help="evaluate a local/LAN endpoint against a held-out JSONL suite")
+    p_grad_run.add_argument("--model", required=True, help="model ID served by the endpoint")
+    p_grad_run.add_argument("--url", required=True, help="OpenAI-compatible base URL (loopback or --allow-lan / https://)")
+    p_grad_run.add_argument("--suite", required=True, help="path to held-out JSONL acceptance suite")
+    p_grad_run.add_argument("--baseline", default=None, help="optional baseline graduation report JSON for prompt-profile equivalence checks")
+    p_grad_run.add_argument("--prompt-profile", dest="prompt_profile", default="full", help="prompt profile label (default: full)")
+    p_grad_run.add_argument("--min-pass-rate", dest="min_pass_rate", type=float, default=0.85, help="minimum pass rate for GRADUATE verdict (default: 0.85)")
+    p_grad_run.add_argument("--max-p95-s", dest="max_p95_s", type=float, default=None, help="optional max p95 latency in seconds")
+    p_grad_run.add_argument("--preset", default="litert", help="connect preset used in emitted registration command (default: litert)")
+    p_grad_run.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow private RFC1918/.local LAN http:// endpoint")
+    p_grad_run.add_argument("--allow-local-secrets", dest="allow_local_secrets", action="store_true", help="permit secrets in suite ONLY for loopback endpoints")
+    p_grad_run.add_argument("--timeout", type=float, default=60.0, help="per-case HTTP timeout in seconds (default: 60)")
+    p_grad_run.add_argument("--out", default=None, help="write redacted graduation report atomically (mode 0600)")
+    p_grad_run.add_argument("--json", dest="json_out", action="store_true", help="emit full graduation report as JSON")
+    p_grad_run.set_defaults(func=graduate_wf.cmd_graduate)
+
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     run_passthrough_after_sep = None
     if raw_argv and raw_argv[0] == "run" and "--" in raw_argv:
@@ -3246,6 +3321,14 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "marketplace" and not getattr(args, "marketplace_command", None):
         p_mkt.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "kaggle" and not getattr(args, "kaggle_command", None):
+        p_kaggle.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "graduate" and not getattr(args, "graduate_command", None):
+        p_graduate.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.

@@ -29,6 +29,7 @@ from agy_bridge.core.privacy import redact_text_secrets
 from agy_bridge.core.readiness import collect_swarm_readiness
 from agy_bridge.core.trust import classify_route_trust
 from agy_bridge.peers import colab as colab_hf
+from agy_bridge.peers import colab_hosted
 from agy_bridge.workflows.council import (
     collect_review_input,
     format_council_markdown,
@@ -289,6 +290,21 @@ def run_lease_watchdog(*, warn_minutes_remaining: int = 15, now: float | None = 
                 "verify in Colab UI or CLI and stop it manually (agy-bridge never auto-deletes remote Colab VMs)."
             )
 
+    owned_sessions = colab_hosted.list_owned_sessions(read_only=True, now=ref_now)
+    if owned_sessions.get("status") == "corrupt":
+        status = _bump_status(status, "critical")
+        reminders.append(
+            f"Hosted Colab session registry is corrupt ({owned_sessions.get('error')}); inspect manually."
+        )
+    else:
+        for sess in owned_sessions.get("stale_sessions") or []:
+            status = _bump_status(status, "attention")
+            reminders.append(
+                f"Owned Hosted Colab session '{sess.get('session_id')}' on runtime "
+                f"'{sess.get('runtime_id')}' is stale ({sess.get('age_seconds', 0):.0f}s old); "
+                "close session or confirm deletion manually (never auto-deleted)."
+            )
+
     return {
         "schema_version": 1,
         "kind": "lease_watchdog",
@@ -301,6 +317,7 @@ def run_lease_watchdog(*, warn_minutes_remaining: int = 15, now: float | None = 
         "active_leases": active,
         "expiring_soon": expiring_soon,
         "expired_unverified": expired,
+        "owned_sessions": owned_sessions,
         "reminders": reminders,
     }
 
