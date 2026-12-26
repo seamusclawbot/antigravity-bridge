@@ -55,6 +55,7 @@ jobs:
         run: |
           pip install --no-deps .
           agy-bridge --version
+          agy-bridge --help | grep -q "context %"
           nearai-agy --version
           agy-bridge list-profiles > /dev/null
           nearai-agy list-profiles > /dev/null

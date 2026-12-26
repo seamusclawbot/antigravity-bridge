@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import http.server
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -14,6 +15,10 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+
+_SRC = Path(__file__).resolve().parents[1] / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
 
 from agy_bridge.cli.main import build_parser
 from agy_bridge.core import ledger
@@ -36,7 +41,15 @@ def test_all_help_and_alias():
     assert parser.parse_args(["ledger", "--window", "24h"]).since == "24h"
     assert parser.parse_args(["statusline", "--show-model"]).show_model
     cli = Path(sys.executable).with_name("agy-bridge")
-    result = subprocess.run([cli, "--help"], capture_output=True, text=True)
+    if cli.is_file():
+        cmd = [str(cli), "--help"]
+        env = None
+    else:
+        cmd = [sys.executable, "-m", "agy_bridge.cli.main", "--help"]
+        env = dict(os.environ)
+        existing_pp = env.get("PYTHONPATH", "")
+        env["PYTHONPATH"] = f"{_SRC}{os.pathsep}{existing_pp}" if existing_pp else str(_SRC)
+    result = subprocess.run(cmd, capture_output=True, text=True, env=env)
     assert result.returncode == 0, result.stderr
     assert "context %" in result.stdout
 

@@ -4,9 +4,15 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import sys
+from pathlib import Path
 from unittest import mock
 
 import pytest
+
+_SRC = Path(__file__).resolve().parents[1] / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
 
 from agy_bridge.peers import nearai
 
