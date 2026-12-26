@@ -14,7 +14,7 @@
 | :--- | :--- |
 | **NEAR AI TEE-classified models** | Provider-classified confidential-computing routes. Hardware execution verification remains **evidence-only (`overall: unverified`)** until upstream verification contracts are published (`SECURITY.md`). |
 | **NEAR AI external model routes** | External, non-TEE routes (including partner frontier models). |
-| **Google Colab / Kaggle / Grok (xAI) / OpenAI / Anthropic / Google AI (Gemini direct API)** | External, **non-TEE** services (`connect gemini`, `profiles/gemini.json`, `pricing_source: unknown`; Kaggle weekly free quota is also `pricing_source: unknown`, never `$0.00`). Never send confidential code or secrets there. |
+| **Google Colab / Kaggle / NVIDIA NIM / Grok (xAI) / OpenAI / Anthropic / Google AI (Gemini direct API)** | External, **non-TEE** services (`connect gemini`, `profiles/gemini.json`, `pricing_source: unknown`; Kaggle weekly free quota is also `pricing_source: unknown`, never `$0.00`; NVIDIA NIM `connect nim` is `prototyping_only`, `~40 RPM` max, `unknown_rate_limited_trial`, never `$0.00`, excluded from automatic production defaults). Cloud Harbor exports trajectories/logs to Google Cloud Storage (`export-harbor` scans secrets fail-closed and embeds the GCS disclosure notice). Never send confidential code or secrets there. |
 | **OpenRouter** | External routing service; downstream handling depends on the selected upstream provider. |
 | **Localhost / LAN inference** | User-operated local or private-network endpoints (`--allow-lan` expands the network boundary). No inherent hardware attestation. |
 | **E2EE (`--e2ee`, v3/v4)** | Optional encrypted inference transport; does not independently prove end-to-end remote enclave execution. |
@@ -49,6 +49,7 @@
 | **UC14** | **Lightweight Side-Pane Assistant**<br>*(UC14.1 Open · UC14.2 Choose Team · UC14.3 Save & Attach · UC14.4 Usage & Quotas · UC14.5 Checks · UC14.6 Repair & Remove · Mobile/CLI bounded plain-text fallback — candidate `UC15` baseline)* | • *"Choose reviewers, check spend and attach my preferences before I send."* | `ui setup`, `ui status`, `ui uninstall`, `agy-bridge-ui`, `open_agy_bridge_assistant` (UC11, UC12; returns disclosure-safe bounded plain-text summary on mobile/CLI) | [`docs/use-cases/14-lightweight-side-pane-ui.md`](use-cases/14-lightweight-side-pane-ui.md) | [Ep 26](https://youtu.be/UsvspOwGE_Q) | `v2.3.0` |
 | **UC16** | **Privacy-Preserving Delegation & Data-Flow Inspection**<br>*(UC16.1 Offline Hop Enumeration · UC16.2 Zero-Echo DLP Simulation · UC16.3 Policy Validation Gates · UC16.4 Fresh-Context Dispatch & Minimal Delegation Receipts)* | • *"Show me every primary and secondary data hop for this profile offline."*<br>• *"Dry-run strict DLP on this file without echoing secrets."*<br>• *"Run a fresh-context delegation and return only a path-free SHA-256 receipt."* | `privacy explain\|simulate\|validate`, `pro exec --fresh-context --context-file --strict-dlp --delegation-receipt --out` | [`docs/use-cases/16-privacy-preserving-delegation.md`](use-cases/16-privacy-preserving-delegation.md) | Candidate (Post-`v2.5`) | `v2.5` |
 | **UC17** | **Scheduled Watchdogs, Model Drift & Desktop-App Sidecars**<br>*(UC17.1 Drift Baselines & Observed-Model Aliasing · UC17.2 Zero-LLM Health Digests & Read-Only Lease Watchdogs · UC17.3 Draft-Only Council Audits · UC17.4 Desktop-App Sidecars & Advisory Fail-Open Hooks)* | • *"Alert me if any catalog model retires, drops TEE status, or jumps in price."*<br>• *"Run a deterministic morning digest and check Colab leases without LLM calls."*<br>• *"Generate Desktop-App sidecar configs and an advisory PreToolUse DLP hook."* | `drift snapshot\|check`, `watchdog digest\|leases\|council-audit`, `sidecar list\|install\|uninstall\|hooks-template` | [`docs/use-cases/17-scheduled-watchdogs-and-model-drift.md`](use-cases/17-scheduled-watchdogs-and-model-drift.md) | Candidate (Post-`v2.5`) | `v2.5` |
+| **UC18** | **Empirical Cross-Provider Benchmarking & Model/Team Evals**<br>*(UC18.1 Tier 1 Qualification & NIM Prototyping Guard · UC18.2 Tier 2 Cost-per-Successful-Task & Team Evals · UC18.3 Cloud Harbor Export w/ GCS Disclosure · UC18.4 OTel Span Ingestion · UC18.5 Local Eval History & `pro recommend` Loop)* | • *"Qualify my candidate models for agentic tasks before benchmarking."*<br>• *"Compare my local model against a planner/coder/reviewer team on honest cost per successful task."*<br>• *"Export sanitized tasks to Cloud Harbor or ingest OpenTelemetry spans into local rankings."* | `eval qualify\|run\|rank\|export-harbor\|ingest-otel\|history`, `connect nim`, `pro recommend` | [`docs/use-cases/18-empirical-cross-provider-benchmarking.md`](use-cases/18-empirical-cross-provider-benchmarking.md) | Candidate (Post-`v2.6`) | `v2.6` |
 
 ---
 
@@ -105,17 +106,17 @@
 | **UC14.5 Check Readiness and Gateway Attestation Scope** | Checks reports local readiness and leaves network attestation unchecked until requested. | *"Is my setup ready for a private review?"* | Gateway/default preflight cannot verify individual models. |
 | **UC14.6 Repair, Override or Remove the Pane Safely** | Forced setup refreshes the pinned interpreter. Uninstall preserves unrelated files and preferences. | *"Repair the pane after I moved my virtual environment. Keep my preferences."* | `ui setup --force` repairs the wrapper. `ui uninstall` retains preferences. |
 
-*(All 16 Use Cases **UC01–UC14, UC16–UC17** are expanded into full reader-facing playbooks under `docs/use-cases/*.md`.)*
+*(All 17 Use Cases **UC01–UC14, UC16–UC18** are expanded into full reader-facing playbooks under `docs/use-cases/*.md`.)*
 
 ---
 
 ## Section 3 — Complete Surface Reconciliation Table
 
-Reconciled against `agy_bridge.cli.main` (`41` canonical top-level commands + `4` aliases = `45`), `64` nested subcommands, `10` `connect` presets, `10` profiles (`5` legacy + `5` router), `16` playbooks, `6` repo-generated plugin families and `33` tracked `bin/` scripts (+`1` gitignored).
+Reconciled against `agy_bridge.cli.main` (`42` canonical top-level commands + `4` aliases = `46`), `70` nested subcommands, `11` `connect` presets, `10` profiles (`5` legacy + `5` router), `17` playbooks, `6` repo-generated plugin families and `33` tracked `bin/` scripts (+`1` gitignored).
 
 The six families generate `11` agents and `18` default skills plus the opt-in `agy-swarm` skill. The `agy-bridge-ui` plugin supplies `assets/logo.svg` and MCP server `assistant` with no generated agents or skills. MCP exposes `3` default tools plus `2` opt-in swarm tools and `8` opt-in UI tools (and `3` `ui://` HTML resources when `--enable-ui` is enabled).
 
-### 3.1 Top-Level CLI Commands (45 Total: 41 Canonical + 4 Compatibility Aliases)
+### 3.1 Top-Level CLI Commands (46 Total: 42 Canonical + 4 Compatibility Aliases)
 
 | Command | Mapping | Category | Notes |
 | :--- | :--- | :--- | :--- |
@@ -152,8 +153,9 @@ The six families generate `11` agents and `18` default skills plus the opt-in `a
 | `colab` | UC02 | Canonical (Nested: 11) | Colab GPU & HF Model Lab suite (including `hosted` ownership-safe lifecycle) |
 | `kaggle` | UC02 | Canonical (Nested: 3) | Kaggle free weekly GPU/TPU sibling peer (external, non-TEE, `pricing_source="unknown"`) |
 | `graduate` | UC02, UC06 | Canonical (Nested: 2) | `UC22` held-out local acceptance harness for shrunk/fine-tuned open models |
+| `eval` | UC18 | Canonical (Nested: 6) | `UC18` two-tier model/team benchmarking, Cloud Harbor export, OTel ingest & local eval history |
 | `local-model` | UC02, UC06 | Canonical (Nested: 2) | Generic OpenAI-compatible server bridge & offline silicon inventory |
-| `connect` | UC05, UC06, UC09 | Canonical (10 presets) | Named local & external API presets with DLP & failover |
+| `connect` | UC05, UC06, UC09, UC18 | Canonical (11 presets) | Named local & external API presets with DLP & failover (incl. `nim` prototyping tier) |
 | `grok` | UC04, UC09 | Canonical (Nested: 4) | Grok (xAI) peer plugin & dual-auth diagnostics |
 | `codex` | UC04, UC09 | Canonical (Nested: 4) | OpenAI Codex peer plugin & dual-auth diagnostics |
 | `claude` | UC04, UC09 | Canonical (Nested: 4) | Claude Code peer plugin & dual-auth diagnostics |
@@ -165,7 +167,7 @@ The six families generate `11` agents and `18` default skills plus the opt-in `a
 | `sidecar` | UC17 | Canonical (Nested: 4) | Desktop-App `sidecar.json` templates and advisory fail-open `hooks.json` generator |
 | `marketplace` | UC03, UC12 | Canonical (Nested: 2) | Package and validate self-contained `Bridge Council` Marketplace plugin bundles |
 
-### 3.2 Nested Subcommands (64) & `connect` Presets (10)
+### 3.2 Nested Subcommands (70) & `connect` Presets (11)
 
 - **`marketplace` (2):** `build-council` (UC03/UC12), `validate` (UC03/UC12)
 - **`drift` (2):** `snapshot` (UC17), `check` (UC17)
@@ -179,12 +181,13 @@ The six families generate `11` agents and `18` default skills plus the opt-in `a
 - **`colab` (11):** `status` (UC02.1), `setup` (UC02.1), `uninstall` (Core Setup / Health), `list-hf` (UC02.2), `fit` (UC02.2), `script-hf` (UC02.3), `shrink-hf` (UC02.5), `finetune-hf` (UC02.6), `serve` (UC02.7), `lease` (UC02.1), `hosted` (UC02.8)
 - **`kaggle` (3):** `status` (UC02.8), `fit` (UC02.8), `bundle` (UC02.8)
 - **`graduate` (2):** `run` (UC02.8/UC06.4), `init-suite` (UC02.8/UC06.4)
+- **`eval` (6):** `qualify` (UC18), `run` (UC18), `rank` (UC18), `export-harbor` (UC18), `ingest-otel` (UC18), `history` (UC18)
 - **`grok` (4):** `status` (UC09.3), `setup` (UC09.3), `uninstall` (Core Setup / Health), `doctor` (UC09.3 / Health)
 - **`codex` (4):** `status` (UC09.1), `setup` (UC09.1), `uninstall` (Core Setup / Health), `doctor` (UC09.1 / Health)
 - **`claude` (4):** `status` (UC09.2), `setup` (UC09.2), `uninstall` (Core Setup / Health), `doctor` (UC09.2 / Health)
 - **`search` (4):** `index` (UC08.2), `query` (UC08.3), `purge` (UC08.2), `status` (UC08.2)
 - **`local-model` (2):** `run` (UC02.7, UC06.2, UC06.3), `silicon` (UC06.1)
-- **`connect` positional presets (10):** `ollama` (UC06.1), `mlx` (UC06.1), `lmstudio` (UC06.1), `llama-server` (UC06.1/UC06.3), `litert` (UC06.1), `openrouter` (UC05.2/UC09.4), `openai` (UC09.4), `anthropic` (UC09.4), `grok` (UC09.3/UC09.4), `gemini` (UC09.4)
+- **`connect` positional presets (11):** `ollama` (UC06.1), `mlx` (UC06.1), `lmstudio` (UC06.1), `llama-server` (UC06.1/UC06.3), `litert` (UC06.1), `openrouter` (UC05.2/UC09.4), `openai` (UC09.4), `anthropic` (UC09.4), `grok` (UC09.3/UC09.4), `gemini` (UC09.4), `nim` (UC18/UC09.4)
 
 ### 3.3 Profiles, Generated Plugins, `bin/` Scripts & MCP Tools
 

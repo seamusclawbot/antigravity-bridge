@@ -3528,6 +3528,47 @@ def cmd_pro_recommend(args) -> int:
         except Exception:
             pass
 
+    eval_history_evidence = None
+    eval_history_line = ""
+    try:
+        from agy_bridge.workflows import eval_bench as _eval_bench
+
+        ranked_hist = _eval_bench.rank_from_eval_history(
+            tee_only=best_domain in ("privacy", "security"),
+            exclude_prototyping=True,
+        )
+        if ranked_hist:
+            matched = next(
+                (r for r in ranked_hist if str(r.get("model_id") or "") == rec["model"]),
+                ranked_hist[0],
+            )
+            eval_history_evidence = {
+                "candidate_id": matched.get("candidate_id"),
+                "model_id": matched.get("model_id"),
+                "provider": matched.get("provider"),
+                "task_class": matched.get("task_class"),
+                "pass_rate": matched.get("pass_rate"),
+                "cost_per_successful_task_usd": matched.get("cost_per_successful_task_usd"),
+                "pricing_status": matched.get("pricing_status"),
+                "pricing_incomplete": matched.get("pricing_incomplete"),
+                "ttft_ms_p50": matched.get("ttft_ms_p50"),
+                "exact_model_match": str(matched.get("model_id") or "") == rec["model"],
+            }
+            cost_val = matched.get("cost_per_successful_task_usd")
+            cost_txt = (
+                f"${cost_val:.6f}/successful task"
+                if isinstance(cost_val, (int, float))
+                else f"pricing incomplete ({matched.get('pricing_status', 'unknown')})"
+            )
+            pr_val = matched.get("pass_rate")
+            pr_txt = f"{float(pr_val) * 100:.1f}%" if isinstance(pr_val, (int, float)) else "n/a"
+            eval_history_line = (
+                f"{matched.get('candidate_id')} — pass_rate={pr_txt}, "
+                f"cost={cost_txt}, p50_ttft={matched.get('ttft_ms_p50')}ms"
+            )
+    except Exception:
+        pass
+
     if getattr(args, "as_json", False):
         out = {
             "query": query,
@@ -3544,6 +3585,8 @@ def cmd_pro_recommend(args) -> int:
             } if m_stats else None,
             "invocation": f"nearai-agent-runner --model {rec['model']} --prompt \"<your-task>\"",
         }
+        if eval_history_evidence is not None:
+            out["eval_history_evidence"] = eval_history_evidence
         print(json.dumps(out, indent=2))
         return 0
 
@@ -3558,6 +3601,8 @@ def cmd_pro_recommend(args) -> int:
     print("  companion skill      : %s" % green(rec["skill"]))
     print("  hardware enclave     : %s" % rec["tee"])
     print("  delegation rationale : %s" % rec["why"])
+    if eval_history_line:
+        print("  eval history         : %s" % eval_history_line)
     print()
     print(bold("Invocation Command:"))
     print(f"  nearai-agent-runner --model {rec['model']} --prompt \"<your-task>\"")

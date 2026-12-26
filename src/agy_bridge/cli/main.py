@@ -64,6 +64,7 @@ from agy_bridge.core.launchers import (
 from agy_bridge.core.ledger import cmd_ledger, cmd_pro_ledger, get_ledger_health
 from agy_bridge.core.quota import DEFAULT_QUOTA_TIMEOUT, cmd_quota
 from agy_bridge.workflows.council import COUNCIL_PRESETS, COUNCIL_TEMPLATES, cmd_council, cmd_diff_review
+from agy_bridge.workflows import eval_bench as eval_bench_wf
 from agy_bridge.workflows import graduate as graduate_wf
 from agy_bridge.workflows.mcp_server import cmd_mcp_serve
 from agy_bridge.workflows.search import (
@@ -2161,7 +2162,7 @@ def main(argv=None) -> int:
     p_connect = sub.add_parser(
         "connect",
         parents=[common],
-        help="connect a universal provider preset (ollama, mlx, lmstudio, llama-server, litert, openrouter, openai, anthropic, grok, gemini) to Antigravity",
+        help="connect a universal provider preset (ollama, mlx, lmstudio, llama-server, litert, openrouter, openai, anthropic, grok, gemini, nim) to Antigravity",
     )
     p_connect.add_argument("preset", choices=CONNECT_PRESET_NAMES, help="provider preset name")
     p_connect.add_argument("--url", help="override preset upstream OpenAI-compatible base URL")
@@ -3247,6 +3248,60 @@ def main(argv=None) -> int:
     p_grad_run.add_argument("--json", dest="json_out", action="store_true", help="emit full graduation report as JSON")
     p_grad_run.set_defaults(func=graduate_wf.cmd_graduate)
 
+    p_eval = sub.add_parser(
+        "eval",
+        parents=[common],
+        help="UC18 two-tier empirical model/team benchmarking, Harbor export, OTel ingest & local eval history",
+    )
+    eval_sub = p_eval.add_subparsers(dest="eval_command")
+
+    p_eval_qual = eval_sub.add_parser("qualify", parents=[common], help="Tier 1 transport and agent capability qualification")
+    p_eval_qual.add_argument("--candidates", default=None, help="JSON/JSONL path or comma-separated provider:model_id list")
+    p_eval_qual.add_argument("--task-class", dest="task_class", default="agentic", help="task class (default: agentic)")
+    p_eval_qual.add_argument("--min-context", dest="min_context", type=int, default=4096, help="minimum context window (default: 4096)")
+    p_eval_qual.add_argument("--json", dest="json_out", action="store_true", help="emit qualification report as JSON")
+    p_eval_qual.set_defaults(func=eval_bench_wf.cmd_eval)
+
+    p_eval_run = eval_sub.add_parser("run", parents=[common], help="Tier 2 empirical cost-per-successful-task evaluation")
+    p_eval_run.add_argument("--candidates", required=True, help="JSON/JSONL path containing candidate models/teams with task_results")
+    p_eval_run.add_argument("--tasks", required=True, help="JSON/JSONL path containing sanitized evaluation tasks")
+    p_eval_run.add_argument("--sandbox-mode", "--sandbox", dest="sandbox_mode", default=None, help="mandatory sandbox: disposable_tempdir | worktree_only | external_harbor")
+    p_eval_run.add_argument("--task-class", dest="task_class", default="agentic", help="task class (default: agentic)")
+    p_eval_run.add_argument("--max-workers", dest="max_workers", type=int, default=1, help="concurrency limit (NVIDIA NIM requires 1)")
+    p_eval_run.add_argument("--record-history", dest="record_history", action="store_true", help="append sanitized summary results to local eval_history.jsonl")
+    p_eval_run.add_argument("--history", default=None, help="override eval_history.jsonl path")
+    p_eval_run.add_argument("--out", default=None, help="write evaluation report atomically (mode 0600)")
+    p_eval_run.add_argument("--json", dest="json_out", action="store_true", help="emit evaluation report as JSON")
+    p_eval_run.set_defaults(func=eval_bench_wf.cmd_eval)
+
+    p_eval_rank = eval_sub.add_parser("rank", parents=[common], help="rank recorded local eval history entries")
+    p_eval_rank.add_argument("--task-class", dest="task_class", default=None, help="filter by task class")
+    p_eval_rank.add_argument("--tee-only", dest="tee_only", action="store_true", help="include only provider_tee eligible entries")
+    p_eval_rank.add_argument("--include-prototyping", dest="include_prototyping", action="store_true", help="include prototyping_only tiers (e.g. NVIDIA NIM)")
+    p_eval_rank.add_argument("--history", default=None, help="override eval_history.jsonl path")
+    p_eval_rank.add_argument("--json", dest="json_out", action="store_true", help="emit ranked entries as JSON")
+    p_eval_rank.set_defaults(func=eval_bench_wf.cmd_eval)
+
+    p_eval_harbor = eval_sub.add_parser("export-harbor", parents=[common], help="export secret-scanned Cloud Harbor JSON bundle (with GCS notice)")
+    p_eval_harbor.add_argument("--tasks", required=True, help="JSON/JSONL path containing evaluation tasks")
+    p_eval_harbor.add_argument("--out", required=True, help="output Harbor JSON bundle path (mode 0600)")
+    p_eval_harbor.add_argument("--json", dest="json_out", action="store_true", help="emit export summary as JSON")
+    p_eval_harbor.set_defaults(func=eval_bench_wf.cmd_eval)
+
+    p_eval_otel = eval_sub.add_parser("ingest-otel", parents=[common], help="ingest OpenTelemetry JSON spans into canonical eval rankings")
+    p_eval_otel.add_argument("--input", required=True, help="path to OTel JSON trace file")
+    p_eval_otel.add_argument("--record-history", dest="record_history", action="store_true", help="append ingested summary entries to local eval_history.jsonl")
+    p_eval_otel.add_argument("--history", default=None, help="override eval_history.jsonl path")
+    p_eval_otel.add_argument("--json", dest="json_out", action="store_true", help="emit ingested entries as JSON")
+    p_eval_otel.set_defaults(func=eval_bench_wf.cmd_eval)
+
+    p_eval_hist = eval_sub.add_parser("history", parents=[common], help="inspect or purge local sanitized eval_history.jsonl")
+    p_eval_hist.add_argument("--action", choices=("show", "purge"), default="show", help="show (default) or purge history")
+    p_eval_hist.add_argument("--limit", type=int, default=50, help="max entries to show (default: 50)")
+    p_eval_hist.add_argument("--history", default=None, help="override eval_history.jsonl path")
+    p_eval_hist.add_argument("--json", dest="json_out", action="store_true", help="emit history output as JSON")
+    p_eval_hist.set_defaults(func=eval_bench_wf.cmd_eval)
+
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     run_passthrough_after_sep = None
     if raw_argv and raw_argv[0] == "run" and "--" in raw_argv:
@@ -3329,6 +3384,10 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "graduate" and not getattr(args, "graduate_command", None):
         p_graduate.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "eval" and not getattr(args, "eval_command", None):
+        p_eval.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.

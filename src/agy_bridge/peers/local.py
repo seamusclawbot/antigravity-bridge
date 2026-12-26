@@ -218,6 +218,8 @@ PROVIDER_PRESETS: dict[str, dict[str, object]] = connect_presets()
 
 CONNECT_PRESET_NAMES = tuple(PROVIDER_PRESETS.keys())
 
+NIM_MAX_RPM = 40
+
 
 def resolve_connect_preset(preset: str, args) -> dict[str, object]:
     """Resolve preset defaults merged with explicit CLI overrides."""
@@ -534,13 +536,23 @@ def cmd_local_model_run(args) -> int:
 
 
 def cmd_connect(args) -> int:
-    """Connect a built-in provider preset (ollama, mlx, lmstudio, llama-server, litert, openrouter, openai, anthropic, grok, gemini)."""
+    """Connect a built-in provider preset (ollama, mlx, lmstudio, llama-server, litert, openrouter, openai, anthropic, grok, gemini, nim)."""
     preset = getattr(args, "preset", "") or ""
     try:
         cfg = resolve_connect_preset(preset, args)
     except ValueError as exc:
         sys.stderr.write("agy-bridge: %s\n" % exc)
         return 1
+    if cfg["preset"] == "nim":
+        warn(
+            "NVIDIA NIM is an external, non-TEE prototyping API (~%d RPM max, unknown trial pricing). "
+            "Use sanitized/public inputs only and enable --dlp redact or --strict-dlp." % NIM_MAX_RPM
+        )
+        key_val = str(cfg["api_key"] or "")
+        if not key_val and cfg["api_key_env"]:
+            key_val = os.environ.get(str(cfg["api_key_env"]), "")
+        if key_val and not key_val.startswith("nvapi-"):
+            warn("NVIDIA NIM API key does not start with the expected 'nvapi-' prefix.")
     return _run_bridge_session(
         args,
         raw_url_arg=str(cfg["url"]),

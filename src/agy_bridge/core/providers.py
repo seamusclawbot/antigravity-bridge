@@ -206,6 +206,22 @@ PROVIDERS: dict[str, ProviderDescriptor] = {
         connect_preset=True,
         description="Google AI / Gemini OpenAI-compatible API (GEMINI_API_KEY, non-TEE)",
     ),
+    "nim": ProviderDescriptor(
+        provider_id="nim",
+        display_name="NVIDIA NIM (Prototyping)",
+        peer="nim",
+        kind="cloud",
+        default_url="https://integrate.api.nvidia.com/v1",
+        trusted_origin=("https", "integrate.api.nvidia.com", 443),
+        api_key_env="NVIDIA_API_KEY",
+        default_context=131072,
+        discovery_mode="openai",
+        force_strip_effort=False,
+        tee_capable=False,
+        pricing_source="unknown",
+        connect_preset=True,
+        description="NVIDIA NIM prototyping API (NVIDIA_API_KEY, non-TEE, ~40 RPM, unknown trial pricing)",
+    ),
 }
 
 

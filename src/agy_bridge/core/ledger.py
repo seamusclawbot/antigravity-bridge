@@ -79,6 +79,8 @@ def infer_peer(model: str = "", caller: str = "", peer: str | None = None) -> st
         return "anthropic"
     if "gemini" in caller_low and "nearai" not in caller_low:
         return "gemini"
+    if (caller_low == "nim" or caller_low.startswith("connect:nim") or "nvidia" in caller_low) and "nearai" not in caller_low:
+        return "nim"
     return "nearai"
 
 

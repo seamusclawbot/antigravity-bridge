@@ -24,6 +24,7 @@ class TestProviderRegistry(unittest.TestCase):
             "grok",
             "gemini",
             "litert",
+            "nim",
         }
         self.assertEqual(set(all_providers.keys()), expected_ids)
 
