@@ -89,6 +89,11 @@ jobs:
           agy-bridge vision --help > /dev/null
           agy-bridge search --help > /dev/null
           agy-bridge transcribe --help > /dev/null
+          agy-bridge batch --help > /dev/null
+          agy-bridge cloudrun --help > /dev/null
+          agy-bridge compat check --json | python -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and d.get('integrity_ok') is True and {'models','freshness','local_regressions'}.issubset(d)"
+          agy-bridge a2a export --json | python -c "import json,sys; d=json.load(sys.stdin); assert d.get('name') and 'capabilities' in d"
+          agy-bridge adapter status --json | python -c "import json,sys; d=json.load(sys.stdin); assert 'adapters' in d and d.get('core_dependencies') == []"
           agy-bridge quota --offline --json | python -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and {'schema_version','antigravity','colab','grok','ledger_24h','ledger_30d'}.issubset(d)"
           agy-bridge doctor --swarm --offline --json | python -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and 'ready' in d"
           agy-bridge colab lease status --json | python -c "import json,sys; d=json.load(sys.stdin); assert isinstance(d, dict) and 'no_active_local_leases' in d"
@@ -195,6 +200,8 @@ jobs:
           "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" init < /dev/null > /dev/null
           "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" list-profiles > /dev/null
           "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" doctor > /dev/null
+          "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" compat check --json | "${RUNNER_TEMP}/dist-venv/bin/python" -c "import json,sys; d=json.load(sys.stdin); assert d.get('integrity_ok') is True and 'models' in d"
+          "${RUNNER_TEMP}/dist-venv/bin/agy-bridge" a2a export --json | "${RUNNER_TEMP}/dist-venv/bin/python" -c "import json,sys; d=json.load(sys.stdin); assert d.get('name') and 'capabilities' in d"
           "${RUNNER_TEMP}/dist-venv/bin/python" - <<'PY'
           import json, os, time
           from pathlib import Path
@@ -206,6 +213,10 @@ jobs:
           import agy_bridge.workflows.council
 
           assert agy_bridge.__version__
+          import agy_bridge.core.compat as compat
+          compat_snap = compat.load_compat_snapshot()
+          assert compat.verify_compat_snapshot_integrity(compat_snap), "Bundled compat_snapshot.json failed integrity check"
+          assert compat_snap.get("bridge_version") == agy_bridge.__version__
           expected = {"anthropic", "frontier", "lite", "private", "qwen", "swarm-budget", "swarm-hybrid", "swarm-tee"}
           shipped = set(cfg.load_shipped_profiles().keys())
           assert expected.issubset(shipped), f"Missing shipped profiles in wheel: {expected - shipped}"

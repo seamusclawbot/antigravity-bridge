@@ -1,7 +1,7 @@
 {
   "agy_version": "1.6.4",
-  "bridge_version": "2.6.0",
-  "captured_at_utc": "2026-12-25T00:00:00Z",
+  "bridge_version": "2.7.0",
+  "captured_at_utc": "2026-12-26T00:00:00Z",
   "models": [
     {
       "effort_shim": false,
@@ -105,5 +105,5 @@
     }
   ],
   "schema_version": 1,
-  "snapshot_sha256": "dcd6884119eec0de774986ed8a0cebf7abd37769fb67470ebc08a1608418c8d3"
+  "snapshot_sha256": "9608860472fd5fed4870f727140576515f126f04797b6c9a40393f6a09f731bd"
 }

@@ -4,6 +4,39 @@ All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0] - 2026-12-26
+
+> *Consolidates `v2.7` Tracks 1–4: compatibility snapshots & sunset migration guides, DLP-gated async batch offload & sanitized Decisions API eval, scale-to-zero Cloud Run GPU vLLM peer, and A2A/SDK/ADK interoperability with server-side MCP auth and `Watch`-status Streamable HTTP MCP. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only; optional `[verifiers]`, `[e2ee]`, `[sdk]`, `[adk]`, and `[dev]` extras strictly isolated). Track 5 (`B-04` hardware-attested verification contracts) is deferred to `v2.7.1`/`v2.8`.*
+
+### Added
+
+- **Track 1 — Compatibility Snapshots & Sunset Migration Guides (`B-18`, `B-16`):**
+  - Added `agy-bridge compat {export,check,diff}` (`src/agy_bridge/core/compat.py`) with bundled SHA-256-verified `src/agy_bridge/data/compat_snapshot.json`, staleness/version mismatch warnings, and fail-closed Layer-A secret/path/email stripping.
+  - Added docs-first sunset migration kits: `docs/migrations/jules-sunset.md` (Jules retiring Dec 31, 2026) and `docs/migrations/firebase-studio.md` (Firebase Studio retiring Mar 22, 2027).
+- **Track 2 — Async Batch Offload & Sanitized Decisions API Eval (`B-13`):**
+  - Added `batch_api_base` / `batch_protocol` metadata in `src/agy_bridge/core/providers.py`.
+  - Added `agy-bridge batch {submit,status,fetch,cancel}` (`src/agy_bridge/workflows/batch.py`) with mandatory pre-upload Layer-A DLP (`block|redact`, fail-closed on uninspectable binary blobs), `0o600` job manifests and outputs, explicit non-TEE disclosure, and distinct batch billing/cancellation semantics separate from `GatewayProxy` `SpendFuse`.
+  - Added sanitized `agy-bridge eval decisions` (`src/agy_bridge/workflows/decisions_eval.py`, non-TEE `Watch`-status clustering eval; never replaces Layer-B TEE `privacy-filter` or authorization gates).
+- **Track 3 — Cloud Run Serverless GPU vLLM Peer (`B-12`):**
+  - Added `agy-bridge cloudrun {plan,deploy,status,probe,retire}` (`src/agy_bridge/peers/cloudrun.py`) with zero-resource `plan`, confirm-gated `deploy` / `retire`, strict `external` / non-TEE labeling, honest `unknown` pricing (`--max-instances` is not a hard USD cap), IAM negative-auth verification (`401`/`403`), cold-start/TTFT + tool-calling probing, and live L4 hardening (startup probe, eager mode, `gcloud` flag validation).
+- **Track 4 — Agent Interoperability, Server-Side MCP Auth & `Watch`-Status HTTP MCP (`B-17`):**
+  - Added isolated optional extras `[sdk]` (`google-antigravity>=0.1.0`) and `[adk]` (`google-adk>=1.0.0`) in `pyproject.toml` (`dependencies = []` preserved).
+  - Added read-only sanitized A2A v0.3.0 Agent Card export & validation: `agy-bridge a2a {export,validate}` (`src/agy_bridge/workflows/a2a.py`).
+  - Added zero-import-overhead optional SDK/ADK router adapter: `agy-bridge adapter {status,snippet}` (`src/agy_bridge/adapters/sdk_router.py`).
+  - Added server-side MCP capability and caller-role authorization in `src/agy_bridge/workflows/mcp_server.py` (`--allow-tools`, `--caller-role host|external`; returns `-32003` blocking app-only `ui_*` tools and `ui://` resources on external callers).
+  - Added `Watch`-status opt-in Streamable HTTP MCP transport (`src/agy_bridge/workflows/mcp_http.py`, `--transport http --allow-http-mcp`, dedicated `>=32`-char bearer token, loopback/LAN-opt-in bind guard, `Host`/`Origin` checks, `Mcp-Session-Id` lifecycle; refuses `--enable-ui`).
+
+### Compatibility and safeguards
+
+`pyproject.toml` keeps `dependencies = []` (Python 3.10+ stdlib only). `stdio` remains the default local-only MCP transport; Streamable HTTP MCP is strictly opt-in and never enabled by default. Non-TEE services (Gemini Batch, Cloud Run GPU, Decisions API) retain explicit non-TEE labeling and honest `unknown` pricing (never coerced to `$0.00`). `src/agy_bridge/resources/assistant.html` is unchanged. Track 5 (`B-04` hardware-attested verification contracts) remains deferred to `v2.7.1`/`v2.8` while NEAR AI's chained model-to-Gateway proof and production ITA policy contract remain open upstream.
+
+### Release verification
+
+- Full pytest suite: `.venv/bin/python -m pytest -q` → `510 passed, 1 skipped, 27 subtests passed in 49.01s`.
+- Stdlib compilation (`py_compile`) and shell script syntax (`bash -n` on `bin/nearai-*` and `examples/*.sh`): exit `0`.
+- Isolated wheel `dist-test` (`antigravity_bridge-2.7.0-py3-none-any.whl`): `agy-bridge --version` / `nearai-agy --version` → `nearai_agy.py 2.7.0`, `10` shipped/seeded profiles, `5` packaged `ui://` HTML resources verified via `mcp-serve --enable-ui`, `compat_snapshot.json` SHA-256 integrity (`7` models, `freshness: current`), `a2a export --json` (`version: 2.7.0`), `adapter status --json` (`core_dependencies: []`), `ui setup|status|uninstall` (`plugin.json` version `2.7.0`), and `bridge-council` Marketplace build/validate (`valid: true`, `errors: []`, `warnings: []`, `agy plugin validate --strict` passed).
+- Drift check: `git diff --exit-code -- src/agy_bridge/resources/assistant.html` → exit `0`.
+
 ## [2.6.0] - 2026-12-25
 
 > *Consolidates the `v2.4`, `v2.5`, and `v2.6` development milestones into the first tagged release after `v2.3.0`. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only; optional ML/SDK/Harbor/verifier/E2EE extras isolated).*
