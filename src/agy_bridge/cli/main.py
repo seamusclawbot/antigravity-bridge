@@ -3449,6 +3449,7 @@ def main(argv=None) -> int:
         DEFAULT_CLOUDRUN_IMAGE,
         DEFAULT_CLOUDRUN_PORT,
         DEFAULT_CLOUDRUN_REGION,
+        DEFAULT_CLOUDRUN_STARTUP_TIMEOUT_SECONDS,
         DEFAULT_CLOUDRUN_TIMEOUT_SECONDS,
         cmd_cloudrun,
     )
@@ -3480,6 +3481,10 @@ def main(argv=None) -> int:
     p_cr_plan.add_argument("--request-timeout", dest="request_timeout", type=int, default=DEFAULT_CLOUDRUN_TIMEOUT_SECONDS, help=f"request timeout seconds (default: {DEFAULT_CLOUDRUN_TIMEOUT_SECONDS})")
     p_cr_plan.add_argument("--hf-secret", dest="hf_secret", default=None, help="GCP Secret Manager ref (e.g. hf-token:latest; raw tokens rejected)")
     p_cr_plan.add_argument("--tool-call-parser", dest="tool_call_parser", default=None, help="optional vLLM --tool-call-parser name")
+    p_cr_plan.add_argument("--gpu-zonal-redundancy", dest="gpu_zonal_redundancy", action=argparse.BooleanOptionalAction, default=False, help="enable GPU zonal redundancy (default: false for lower cost and self-serve quota)")
+    p_cr_plan.add_argument("--max-model-len", dest="max_model_len", type=int, default=None, help="optional vLLM --max-model-len (256..131072)")
+    p_cr_plan.add_argument("--startup-timeout", dest="startup_timeout", type=int, default=DEFAULT_CLOUDRUN_STARTUP_TIMEOUT_SECONDS, help=f"startup probe window in seconds (60..1800, default: {DEFAULT_CLOUDRUN_STARTUP_TIMEOUT_SECONDS})")
+    p_cr_plan.add_argument("--enforce-eager", dest="enforce_eager", action=argparse.BooleanOptionalAction, default=False, help="pass --enforce-eager to vLLM to skip CUDA graph/compile warmup on cold starts")
     p_cr_plan.add_argument("--tee-only", dest="tee_only", action="store_true", help="enforce TEE-only policy (always rejects non-TEE Cloud Run GPUs)")
     p_cr_plan.add_argument("--out", default=None, help="write plan JSON atomically (mode 0600)")
     p_cr_plan.add_argument("--json", dest="json_out", action="store_true", help="emit plan JSON")
@@ -3506,6 +3511,11 @@ def main(argv=None) -> int:
     p_cr_deploy.add_argument("--request-timeout", dest="request_timeout", type=int, default=DEFAULT_CLOUDRUN_TIMEOUT_SECONDS, help=f"request timeout seconds (default: {DEFAULT_CLOUDRUN_TIMEOUT_SECONDS})")
     p_cr_deploy.add_argument("--hf-secret", dest="hf_secret", default=None, help="GCP Secret Manager ref (e.g. hf-token:latest)")
     p_cr_deploy.add_argument("--tool-call-parser", dest="tool_call_parser", default=None, help="optional vLLM --tool-call-parser name")
+    p_cr_deploy.add_argument("--gpu-zonal-redundancy", dest="gpu_zonal_redundancy", action=argparse.BooleanOptionalAction, default=False, help="enable GPU zonal redundancy (default: false)")
+    p_cr_deploy.add_argument("--max-model-len", dest="max_model_len", type=int, default=None, help="optional vLLM --max-model-len (256..131072)")
+    p_cr_deploy.add_argument("--startup-timeout", dest="startup_timeout", type=int, default=DEFAULT_CLOUDRUN_STARTUP_TIMEOUT_SECONDS, help=f"startup probe window in seconds (60..1800, default: {DEFAULT_CLOUDRUN_STARTUP_TIMEOUT_SECONDS})")
+    p_cr_deploy.add_argument("--enforce-eager", dest="enforce_eager", action=argparse.BooleanOptionalAction, default=False, help="pass --enforce-eager to vLLM")
+    p_cr_deploy.add_argument("--account", default=None, help="optional gcloud --account override at runtime (never persisted)")
     p_cr_deploy.add_argument("--tee-only", dest="tee_only", action="store_true", help="enforce TEE-only policy (always rejects non-TEE Cloud Run GPUs)")
     p_cr_deploy.add_argument("--confirm-service", dest="confirm_service", default=None, help="exact service name required to confirm live provisioning")
     p_cr_deploy.add_argument("--state-dir", dest="state_dir", default=None, help="override local 0600 Cloud Run manifest directory")
@@ -3521,6 +3531,7 @@ def main(argv=None) -> int:
     p_cr_status.add_argument("--service", default=None, help="Cloud Run service name (omit to list local manifests)")
     p_cr_status.add_argument("--project", default=None, help="GCP project ID override")
     p_cr_status.add_argument("--region", default=None, help="GCP region override")
+    p_cr_status.add_argument("--account", default=None, help="optional gcloud --account override at runtime (never persisted)")
     p_cr_status.add_argument("--state-dir", dest="state_dir", default=None, help="override local 0600 Cloud Run manifest directory")
     p_cr_status.add_argument("--timeout", type=float, default=30.0, help="gcloud describe timeout in seconds (default: 30)")
     p_cr_status.add_argument("--json", dest="json_out", action="store_true", help="emit status JSON")
@@ -3536,6 +3547,7 @@ def main(argv=None) -> int:
     p_cr_probe.add_argument("--model", default=None, help="served model ID (defaults to local manifest)")
     p_cr_probe.add_argument("--project", default=None, help="GCP project ID override")
     p_cr_probe.add_argument("--region", default=None, help="GCP region override")
+    p_cr_probe.add_argument("--account", default=None, help="optional gcloud --account override at runtime (never persisted)")
     p_cr_probe.add_argument("--register", action="store_true", help="register route locally only if all probes pass")
     p_cr_probe.add_argument("--require-tool-calls", dest="require_tool_calls", action=argparse.BooleanOptionalAction, default=True, help="require tool-calling probe to pass (default: true)")
     p_cr_probe.add_argument("--profile-out", dest="profile_out", default=None, help="write verified route descriptor JSON (mode 0600)")
@@ -3552,6 +3564,7 @@ def main(argv=None) -> int:
     p_cr_retire.add_argument("--service", required=True, help="Cloud Run service name")
     p_cr_retire.add_argument("--project", default=None, help="GCP project ID override")
     p_cr_retire.add_argument("--region", default=None, help="GCP region override")
+    p_cr_retire.add_argument("--account", default=None, help="optional gcloud --account override at runtime (never persisted)")
     p_cr_retire.add_argument("--confirm-service", dest="confirm_service", default=None, help="exact service name required to confirm deletion")
     p_cr_retire.add_argument("--state-dir", dest="state_dir", default=None, help="override local 0600 Cloud Run manifest directory")
     p_cr_retire.add_argument("--timeout", type=float, default=120.0, help="gcloud delete timeout in seconds (default: 120)")

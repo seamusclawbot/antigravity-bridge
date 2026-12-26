@@ -63,6 +63,7 @@ DEFAULT_CLOUDRUN_IMAGE = "vllm/vllm-openai:latest"
 DEFAULT_CLOUDRUN_PORT = 8000
 DEFAULT_CLOUDRUN_CONCURRENCY = 16
 DEFAULT_CLOUDRUN_TIMEOUT_SECONDS = 300
+DEFAULT_CLOUDRUN_STARTUP_TIMEOUT_SECONDS = 600
 MAX_PLAN_FILE_BYTES = 1 * 1024 * 1024  # 1 MiB
 MAX_PROBE_RESPONSE_BYTES = 2 * 1024 * 1024  # 2 MiB
 
@@ -119,6 +120,7 @@ _IMAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/@:-]{1,255}$")
 _MEMORY_RE = re.compile(r"^([0-9]+)(Gi|Mi)$")
 _HF_SECRET_REF_RE = re.compile(r"^[A-Za-z0-9_-]{1,255}:(?:latest|[0-9]{1,10})$")
 _TOOL_PARSER_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+_GCP_ACCOUNT_RE = re.compile(r"^[A-Za-z0-9._%+-]{1,128}@[A-Za-z0-9.-]{1,128}\.[A-Za-z]{2,24}$")
 _UNSAFE_CHARS_RE = re.compile(r"""["'`$;|\\]""")
 
 _REGISTERED_ROUTES_FILENAME = "registered_routes.json"
@@ -314,6 +316,17 @@ def _validate_tool_call_parser(parser: str | None) -> str | None:
     return cleaned
 
 
+def validate_gcp_account(account: str | None) -> str | None:
+    if account is None:
+        return None
+    cleaned = str(account).strip()
+    if not cleaned:
+        return None
+    if _has_control_or_unsafe(cleaned) or not _GCP_ACCOUNT_RE.match(cleaned):
+        raise ValueError(f"Invalid GCP --account value: {account!r}")
+    return cleaned
+
+
 def _default_cli_runner(argv: list[str], timeout: float) -> tuple[int, str, str]:
     if not argv or not isinstance(argv, list):
         raise ValueError("CLI command must be a non-empty argument list")
@@ -497,6 +510,10 @@ def build_cloudrun_plan(
     timeout_seconds: int = DEFAULT_CLOUDRUN_TIMEOUT_SECONDS,
     hf_secret: str | None = None,
     tool_call_parser: str | None = None,
+    gpu_zonal_redundancy: bool = False,
+    max_model_len: int | None = None,
+    startup_timeout_seconds: int = DEFAULT_CLOUDRUN_STARTUP_TIMEOUT_SECONDS,
+    enforce_eager: bool = False,
     tee_only: bool = False,
     out_path: str | Path | None = None,
 ) -> dict[str, Any]:
@@ -505,6 +522,14 @@ def build_cloudrun_plan(
         raise ValueError(
             "Refusing Cloud Run GPU plan with --tee-only: standard Cloud Run GPUs are "
             "external / non-TEE cloud infrastructure."
+        )
+    if not isinstance(gpu_zonal_redundancy, bool):
+        raise ValueError(
+            f"gpu_zonal_redundancy must be a boolean, got {type(gpu_zonal_redundancy).__name__}"
+        )
+    if not isinstance(enforce_eager, bool):
+        raise ValueError(
+            f"enforce_eager must be a boolean, got {type(enforce_eager).__name__}"
         )
 
     v_project = validate_project_id(project)
@@ -532,8 +557,21 @@ def build_cloudrun_plan(
     v_concurrency = _validate_positive_int(concurrency, "concurrency", min_value=1, max_value=1000)
     v_port = _validate_positive_int(port, "port", min_value=1, max_value=65535)
     v_timeout = _validate_positive_int(timeout_seconds, "timeout_seconds", min_value=10, max_value=3600)
+    v_startup_timeout = _validate_positive_int(
+        startup_timeout_seconds, "startup_timeout_seconds", min_value=60, max_value=1800
+    )
+    failure_threshold = max(1, (v_startup_timeout - 15) // 10)
+    startup_probe_spec = (
+        f"tcpSocket.port={v_port},initialDelaySeconds=15,"
+        f"periodSeconds=10,timeoutSeconds=5,failureThreshold={failure_threshold}"
+    )
     v_hf_secret = validate_hf_secret_ref(hf_secret)
     v_parser = _validate_tool_call_parser(tool_call_parser)
+    v_max_model_len = (
+        _validate_positive_int(max_model_len, "max_model_len", min_value=256, max_value=131072)
+        if max_model_len is not None
+        else None
+    )
 
     vllm_args = [
         "--model",
@@ -544,6 +582,10 @@ def build_cloudrun_plan(
     ]
     if v_parser:
         vllm_args.extend(["--tool-call-parser", v_parser])
+    if v_max_model_len is not None:
+        vllm_args.extend(["--max-model-len", str(v_max_model_len)])
+    if enforce_eager:
+        vllm_args.append("--enforce-eager")
 
     gcloud_deploy_argv = [
         "gcloud",
@@ -556,17 +598,20 @@ def build_cloudrun_plan(
         "--no-allow-unauthenticated",
         "--gpu=1",
         f"--gpu-type={v_gpu}",
+        "--gpu-zonal-redundancy" if gpu_zonal_redundancy else "--no-gpu-zonal-redundancy",
         "--no-cpu-throttling",
         f"--min-instances={v_min_inst}",
         f"--max-instances={v_max_inst}",
         f"--concurrency={v_concurrency}",
         f"--port={v_port}",
         f"--timeout={v_timeout}s",
+        f"--startup-probe={startup_probe_spec}",
         f"--cpu={v_cpu}",
         f"--memory={v_memory}",
         "--labels=managed-by=agy-bridge,agy-bridge-trust=external-non-tee",
         f"--args={','.join(vllm_args)}",
         "--format=json",
+        "--quiet",
     ]
     if v_hf_secret:
         gcloud_deploy_argv.append(f"--set-secrets=HF_TOKEN={v_hf_secret}")
@@ -580,6 +625,7 @@ def build_cloudrun_plan(
         f"--project={v_project}",
         f"--region={v_region}",
         "--format=json",
+        "--quiet",
     ]
     gcloud_retire_argv = [
         "gcloud",
@@ -610,6 +656,7 @@ def build_cloudrun_plan(
         "model_id": v_model,
         "region": v_region,
         "gpu_type": v_gpu,
+        "gpu_zonal_redundancy": gpu_zonal_redundancy,
         "image": v_image,
         "cpu": v_cpu,
         "memory": v_memory,
@@ -618,8 +665,11 @@ def build_cloudrun_plan(
         "concurrency": v_concurrency,
         "port": v_port,
         "timeout_seconds": v_timeout,
+        "startup_timeout_seconds": v_startup_timeout,
+        "enforce_eager": enforce_eager,
         "hf_secret": v_hf_secret,
         "tool_call_parser": v_parser,
+        "max_model_len": v_max_model_len,
     }
     plan_sha256 = _canonical_json_sha256(spec)
 
@@ -699,6 +749,11 @@ def deploy_cloudrun(
     timeout_seconds: int = DEFAULT_CLOUDRUN_TIMEOUT_SECONDS,
     hf_secret: str | None = None,
     tool_call_parser: str | None = None,
+    gpu_zonal_redundancy: bool = False,
+    max_model_len: int | None = None,
+    startup_timeout_seconds: int = DEFAULT_CLOUDRUN_STARTUP_TIMEOUT_SECONDS,
+    enforce_eager: bool = False,
+    account: str | None = None,
     tee_only: bool = False,
     state_dir: str | Path | None = None,
     timeout: float = 600.0,
@@ -710,6 +765,7 @@ def deploy_cloudrun(
             "Refusing Cloud Run GPU deploy with --tee-only: standard Cloud Run GPUs are "
             "external / non-TEE cloud infrastructure."
         )
+    v_account = validate_gcp_account(account)
 
     if plan_path is not None:
         loaded = _read_regular_json(
@@ -745,6 +801,10 @@ def deploy_cloudrun(
             timeout_seconds=spec.get("timeout_seconds", DEFAULT_CLOUDRUN_TIMEOUT_SECONDS),
             hf_secret=spec.get("hf_secret"),
             tool_call_parser=spec.get("tool_call_parser"),
+            gpu_zonal_redundancy=spec.get("gpu_zonal_redundancy", False),
+            max_model_len=spec.get("max_model_len"),
+            startup_timeout_seconds=spec.get("startup_timeout_seconds", DEFAULT_CLOUDRUN_STARTUP_TIMEOUT_SECONDS),
+            enforce_eager=spec.get("enforce_eager", False),
             tee_only=False,
         )
     else:
@@ -766,6 +826,10 @@ def deploy_cloudrun(
             timeout_seconds=timeout_seconds,
             hf_secret=hf_secret,
             tool_call_parser=tool_call_parser,
+            gpu_zonal_redundancy=gpu_zonal_redundancy,
+            max_model_len=max_model_len,
+            startup_timeout_seconds=startup_timeout_seconds,
+            enforce_eager=enforce_eager,
             tee_only=False,
         )
 
@@ -778,8 +842,11 @@ def deploy_cloudrun(
         )
 
     sdir = _resolve_state_dir(state_dir)
+    deploy_argv = list(plan["gcloud_deploy_argv"])
+    if v_account:
+        deploy_argv.append(f"--account={v_account}")
     runner = cli_runner or _default_cli_runner
-    rc, stdout, stderr = runner(list(plan["gcloud_deploy_argv"]), float(timeout))
+    rc, stdout, stderr = runner(deploy_argv, float(timeout))
     if rc != 0:
         detail = _scrub_text(stderr or stdout, limit=400)
         raise RuntimeError(f"gcloud run deploy failed (exit {rc}): {detail}")
@@ -843,12 +910,14 @@ def status_cloudrun(
     service_name: str | None = None,
     project: str | None = None,
     region: str | None = None,
+    account: str | None = None,
     offline: bool = False,
     state_dir: str | Path | None = None,
     timeout: float = 30.0,
     cli_runner: CliRunner | None = None,
 ) -> dict[str, Any]:
     """Inspect local Cloud Run manifests and optionally query live ``gcloud run services describe``."""
+    v_account = validate_gcp_account(account)
     sdir = _resolve_state_dir(state_dir)
 
     if service_name is None:
@@ -899,7 +968,10 @@ def status_cloudrun(
         f"--project={eff_project}",
         f"--region={eff_region}",
         "--format=json",
+        "--quiet",
     ]
+    if v_account:
+        argv.append(f"--account={v_account}")
     runner = cli_runner or _default_cli_runner
     rc, stdout, stderr = runner(argv, float(timeout))
     if rc != 0:
@@ -969,6 +1041,7 @@ def status_cloudrun(
 def _get_identity_token(
     *,
     identity_token: str | None,
+    account: str | None = None,
     cli_runner: CliRunner,
     timeout: float,
 ) -> str:
@@ -977,7 +1050,10 @@ def _get_identity_token(
         if not token:
             raise ValueError("identity_token must be non-empty")
         return token
-    rc, stdout, stderr = cli_runner(["gcloud", "auth", "print-identity-token"], float(timeout))
+    argv = ["gcloud", "auth", "print-identity-token"]
+    if account:
+        argv.append(f"--account={account}")
+    rc, stdout, stderr = cli_runner(argv, float(timeout))
     if rc != 0:
         raise RuntimeError(
             f"Failed to obtain gcloud identity token (exit {rc}): {_scrub_text(stderr or stdout, limit=300)}"
@@ -1017,6 +1093,7 @@ def probe_cloudrun(
     model_id: str | None = None,
     project: str | None = None,
     region: str | None = None,
+    account: str | None = None,
     register: bool = False,
     require_tool_calls: bool = True,
     profile_out: str | Path | None = None,
@@ -1027,6 +1104,7 @@ def probe_cloudrun(
     http_transport: HttpTransport | None = None,
 ) -> dict[str, Any]:
     """Run IAM negative-auth, cold-start/TTFT, and tool-calling probes before registration."""
+    v_account = validate_gcp_account(account)
     v_service = validate_service_name(service_name)
     sdir = _resolve_state_dir(state_dir)
     manifest = _load_manifest(sdir, v_service)
@@ -1089,6 +1167,7 @@ def probe_cloudrun(
     # Stage 2: Authenticated /v1/models + cold-start/TTFT /v1/chat/completions.
     token = _get_identity_token(
         identity_token=identity_token,
+        account=v_account,
         cli_runner=runner,
         timeout=min(float(timeout), 30.0),
     )
@@ -1285,11 +1364,13 @@ def retire_cloudrun(
     confirm_service: str | None = None,
     project: str | None = None,
     region: str | None = None,
+    account: str | None = None,
     state_dir: str | Path | None = None,
     timeout: float = 120.0,
     cli_runner: CliRunner | None = None,
 ) -> dict[str, Any]:
     """Delete a Cloud Run GPU service after explicit confirmation and verify NOT_FOUND."""
+    v_account = validate_gcp_account(account)
     v_service = validate_service_name(service_name)
     confirm = (confirm_service or "").strip()
     if not confirm or not hmac.compare_digest(confirm, v_service):
@@ -1314,6 +1395,8 @@ def retire_cloudrun(
         f"--region={eff_region}",
         "--quiet",
     ]
+    if v_account:
+        delete_argv.append(f"--account={v_account}")
     del_rc, del_out, del_err = runner(delete_argv, float(timeout))
     if del_rc != 0:
         raise RuntimeError(
@@ -1330,7 +1413,10 @@ def retire_cloudrun(
         f"--project={eff_project}",
         f"--region={eff_region}",
         "--format=json",
+        "--quiet",
     ]
+    if v_account:
+        describe_argv.append(f"--account={v_account}")
     chk_rc, chk_out, chk_err = runner(describe_argv, min(float(timeout), 30.0))
     verified_deleted = chk_rc != 0 and _is_not_found_output(chk_out, chk_err)
 
@@ -1410,6 +1496,10 @@ def cmd_cloudrun(args) -> int:
                 timeout_seconds=getattr(args, "request_timeout", DEFAULT_CLOUDRUN_TIMEOUT_SECONDS),
                 hf_secret=getattr(args, "hf_secret", None),
                 tool_call_parser=getattr(args, "tool_call_parser", None),
+                gpu_zonal_redundancy=bool(getattr(args, "gpu_zonal_redundancy", False)),
+                max_model_len=getattr(args, "max_model_len", None),
+                startup_timeout_seconds=getattr(args, "startup_timeout", DEFAULT_CLOUDRUN_STARTUP_TIMEOUT_SECONDS),
+                enforce_eager=bool(getattr(args, "enforce_eager", False)),
                 tee_only=bool(getattr(args, "tee_only", False)),
                 out_path=getattr(args, "out", None),
             )
@@ -1445,6 +1535,11 @@ def cmd_cloudrun(args) -> int:
                 timeout_seconds=getattr(args, "request_timeout", DEFAULT_CLOUDRUN_TIMEOUT_SECONDS),
                 hf_secret=getattr(args, "hf_secret", None),
                 tool_call_parser=getattr(args, "tool_call_parser", None),
+                gpu_zonal_redundancy=bool(getattr(args, "gpu_zonal_redundancy", False)),
+                max_model_len=getattr(args, "max_model_len", None),
+                startup_timeout_seconds=getattr(args, "startup_timeout", DEFAULT_CLOUDRUN_STARTUP_TIMEOUT_SECONDS),
+                enforce_eager=bool(getattr(args, "enforce_eager", False)),
+                account=getattr(args, "account", None),
                 tee_only=bool(getattr(args, "tee_only", False)),
                 state_dir=getattr(args, "state_dir", None),
                 timeout=float(getattr(args, "timeout", 600.0)),
@@ -1462,6 +1557,7 @@ def cmd_cloudrun(args) -> int:
                 service_name=getattr(args, "service", None),
                 project=getattr(args, "project", None),
                 region=getattr(args, "region", None),
+                account=getattr(args, "account", None),
                 offline=bool(getattr(args, "offline", False)),
                 state_dir=getattr(args, "state_dir", None),
                 timeout=float(getattr(args, "timeout", 30.0)),
@@ -1488,6 +1584,7 @@ def cmd_cloudrun(args) -> int:
                 model_id=getattr(args, "model", None),
                 project=getattr(args, "project", None),
                 region=getattr(args, "region", None),
+                account=getattr(args, "account", None),
                 register=bool(getattr(args, "register", False)),
                 require_tool_calls=bool(getattr(args, "require_tool_calls", True)),
                 profile_out=getattr(args, "profile_out", None),
@@ -1513,6 +1610,7 @@ def cmd_cloudrun(args) -> int:
                 confirm_service=getattr(args, "confirm_service", None),
                 project=getattr(args, "project", None),
                 region=getattr(args, "region", None),
+                account=getattr(args, "account", None),
                 state_dir=getattr(args, "state_dir", None),
                 timeout=float(getattr(args, "timeout", 120.0)),
             )

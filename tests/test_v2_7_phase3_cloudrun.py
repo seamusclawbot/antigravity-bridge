@@ -89,6 +89,15 @@ class TestV27Phase3CloudRun(unittest.TestCase):
             self.assertEqual(plan["trust"]["eligibility"], "ineligible")
             self.assertEqual(plan["trust"]["attestation"], "unchecked")
             self.assertIn("--no-allow-unauthenticated", plan["gcloud_deploy_argv"])
+            self.assertIn("--no-gpu-zonal-redundancy", plan["gcloud_deploy_argv"])
+            self.assertIn(
+                "--startup-probe=tcpSocket.port=8000,initialDelaySeconds=15,periodSeconds=10,timeoutSeconds=5,failureThreshold=58",
+                plan["gcloud_deploy_argv"],
+            )
+            default_args = next(a for a in plan["gcloud_deploy_argv"] if a.startswith("--args="))
+            self.assertNotIn("--enforce-eager", default_args)
+            self.assertIn("--quiet", plan["gcloud_deploy_argv"])
+            self.assertIn("--quiet", plan["gcloud_status_argv"])
             self.assertIn("--min-instances=0", plan["gcloud_deploy_argv"])
             self.assertIn("--max-instances=1", plan["gcloud_deploy_argv"])
             self.assertIn("--set-secrets=HF_TOKEN=hf-token:latest", plan["gcloud_deploy_argv"])
@@ -106,10 +115,93 @@ class TestV27Phase3CloudRun(unittest.TestCase):
                 min_instances=1,
                 max_instances=2,
                 region="northamerica-northeast2",
+                gpu_zonal_redundancy=True,
+                max_model_len=4096,
+                startup_timeout_seconds=900,
+                enforce_eager=True,
             )
+            self.assertIn("--gpu-zonal-redundancy", warm["gcloud_deploy_argv"])
+            self.assertIn(
+                "--startup-probe=tcpSocket.port=8000,initialDelaySeconds=15,periodSeconds=10,timeoutSeconds=5,failureThreshold=88",
+                warm["gcloud_deploy_argv"],
+            )
+            args_flag = next(a for a in warm["gcloud_deploy_argv"] if a.startswith("--args="))
+            self.assertIn("--max-model-len,4096", args_flag)
+            self.assertIn("--enforce-eager", args_flag)
             self.assertFalse(warm["scale_to_zero"])
             self.assertTrue(any("CONTINUOUS BILLING" in w for w in warm["warnings"]))
             self.assertTrue(any("REGION ADVISORY" in w for w in warm["warnings"]))
+
+    def test_account_validation_and_runtime_forwarding_without_persistence(self) -> None:
+        acct = "ops@example.invalid"
+        self.assertEqual(cr.validate_gcp_account(acct), acct)
+        for bad in ("not-an-email", "a@b", "ops@example.invalid;rm", "ops@ex ample.invalid"):
+            with self.subTest(bad_account=bad):
+                with self.assertRaises(ValueError):
+                    cr.validate_gcp_account(bad)
+
+        token = _synthetic_id_token()
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            state_dir = td / "state"
+            plan_path = td / "plan.json"
+            cr.build_cloudrun_plan(
+                project=SYNTH_PROJECT,
+                model_id=SYNTH_MODEL,
+                service_name=SYNTH_SERVICE,
+                max_model_len=4096,
+                out_path=plan_path,
+            )
+            self.assertNotIn(acct, plan_path.read_text(encoding="utf-8"))
+
+            deploy_runner = _RecordingCliRunner([(0, json.dumps({"status": {"url": SYNTH_URL}}), "")])
+            cr.deploy_cloudrun(
+                plan_path=plan_path,
+                account=acct,
+                confirm_service=SYNTH_SERVICE,
+                state_dir=state_dir,
+                cli_runner=deploy_runner,
+            )
+            self.assertIn(f"--account={acct}", deploy_runner.calls[0][0])
+
+            status_runner = _RecordingCliRunner([(0, json.dumps({"status": {"url": SYNTH_URL}}), "")])
+            cr.status_cloudrun(service_name=SYNTH_SERVICE, account=acct, state_dir=state_dir, cli_runner=status_runner)
+            self.assertIn(f"--account={acct}", status_runner.calls[0][0])
+            self.assertIn("--quiet", status_runner.calls[0][0])
+
+            probe_runner = _RecordingCliRunner([(0, token + "\n", "")])
+            cr.probe_cloudrun(
+                service_name=SYNTH_SERVICE,
+                account=acct,
+                register=True,
+                state_dir=state_dir,
+                cli_runner=probe_runner,
+                http_transport=_RecordingHttpTransport([
+                    (403, b""),
+                    (200, {"data": [{"id": SYNTH_MODEL}]}),
+                    (200, {"choices": [{"message": {"content": "OK"}}]}),
+                    (200, {"choices": [{"message": {"tool_calls": [{"function": {"name": "get_bridge_ping"}}]}}]}),
+                ]),
+            )
+            self.assertIn(f"--account={acct}", probe_runner.calls[0][0])
+            routes_text = (state_dir / "registered_routes.json").read_text(encoding="utf-8")
+            self.assertNotIn(acct, routes_text)
+
+            retire_runner = _RecordingCliRunner([
+                (0, "", ""),
+                (1, "", "NOT_FOUND"),
+            ])
+            res = cr.retire_cloudrun(
+                service_name=SYNTH_SERVICE,
+                account=acct,
+                confirm_service=SYNTH_SERVICE,
+                state_dir=state_dir,
+                cli_runner=retire_runner,
+            )
+            self.assertTrue(res["verified_deleted"])
+            self.assertIn(f"--account={acct}", retire_runner.calls[0][0])
+            self.assertIn(f"--account={acct}", retire_runner.calls[1][0])
+            self.assertIn("--quiet", retire_runner.calls[1][0])
 
     def test_plan_fail_closed_validation(self) -> None:
         with self.assertRaises(ValueError) as ctx_tee:
@@ -129,6 +221,8 @@ class TestV27Phase3CloudRun(unittest.TestCase):
             dict(hf_secret=_synthetic_hf_token()),
             dict(hf_secret="plain-no-version"),
             dict(tool_call_parser="bad;parser"),
+            dict(startup_timeout_seconds=30),
+            dict(startup_timeout_seconds=3600),
         ]
         for kwargs in bad_cases:
             with self.subTest(kwargs=kwargs):
