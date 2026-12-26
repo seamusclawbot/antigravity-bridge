@@ -1885,6 +1885,28 @@ def main(argv=None) -> int:
     p_mcp.add_argument("--ui-html", help="override Assistant HTML resource")
     p_mcp.add_argument("--untrusted-workspace", dest="untrusted_workspace", action="store_true",
                        help="block git diff execution and outside-cwd paths in council_review")
+    p_mcp.add_argument("--allow-tools", dest="allow_tools", default=None,
+                       help="comma-separated server-side allowlist of exposed MCP tool names")
+    p_mcp.add_argument("--caller-role", dest="caller_role", choices=["host", "external"], default=None,
+                       help="server-side caller role (default: host on stdio, external on http; external blocks app-only UI tools)")
+    p_mcp.add_argument("--transport", choices=["stdio", "http"], default="stdio",
+                       help="MCP transport: stdio (default, local-only) or Watch-status opt-in http")
+    p_mcp.add_argument("--allow-http-mcp", dest="allow_http_mcp", action="store_true",
+                       help="explicit opt-in required to run Watch-status --transport http")
+    p_mcp.add_argument("--http-host", dest="http_host", default="127.0.0.1",
+                       help="bind address for --transport http (default: 127.0.0.1; no 0.0.0.0/::)")
+    p_mcp.add_argument("--http-port", dest="http_port", type=int, default=8765,
+                       help="TCP port for --transport http (default: 8765)")
+    p_mcp.add_argument("--allow-http-lan", dest="allow_http_lan", action="store_true",
+                       help="opt-in: allow RFC1918 LAN or Tailnet CGNAT bind IP for --transport http")
+    p_mcp.add_argument("--http-auth-token-env", dest="http_auth_token_env", default=None,
+                       help="env var holding a dedicated >=32-char Bridge bearer token for --transport http")
+    p_mcp.add_argument("--http-auth-token-file", dest="http_auth_token_file", default=None,
+                       help="mode-0600 file holding a dedicated >=32-char Bridge bearer token for --transport http")
+    p_mcp.add_argument("--ephemeral-http-token", dest="ephemeral_http_token", action="store_true",
+                       help="generate a fresh in-memory >=32-char bearer token for --transport http")
+    p_mcp.add_argument("--ephemeral-token-file", dest="ephemeral_token_file", default=None,
+                       help="optional mode-0600 path to save generated ephemeral HTTP MCP bearer token")
     p_mcp.set_defaults(func=cmd_mcp_serve)
 
     p_vision = sub.add_parser(
@@ -3571,6 +3593,86 @@ def main(argv=None) -> int:
     p_cr_retire.add_argument("--json", dest="json_out", action="store_true", help="emit retire report JSON")
     p_cr_retire.set_defaults(func=cmd_cloudrun)
 
+    # ------------------------------------------------------------------
+    # a2a (v2.7 Phase 4 — Track 4: read-only A2A Agent Card export/validate)
+    # ------------------------------------------------------------------
+    from agy_bridge.workflows.a2a import cmd_a2a
+
+    p_a2a = sub.add_parser(
+        "a2a",
+        parents=[common],
+        help="export and validate sanitized read-only A2A Agent Cards (export, validate)",
+    )
+    a2a_sub = p_a2a.add_subparsers(dest="a2a_command")
+
+    p_a2a_exp = a2a_sub.add_parser(
+        "export",
+        parents=[common],
+        help="export a sanitized read-only A2A Agent Card describing scoped Bridge capabilities",
+    )
+    p_a2a_exp.add_argument("--out", default=None, help="write mode-0600 JSON card to path")
+    p_a2a_exp.add_argument("--name", default="Antigravity Bridge", help="Agent Card display name")
+    p_a2a_exp.add_argument(
+        "--description",
+        default="Scoped multi-provider AI governance, two-layer DLP filtering, evidence-only TEE attestation preflight, and multi-model council review.",
+        help="Agent Card description",
+    )
+    p_a2a_exp.add_argument("--transport", choices=["stdio", "http"], default="stdio", help="transport declared in card (default: stdio)")
+    p_a2a_exp.add_argument("--url", default=None, help="endpoint URL override (must match transport scheme; no credentials)")
+    p_a2a_exp.add_argument("--skills", default=None, help="comma-separated allowlist of skill IDs to export")
+    p_a2a_exp.add_argument("--enable-swarm-tools", dest="enable_swarm_tools", action="store_true", help="include quota_status and semantic_search skills")
+    p_a2a_exp.add_argument("--enable-ui", dest="enable_ui", action="store_true", help="include server-side UI visibility hint note")
+    p_a2a_exp.add_argument("--profile", default=None, help="include sanitized virtual_router skill summary for profile")
+    p_a2a_exp.add_argument("--json", dest="json_out", action="store_true", help="emit JSON to stdout even with --out")
+    p_a2a_exp.set_defaults(func=cmd_a2a)
+
+    p_a2a_val = a2a_sub.add_parser(
+        "validate",
+        parents=[common],
+        help="validate an A2A Agent Card JSON file for schema, HTTP auth, and secret hygiene",
+    )
+    p_a2a_val.add_argument("path", help="path to A2A Agent Card JSON file")
+    p_a2a_val.add_argument("--json", dest="json_out", action="store_true", help="emit validation report JSON")
+    p_a2a_val.set_defaults(func=cmd_a2a)
+
+    # ------------------------------------------------------------------
+    # adapter (v2.7 Phase 4 — Track 4: optional SDK/ADK router adapter)
+    # ------------------------------------------------------------------
+    from agy_bridge.adapters import cmd_adapter
+
+    p_adapter = sub.add_parser(
+        "adapter",
+        parents=[common],
+        help="inspect and emit snippets for optional google-antigravity SDK / google-adk adapters (status, snippet)",
+    )
+    adapter_sub = p_adapter.add_subparsers(dest="adapter_command")
+
+    p_adp_st = adapter_sub.add_parser(
+        "status",
+        parents=[common],
+        help="probe optional SDK/ADK availability without importing third-party packages",
+    )
+    p_adp_st.add_argument("--json", dest="json_out", action="store_true", help="emit JSON status")
+    p_adp_st.set_defaults(func=cmd_adapter)
+
+    p_adp_sn = adapter_sub.add_parser(
+        "snippet",
+        parents=[common],
+        help="emit sanitized Python integration snippet for sdk or adk",
+    )
+    p_adp_sn.add_argument("--target", choices=["sdk", "adk"], default="sdk", help="adapter target (default: sdk)")
+    p_adp_sn.add_argument("--profile", default=None, help="optional Bridge profile name for trust-policy checks")
+    p_adp_sn.add_argument("--model", default=None, help="optional model ID override")
+    p_adp_sn.add_argument("--base-url", dest="base_url", default=None, help="optional OpenAI-compatible router URL override")
+    p_adp_sn.add_argument("--tee-only", dest="tee_only", action="store_true", help="reject profiles containing non-TEE routes")
+    p_adp_sn.add_argument("--allow-unverified", dest="allow_unverified", action="store_true", help="allow attestation_required profiles after attest-evidence")
+    p_adp_sn.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow private LAN URLs in snippet")
+    p_adp_sn.add_argument("--enable-swarm-tools", dest="enable_swarm_tools", action="store_true", help="include --enable-swarm-tools in MCP config")
+    p_adp_sn.add_argument("--allow-tools", dest="allow_tools", default=None, help="comma-separated server-side MCP tool allowlist")
+    p_adp_sn.add_argument("--untrusted-workspace", dest="untrusted_workspace", action="store_true", help="include --untrusted-workspace in MCP config")
+    p_adp_sn.add_argument("--json", dest="json_out", action="store_true", help="emit structured spec and snippet JSON")
+    p_adp_sn.set_defaults(func=cmd_adapter)
+
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     run_passthrough_after_sep = None
     if raw_argv and raw_argv[0] == "run" and "--" in raw_argv:
@@ -3669,6 +3771,14 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "cloudrun" and not getattr(args, "cloudrun_command", None):
         p_cloudrun.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "a2a" and not getattr(args, "a2a_command", None):
+        p_a2a.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "adapter" and not getattr(args, "adapter_command", None):
+        p_adapter.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.

@@ -15,7 +15,7 @@ import sys
 import time
 import urllib.parse
 from pathlib import Path
-from typing import Any, Callable, TextIO
+from typing import Any, Callable, Iterable, TextIO
 
 from agy_bridge import __version__
 from agy_bridge.attestation.evidence import (
@@ -64,12 +64,39 @@ MAX_MCP_INDEX_BYTES = 50 * 1024 * 1024  # 50 MiB SQLite index cap
 MAX_MCP_INDEX_CHUNKS = 10_000
 MAX_MCP_SEARCH_RESPONSE_BYTES = 32 * 1024  # 32 KiB returned payload cap
 
-# JSON-RPC 2.0 standard error codes
+# JSON-RPC 2.0 standard error codes + Bridge server-side auth error code
 _ERR_PARSE = -32700
 _ERR_INVALID_REQUEST = -32600
 _ERR_METHOD_NOT_FOUND = -32601
 _ERR_INVALID_PARAMS = -32602
 _ERR_INTERNAL = -32603
+_ERR_UNAUTHORIZED = -32003
+
+VALID_CALLER_ROLES: frozenset[str] = frozenset({"host", "external"})
+
+
+def _is_app_only_tool(tool_def: dict[str, Any]) -> bool:
+    """Return True when a tool declares ``_meta.ui.visibility == ['app']``."""
+    meta = tool_def.get("_meta")
+    if not isinstance(meta, dict):
+        return False
+    ui_meta = meta.get("ui")
+    if not isinstance(ui_meta, dict):
+        return False
+    vis = ui_meta.get("visibility")
+    return isinstance(vis, list) and vis == ["app"]
+
+
+def _parse_allow_tools_csv(raw: str | Iterable[str] | None) -> frozenset[str] | None:
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        items = [part.strip() for part in raw.split(",") if part.strip()]
+    else:
+        items = [str(part).strip() for part in raw if str(part).strip()]
+    if not items:
+        raise ValueError("allowed_tools must contain at least one non-empty tool name")
+    return frozenset(items)
 
 
 class _InvalidParamsError(ValueError):
@@ -1242,8 +1269,15 @@ class McpServer:
         enable_swarm_tools: bool = False,
         search_root: Path | None = None,
         untrusted_workspace: bool = False,
+        allowed_tools: Iterable[str] | None = None,
+        caller_role: str = "host",
         tool_handlers: dict[str, Callable[..., dict[str, Any]]] | None = None,
     ) -> None:
+        if caller_role not in VALID_CALLER_ROLES:
+            raise ValueError(
+                f"Invalid caller_role: {caller_role!r} (expected one of: {', '.join(sorted(VALID_CALLER_ROLES))})"
+            )
+        self.caller_role = caller_role
         self.stdin = stdin if stdin is not None else sys.stdin
         self.stdout = stdout if stdout is not None else sys.stdout
         self.stderr = stderr if stderr is not None else sys.stderr
@@ -1284,6 +1318,26 @@ class McpServer:
                     tool_def["_meta"] = {"ui": {"resourceUri": card_uri}}
             self._tool_defs.extend(UI_TOOL_DEFS)
             self.tool_handlers = {**self.tool_handlers, **UI_HANDLERS}
+
+        enabled_names = frozenset(t["name"] for t in self._tool_defs)
+        self._app_only_tools = frozenset(
+            t["name"] for t in self._tool_defs if _is_app_only_tool(t)
+        )
+        parsed_allowed = _parse_allow_tools_csv(allowed_tools)
+        if parsed_allowed is not None:
+            unknown = sorted(parsed_allowed - enabled_names)
+            if unknown:
+                raise ValueError(
+                    f"Unknown or disabled tool(s) in allowed_tools: {', '.join(unknown)}"
+                )
+        self.allowed_tools: frozenset[str] | None = parsed_allowed
+        authorized = set(enabled_names)
+        if self.caller_role == "external":
+            authorized -= set(self._app_only_tools)
+        if self.allowed_tools is not None:
+            authorized &= set(self.allowed_tools)
+        self._authorized_tool_names: frozenset[str] = frozenset(authorized)
+
         self._handlers = self.tool_handlers
         self.initialized = False
 
@@ -1352,6 +1406,12 @@ class McpServer:
             return {"jsonrpc": "2.0", "id": req_id, "result": {}}
 
         if self.enable_ui and method in ("resources/list", "resources/read"):
+            if self.caller_role == "external":
+                return self._error_response(
+                    req_id,
+                    _ERR_UNAUTHORIZED,
+                    "UI resources are restricted to authorized local host callers",
+                )
             from .mcp_app import (
                 UI_RESOURCES,
                 UI_RESOURCE_MIME,
@@ -1400,7 +1460,10 @@ class McpServer:
             return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
         if method == "tools/list":
-            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": self._tool_defs}}
+            visible_tools = [
+                t for t in self._tool_defs if t["name"] in self._authorized_tool_names
+            ]
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": visible_tools}}
 
         if method == "tools/call":
             tool_name = params.get("name")
@@ -1420,6 +1483,18 @@ class McpServer:
             handler = self.tool_handlers.get(tool_name)
             if handler is None:
                 return self._error_response(req_id, _ERR_INVALID_PARAMS, f"Unknown tool: {tool_name}")
+            if self.caller_role == "external" and tool_name in self._app_only_tools:
+                return self._error_response(
+                    req_id,
+                    _ERR_UNAUTHORIZED,
+                    f"Unauthorized tool '{tool_name}': app-only tool requires authorized host caller (visibility hint is not authorization)",
+                )
+            if self.allowed_tools is not None and tool_name not in self.allowed_tools:
+                return self._error_response(
+                    req_id,
+                    _ERR_UNAUTHORIZED,
+                    f"Unauthorized tool scope: '{tool_name}' is not in server allowed_tools",
+                )
 
             tool_args = params.get("arguments")
             if tool_args is None:
@@ -1483,8 +1558,30 @@ def format_mcp_client_config(
     enable_ui: bool = False,
     ui_html: str | None = None,
     search_root: str | None = None,
+    allow_tools: list[str] | None = None,
+    caller_role: str = "host",
+    transport: str = "stdio",
+    http_url: str | None = None,
+    http_auth_token_env: str | None = None,
 ) -> dict[str, Any]:
-    """Return a ready-to-paste MCP server configuration snippet."""
+    """Return a ready-to-paste MCP server configuration snippet (zero literal secrets)."""
+    if transport == "http":
+        from .mcp_http import DEFAULT_HTTP_HOST, DEFAULT_HTTP_PORT, HTTP_MCP_AUTH_NOTE, MCP_HTTP_PATH
+
+        env_name = (http_auth_token_env or "AGY_BRIDGE_MCP_TOKEN").strip() or "AGY_BRIDGE_MCP_TOKEN"
+        target_url = (http_url or f"http://{DEFAULT_HTTP_HOST}:{DEFAULT_HTTP_PORT}{MCP_HTTP_PATH}").strip()
+        return {
+            "mcpServers": {
+                "agy-bridge": {
+                    "transport": "streamable-http",
+                    "url": target_url,
+                    "headers": {"Authorization": f"Bearer ${{{env_name}}}"},
+                    "watchStatus": "opt-in-only",
+                    "authNote": HTTP_MCP_AUTH_NOTE,
+                }
+            }
+        }
+
     args = ["mcp-serve"]
     if enable_ui:
         args.append("--enable-ui")
@@ -1494,6 +1591,12 @@ def format_mcp_client_config(
         args.append("--enable-swarm-tools")
         if search_root:
             args.extend(["--search-root", str(search_root)])
+    if caller_role == "external":
+        args.extend(["--caller-role", "external"])
+    if allow_tools:
+        cleaned = [t.strip() for t in allow_tools if t and t.strip()]
+        if cleaned:
+            args.extend(["--allow-tools", ",".join(cleaned)])
     return {
         "mcpServers": {
             "agy-bridge": {
@@ -1507,17 +1610,40 @@ def format_mcp_client_config(
 def cmd_mcp_serve(args) -> int:
     """CLI handler for `agy-bridge mcp-serve`."""
     enable_swarm_tools = bool(getattr(args, "enable_swarm_tools", False))
+    enable_ui = bool(getattr(args, "enable_ui", False))
     raw_search_root = getattr(args, "search_root", None)
     search_root_str = str(raw_search_root).strip() if raw_search_root else None
+    transport = str(getattr(args, "transport", "stdio") or "stdio").strip().lower()
+    raw_allow_tools = getattr(args, "allow_tools", None)
+    allow_tools_list = (
+        [t.strip() for t in str(raw_allow_tools).split(",") if t.strip()]
+        if raw_allow_tools
+        else None
+    )
+    raw_caller_role = getattr(args, "caller_role", None)
+    effective_role = (
+        str(raw_caller_role).strip().lower()
+        if raw_caller_role
+        else ("external" if transport == "http" else "host")
+    )
 
     if getattr(args, "print_config", False):
+        http_host = str(getattr(args, "http_host", "127.0.0.1") or "127.0.0.1").strip()
+        http_port = int(getattr(args, "http_port", 8765) or 8765)
+        host_fmt = f"[{http_host}]" if ":" in http_host and not http_host.startswith("[") else http_host
+        http_url = f"http://{host_fmt}:{http_port}/mcp"
         print(
             json.dumps(
                 format_mcp_client_config(
                     enable_swarm_tools=enable_swarm_tools,
-                    enable_ui=getattr(args, "enable_ui", False),
+                    enable_ui=enable_ui,
                     ui_html=getattr(args, "ui_html", None),
                     search_root=search_root_str,
+                    allow_tools=allow_tools_list,
+                    caller_role=effective_role,
+                    transport=transport,
+                    http_url=http_url,
+                    http_auth_token_env=getattr(args, "http_auth_token_env", None),
                 ),
                 indent=2,
             )
@@ -1532,15 +1658,112 @@ def cmd_mcp_serve(args) -> int:
             print(f"error: invalid --gateway URL: {exc}", file=sys.stderr)
             return 2
 
+    if transport == "http":
+        from .mcp_http import (
+            DEFAULT_HTTP_HOST,
+            DEFAULT_HTTP_PORT,
+            HTTP_MCP_AUTH_NOTE,
+            McpHttpServer,
+            resolve_http_auth_token,
+            validate_http_bind_host,
+        )
+
+        if not bool(getattr(args, "allow_http_mcp", False)):
+            print(
+                "error: --transport http is Watch-status opt-in only. "
+                "Keep stdio as the default local-only transport, or pass --allow-http-mcp "
+                "together with a dedicated Bridge bearer token.",
+                file=sys.stderr,
+            )
+            return 2
+        if enable_ui:
+            print(
+                "error: --enable-ui is not permitted with --transport http; "
+                "MCP Apps UI resources are local-host stdio only.",
+                file=sys.stderr,
+            )
+            return 2
+        if raw_caller_role and effective_role != "external":
+            print(
+                "error: --transport http requires caller_role='external' (cannot use --caller-role host).",
+                file=sys.stderr,
+            )
+            return 2
+
+        http_host = str(getattr(args, "http_host", DEFAULT_HTTP_HOST) or DEFAULT_HTTP_HOST).strip()
+        http_port = int(getattr(args, "http_port", DEFAULT_HTTP_PORT))
+        allow_http_lan = bool(getattr(args, "allow_http_lan", False))
+        try:
+            bound_host, net_scope = validate_http_bind_host(http_host, allow_http_lan=allow_http_lan)
+            auth_token, token_source = resolve_http_auth_token(
+                token_env=getattr(args, "http_auth_token_env", None),
+                token_file=getattr(args, "http_auth_token_file", None),
+                ephemeral=bool(getattr(args, "ephemeral_http_token", False)),
+                write_ephemeral_to=getattr(args, "ephemeral_token_file", None),
+            )
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+
+        search_root_path = Path(search_root_str).expanduser().resolve() if search_root_str else None
+        try:
+            mcp_srv = McpServer(
+                default_gateway=raw_gateway,
+                local_url=getattr(args, "local_url", None),
+                allow_lan=bool(getattr(args, "allow_lan", False)),
+                enable_swarm_tools=enable_swarm_tools,
+                enable_ui=False,
+                search_root=search_root_path,
+                untrusted_workspace=bool(getattr(args, "untrusted_workspace", False)),
+                allowed_tools=allow_tools_list,
+                caller_role="external",
+            )
+            http_srv = McpHttpServer(
+                mcp_srv,
+                host=bound_host,
+                port=http_port,
+                auth_token=auth_token,
+                opt_in_acknowledged=True,
+                allow_http_lan=allow_http_lan,
+            )
+        except (OSError, ValueError) as exc:
+            print(f"error: failed to start HTTP MCP server: {exc}", file=sys.stderr)
+            return 2
+
+        print(
+            f"[agy-bridge] Watch-status Streamable HTTP MCP listening on {http_srv.url} "
+            f"(scope={net_scope}, auth={token_source}; {HTTP_MCP_AUTH_NOTE})",
+            file=sys.stderr,
+        )
+        if net_scope == "lan_or_tailnet":
+            print(
+                "[agy-bridge] WARNING: Binding non-loopback HTTP MCP without built-in TLS; "
+                "use Tailscale/WireGuard or a TLS-terminating reverse proxy.",
+                file=sys.stderr,
+            )
+        try:
+            http_srv.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            http_srv.close()
+        return 0
+
     search_root_path = Path(search_root_str).expanduser().resolve() if search_root_str else None
-    server = McpServer(
-        default_gateway=raw_gateway,
-        local_url=getattr(args, "local_url", None),
-        allow_lan=bool(getattr(args, "allow_lan", False)),
-        enable_swarm_tools=enable_swarm_tools,
-        enable_ui=getattr(args, "enable_ui", False),
-        ui_html_path=getattr(args, "ui_html", None),
-        search_root=search_root_path,
-        untrusted_workspace=bool(getattr(args, "untrusted_workspace", False)),
-    )
+    try:
+        server = McpServer(
+            default_gateway=raw_gateway,
+            local_url=getattr(args, "local_url", None),
+            allow_lan=bool(getattr(args, "allow_lan", False)),
+            enable_swarm_tools=enable_swarm_tools,
+            enable_ui=enable_ui,
+            ui_html_path=getattr(args, "ui_html", None),
+            search_root=search_root_path,
+            untrusted_workspace=bool(getattr(args, "untrusted_workspace", False)),
+            allowed_tools=allow_tools_list,
+            caller_role=effective_role,
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     return server.serve()

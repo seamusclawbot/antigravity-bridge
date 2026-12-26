@@ -111,6 +111,31 @@ Default `agy-bridge mcp-serve` exposes only the 3 base tools above. Pass `--enab
 agy-bridge mcp-serve --print-config --enable-swarm-tools --search-root .
 ```
 
+### UC12.7 · Server-side scoping, A2A Agent Cards, optional SDK/ADK adapter & `Watch`-status HTTP MCP
+
+**Server-side capability authorization (`--allow-tools`, `--caller-role`):** `visibility: ["app"]` is a UI presentation hint only, not authorization. Pass `--caller-role external` to hide and block all app-only `ui_*` tools and `ui://` resources (`-32003`), and `--allow-tools privacy_filter,council_review` to restrict exposed and callable tools server-side.
+
+**Read-only A2A Agent Cards (`a2a export|validate`):** Emit and validate sanitized A2A v0.3.0 Agent Cards describing scoped capabilities, trust posture, and auth requirements (`--out` writes mode `0o600`; HTTP cards fail validation without `securitySchemes` and `security`).
+
+```sh
+agy-bridge a2a export --skills privacy_filter,council_review --out agent-card.json
+agy-bridge a2a validate agent-card.json --json
+```
+
+**Optional SDK/ADK router adapter (`adapter status|snippet`):** Core `pyproject.toml` stays stdlib-only (`dependencies = []`). Optional extras `[sdk]` (`google-antigravity`) and `[adk]` (`google-adk`) are probed safely without importing third-party packages.
+
+```sh
+agy-bridge adapter status --json
+agy-bridge adapter snippet --target sdk --profile swarm-budget
+agy-bridge adapter snippet --target adk --allow-tools privacy_filter,council_review
+```
+
+**`Watch`-status opt-in Streamable HTTP MCP (`--transport http`):** `stdio` remains the default local-only transport. Streamable HTTP requires explicit `--allow-http-mcp` plus a dedicated `>=32`-character Bridge bearer token (`--http-auth-token-env`, mode-`0o600` `--http-auth-token-file`, or `--ephemeral-http-token`). Antigravity's OAuth 2.0 PKCE client is **not** a Bridge authorization server. HTTP MCP rejects `--enable-ui`, enforces `caller_role="external"`, rejects wildcard/public bind hosts (`--allow-http-lan` required for RFC1918/Tailnet IPs), and checks `Host`/`Origin` headers to block DNS rebinding and CSRF.
+
+```sh
+agy-bridge mcp-serve --transport http --print-config
+```
+
 ## Prerequisites
 
 Complete [initial setup](11-onboarding-and-diagnostics.md). Make `agy-bridge` available to the client process. Use Git for staged reviews and the `verifiers` extra for cryptographic checks.
