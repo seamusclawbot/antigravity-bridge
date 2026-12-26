@@ -7,6 +7,7 @@ import http.client
 import json
 import math
 import os
+import re
 import sqlite3
 import time
 import urllib.error
@@ -34,7 +35,11 @@ from agy_bridge.workflows.council import require_tee_model
 
 DEFAULT_EMBED_MODEL = "Qwen/Qwen3-Embedding-0.6B"
 DEFAULT_RERANK_MODEL = "Qwen/Qwen3-Reranker-0.6B"
+DEFAULT_LOCAL_EMBED_MODEL = "google/embeddinggemma-2"
+VALID_SEARCH_BACKENDS = ("tee", "local")
+DEFAULT_LOCAL_EMBED_URL = "http://127.0.0.1:8090/v1"
 DEFAULT_INDEX_FILENAME = ".agy_search_index.sqlite"
+MEDIA_SIDECAR_EXTS = frozenset({".caption.txt", ".transcript.txt", ".ocr.txt"})
 
 MAX_INDEX_FILE_BYTES = 256 * 1024
 MAX_SEARCH_RESPONSE_BYTES = 8 * 1024 * 1024
@@ -269,6 +274,36 @@ def chunk_file_lines(
     return chunks
 
 
+def _raw_index_path(
+    target_dir: Path,
+    index_path: str | Path | None = None,
+    *,
+    model: str | None = None,
+    per_model_index: bool = False,
+) -> Path:
+    """Return the candidate SQLite index path without resolving a symlink on the target file."""
+    if index_path is not None and str(index_path).strip():
+        expanded = Path(index_path).expanduser()
+        return expanded.parent.resolve() / expanded.name
+    if per_model_index and model and model.strip():
+        short_sha8 = hashlib.sha256(model.strip().encode("utf-8")).hexdigest()[:8]
+        return target_dir.resolve() / f".agy_search_index.{short_sha8}.sqlite"
+    return target_dir.resolve() / DEFAULT_INDEX_FILENAME
+
+
+def resolve_model_index_path(
+    target_dir: Path,
+    *,
+    model: str,
+    index_path: str | Path | None = None,
+) -> Path:
+    """Resolve a per-model SQLite index path so different embedding models never collide."""
+    if index_path is not None and str(index_path).strip():
+        return Path(index_path).expanduser().resolve()
+    short_sha8 = hashlib.sha256(model.strip().encode("utf-8")).hexdigest()[:8]
+    return target_dir.resolve() / f".agy_search_index.{short_sha8}.sqlite"
+
+
 def resolve_index_path(target_dir: Path, index_path: str | Path | None = None) -> Path:
     """Resolve the SQLite index path for ``target_dir``."""
     if index_path is not None and str(index_path).strip():
@@ -276,7 +311,20 @@ def resolve_index_path(target_dir: Path, index_path: str | Path | None = None) -
     return target_dir.resolve() / DEFAULT_INDEX_FILENAME
 
 
+def _assert_not_symlink_index(raw_db_path: Path) -> None:
+    if raw_db_path.is_symlink():
+        raise ValueError(f"Refusing symlink search index path: {raw_db_path}")
+
+
+def _ensure_indexed_at_column(conn: sqlite3.Connection) -> None:
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(chunks)").fetchall()}
+    if "indexed_at" not in cols:
+        conn.execute("ALTER TABLE chunks ADD COLUMN indexed_at REAL NOT NULL DEFAULT 0")
+        conn.commit()
+
+
 def _open_index_db(db_path: Path) -> sqlite3.Connection:
+    _assert_not_symlink_index(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
     conn.execute(
@@ -290,8 +338,10 @@ def _open_index_db(db_path: Path) -> sqlite3.Connection:
         "end_line INTEGER NOT NULL, "
         "content_hash TEXT NOT NULL, "
         "content TEXT NOT NULL, "
-        "embedding_json TEXT NOT NULL)"
+        "embedding_json TEXT NOT NULL, "
+        "indexed_at REAL NOT NULL DEFAULT 0)"
     )
+    _ensure_indexed_at_column(conn)
     conn.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_chunks_loc "
         "ON chunks(path, start_line, end_line)"
@@ -354,6 +404,86 @@ def _post_tee_json(
         raise RuntimeError(f"Invalid JSON from {purpose} endpoint: {exc}") from exc
 
 
+def _parse_embeddings_response(parsed: dict[str, Any], expected_count: int) -> tuple[list[list[float]], int]:
+    def _safe_int(val: Any, default: int = 0) -> int:
+        try:
+            return int(val or 0)
+        except (TypeError, ValueError):
+            return default
+
+    data = parsed.get("data") or []
+    ordered = sorted(
+        (d for d in data if isinstance(d, dict) and isinstance(d.get("embedding"), list)),
+        key=lambda d: _safe_int(d.get("index"), 0),
+    )
+    if len(ordered) != expected_count:
+        raise RuntimeError(
+            f"Embedding count mismatch: sent {expected_count} chunks, got {len(ordered)} embeddings"
+        )
+    vectors: list[list[float]] = []
+    for item in ordered:
+        vec: list[float] = []
+        for v in item["embedding"]:
+            try:
+                fv = float(v)
+            except (TypeError, ValueError) as exc:
+                raise RuntimeError("Invalid non-numeric embedding value") from exc
+            if not math.isfinite(fv):
+                raise RuntimeError("Invalid non-finite embedding value")
+            vec.append(fv)
+        vectors.append(vec)
+    usage = parsed.get("usage")
+    usage = usage if isinstance(usage, dict) else {}
+    tokens = _safe_int(usage.get("prompt_tokens") or usage.get("total_tokens"), 0)
+    return vectors, tokens
+
+
+def fetch_local_embeddings(
+    texts: list[str],
+    *,
+    model: str,
+    local_url: str,
+    allow_lan: bool = False,
+    api_key: str = "",
+    timeout: int = 60,
+) -> tuple[list[list[float]], int]:
+    """Request embeddings from a local/LAN OpenAI-compatible endpoint without calling NEAR AI."""
+    if not texts:
+        return [], 0
+    clean_model = (model or "").strip()
+    if not clean_model:
+        raise ValueError("Local embedding model ID cannot be empty")
+    validated_url = _validate_gateway_url(local_url, allow_lan=allow_lan).rstrip("/")
+    headers = {
+        "Content-Type": "application/json",
+        "User-Agent": "agy-bridge/2.6",
+    }
+    if api_key and api_key.strip():
+        headers["Authorization"] = f"Bearer {api_key.strip()}"
+    req = urllib.request.Request(
+        f"{validated_url}/embeddings",
+        data=json.dumps({"model": clean_model, "input": texts}).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with _NO_REDIRECT_OPENER.open(req, timeout=max(5, int(timeout))) as resp:
+            raw = _read_http_bounded(resp, MAX_SEARCH_RESPONSE_BYTES)
+    except urllib.error.HTTPError as exc:
+        body = exc.read(4096).decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {exc.code} during local embeddings: {redact_secrets(body)}") from exc
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
+        raise RuntimeError(f"local embeddings request failed: {redact_secrets(str(exc))}") from exc
+
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Invalid JSON from local embeddings endpoint: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise RuntimeError("Invalid JSON object from local embeddings endpoint")
+    return _parse_embeddings_response(parsed, len(texts))
+
+
 def fetch_embeddings(
     texts: list[str],
     *,
@@ -385,37 +515,7 @@ def fetch_embeddings(
         timeout=timeout,
         purpose="embeddings",
     )
-    def _safe_int(val: Any, default: int = 0) -> int:
-        try:
-            return int(val or 0)
-        except (TypeError, ValueError):
-            return default
-
-    data = parsed.get("data") or []
-    ordered = sorted(
-        (d for d in data if isinstance(d, dict) and isinstance(d.get("embedding"), list)),
-        key=lambda d: _safe_int(d.get("index"), 0),
-    )
-    if len(ordered) != len(texts):
-        raise RuntimeError(
-            f"Embedding count mismatch: sent {len(texts)} chunks, got {len(ordered)} embeddings"
-        )
-    vectors: list[list[float]] = []
-    for item in ordered:
-        vec: list[float] = []
-        for v in item["embedding"]:
-            try:
-                fv = float(v)
-            except (TypeError, ValueError) as exc:
-                raise RuntimeError("Invalid non-numeric embedding value") from exc
-            if not math.isfinite(fv):
-                raise RuntimeError("Invalid non-finite embedding value")
-            vec.append(fv)
-        vectors.append(vec)
-    usage = parsed.get("usage")
-    usage = usage if isinstance(usage, dict) else {}
-    tokens = _safe_int(usage.get("prompt_tokens") or usage.get("total_tokens"), 0)
-    return vectors, tokens
+    return _parse_embeddings_response(parsed, len(texts))
 
 
 def rerank_documents(
@@ -481,6 +581,28 @@ def rerank_documents(
     return ranked, tokens
 
 
+def _read_index_meta(conn: sqlite3.Connection) -> dict[str, str]:
+    try:
+        rows = conn.execute("SELECT key, value FROM meta").fetchall()
+    except sqlite3.Error:
+        return {}
+    return {str(k): str(v) for k, v in rows}
+
+
+def _parse_duration_seconds(raw: str) -> float:
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([dhm])", (raw or "").strip().lower())
+    if not m:
+        raise ValueError(
+            f"Invalid --older-than duration {raw!r}; expected Nd, Nh, or Nm (e.g. 7d, 12h, 30m)"
+        )
+    val = float(m.group(1))
+    if not math.isfinite(val) or val <= 0:
+        raise ValueError(f"--older-than duration must be positive, got {raw!r}")
+    unit = m.group(2)
+    mult = {"d": 86400.0, "h": 3600.0, "m": 60.0}[unit]
+    return val * mult
+
+
 def index_directory(
     directory: str | Path,
     *,
@@ -491,20 +613,46 @@ def index_directory(
     api_key: str | None = None,
     timeout: int = 60,
     catalog: dict[str, Any] | None = None,
+    backend: str = "tee",
+    local_url: str | None = None,
+    allow_lan: bool = False,
+    rebuild: bool = False,
+    per_model_index: bool = False,
 ) -> dict[str, Any]:
     """Index all non-ignored, non-secret text files under ``directory`` into local SQLite."""
+    eff_backend = (backend or "tee").strip().lower()
+    if eff_backend not in VALID_SEARCH_BACKENDS:
+        raise ValueError(
+            f"Unsupported search backend {backend!r}; expected one of: {', '.join(VALID_SEARCH_BACKENDS)}"
+        )
+
     root = Path(directory).expanduser().resolve()
     if not root.exists() or not root.is_dir():
         raise FileNotFoundError(f"Directory not found: {root}")
 
-    cfg = load_config()
-    if catalog is None:
-        try:
-            catalog = load_catalog(cfg, offline=True)
-        except (Exception, SystemExit):
-            catalog = {"models": []}
-    resolved_model = require_tee_model(model, catalog, purpose="private semantic search (index)")
-    db_path = resolve_index_path(root, index_path)
+    if eff_backend == "tee":
+        cfg = load_config()
+        if catalog is None:
+            try:
+                catalog = load_catalog(cfg, offline=True)
+            except (Exception, SystemExit):
+                catalog = {"models": []}
+        resolved_model = require_tee_model(model, catalog, purpose="private semantic search (index)")
+    else:
+        resolved_model = (model or "").strip()
+        if not resolved_model:
+            raise ValueError("Local embedding model ID cannot be empty")
+        if local_url is not None and str(local_url).strip():
+            eff_local_url = str(local_url).strip()
+        else:
+            eff_local_url = DEFAULT_LOCAL_EMBED_URL
+        _validate_gateway_url(eff_local_url, allow_lan=allow_lan)
+
+    raw_db_path = _raw_index_path(
+        root, index_path, model=resolved_model, per_model_index=per_model_index
+    )
+    _assert_not_symlink_index(raw_db_path)
+    db_path = raw_db_path
 
     files = iter_indexable_files(root)
     desired_chunks: list[dict[str, Any]] = []
@@ -523,6 +671,23 @@ def index_directory(
     reused_count = 0
     dims = 0
     try:
+        meta = _read_index_meta(conn)
+        existing_model = meta.get("embed_model")
+        existing_backend = meta.get("backend") or ("tee" if existing_model else None)
+        if existing_model and (existing_model != resolved_model or existing_backend != eff_backend):
+            if not rebuild:
+                raise ValueError(
+                    f"Index {db_path} was built with backend={existing_backend!r}, "
+                    f"model={existing_model!r} (requested backend={eff_backend!r}, "
+                    f"model={resolved_model!r}). Re-run with --rebuild, --per-model-index, "
+                    f"or --index <separate-path> to avoid mixing vector spaces."
+                )
+            conn.execute("DELETE FROM chunks")
+            conn.commit()
+        elif rebuild:
+            conn.execute("DELETE FROM chunks")
+            conn.commit()
+
         existing_rows = conn.execute(
             "SELECT path, start_line, end_line, content_hash FROM chunks"
         ).fetchall()
@@ -539,22 +704,34 @@ def index_directory(
         to_embed: list[dict[str, Any]] = []
         for chunk in desired_chunks:
             key = (chunk["path"], chunk["start_line"], chunk["end_line"])
-            if existing_map.get(key) == chunk["content_hash"]:
+            if not rebuild and existing_map.get(key) == chunk["content_hash"]:
                 reused_count += 1
             else:
                 to_embed.append(chunk)
 
         bsize = max(1, int(batch_size))
+        now_ts = time.time()
         for start in range(0, len(to_embed), bsize):
             batch = to_embed[start : start + bsize]
-            vectors, tok = fetch_embeddings(
-                [f"{c['path']}:{c['start_line']}-{c['end_line']}\n{c['content']}" for c in batch],
-                model=resolved_model,
-                gateway=gateway,
-                api_key=api_key,
-                timeout=timeout,
-                catalog=catalog,
-            )
+            batch_texts = [f"{c['path']}:{c['start_line']}-{c['end_line']}\n{c['content']}" for c in batch]
+            if eff_backend == "local":
+                vectors, tok = fetch_local_embeddings(
+                    batch_texts,
+                    model=resolved_model,
+                    local_url=eff_local_url,
+                    allow_lan=allow_lan,
+                    api_key=api_key or "",
+                    timeout=timeout,
+                )
+            else:
+                vectors, tok = fetch_embeddings(
+                    batch_texts,
+                    model=resolved_model,
+                    gateway=gateway,
+                    api_key=api_key,
+                    timeout=timeout,
+                    catalog=catalog,
+                )
             total_tokens += tok
             for chunk, vec in zip(batch, vectors):
                 if not dims and vec:
@@ -564,12 +741,13 @@ def index_directory(
                         f"Embedding dimension mismatch: expected {dims}, got {len(vec)}"
                     )
                 conn.execute(
-                    "INSERT INTO chunks (path, start_line, end_line, content_hash, content, embedding_json) "
-                    "VALUES (?, ?, ?, ?, ?, ?) "
+                    "INSERT INTO chunks (path, start_line, end_line, content_hash, content, embedding_json, indexed_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) "
                     "ON CONFLICT(path, start_line, end_line) DO UPDATE SET "
                     "content_hash = excluded.content_hash, "
                     "content = excluded.content, "
-                    "embedding_json = excluded.embedding_json",
+                    "embedding_json = excluded.embedding_json, "
+                    "indexed_at = excluded.indexed_at",
                     (
                         chunk["path"],
                         chunk["start_line"],
@@ -577,12 +755,14 @@ def index_directory(
                         chunk["content_hash"],
                         chunk["content"],
                         json.dumps(vec),
+                        now_ts,
                     ),
                 )
                 embedded_count += 1
             conn.commit()
 
         meta_items = {
+            "backend": eff_backend,
             "embed_model": resolved_model,
             "root_dir": str(root),
             "updated_at": str(time.time()),
@@ -601,7 +781,13 @@ def index_directory(
 
     if total_tokens > 0 or embedded_count > 0:
         try:
-            record_ledger_entry(resolved_model, total_tokens, 0, caller="search index", peer="nearai")
+            record_ledger_entry(
+                resolved_model,
+                total_tokens,
+                0,
+                caller="search index",
+                peer="local" if eff_backend == "local" else "nearai",
+            )
         except Exception:
             pass
 
@@ -609,8 +795,9 @@ def index_directory(
         "ok": True,
         "root_dir": str(root),
         "index_path": str(db_path),
+        "backend": eff_backend,
         "embed_model": resolved_model,
-        "tee": True,
+        "tee": eff_backend == "tee",
         "files_indexed": len(files),
         "chunks_total": len(desired_chunks),
         "chunks_embedded": embedded_count,
@@ -634,50 +821,99 @@ def search_index(
     api_key: str | None = None,
     timeout: int = 60,
     catalog: dict[str, Any] | None = None,
+    backend: str = "tee",
+    local_url: str | None = None,
+    allow_lan: bool = False,
+    per_model_index: bool = False,
 ) -> dict[str, Any]:
-    """Query a local semantic index using TEE embeddings and optional TEE reranking."""
+    """Query a local semantic index using TEE or local embeddings and optional TEE reranking."""
+    eff_backend = (backend or "tee").strip().lower()
+    if eff_backend not in VALID_SEARCH_BACKENDS:
+        raise ValueError(
+            f"Unsupported search backend {backend!r}; expected one of: {', '.join(VALID_SEARCH_BACKENDS)}"
+        )
+
     clean_query = (query or "").strip()
     if not clean_query:
         raise ValueError("Search query cannot be empty")
 
+    if eff_backend == "tee":
+        cfg = load_config()
+        if catalog is None:
+            try:
+                catalog = load_catalog(cfg, offline=True)
+            except (Exception, SystemExit):
+                catalog = {"models": []}
+        resolved_embed = require_tee_model(embed_model, catalog, purpose="private semantic search (embed)")
+        resolved_rerank = require_tee_model(rerank_model, catalog, purpose="private semantic search (rerank)")
+    else:
+        resolved_embed = (embed_model or "").strip()
+        if not resolved_embed:
+            raise ValueError("Local embedding model ID cannot be empty")
+        resolved_rerank = ""
+        eff_local_url = (local_url or "").strip() or DEFAULT_LOCAL_EMBED_URL
+        _validate_gateway_url(eff_local_url, allow_lan=allow_lan)
+
     root = Path(directory).expanduser().resolve()
-    db_path = resolve_index_path(root, index_path)
+    raw_db_path = _raw_index_path(
+        root, index_path, model=resolved_embed, per_model_index=per_model_index
+    )
+    _assert_not_symlink_index(raw_db_path)
+    db_path = raw_db_path
     if not db_path.is_file():
         raise FileNotFoundError(
             f"Search index not found at {db_path}; run `agy-bridge search index {root}` first."
         )
 
-    cfg = load_config()
-    if catalog is None:
-        try:
-            catalog = load_catalog(cfg, offline=True)
-        except (Exception, SystemExit):
-            catalog = {"models": []}
-    resolved_embed = require_tee_model(embed_model, catalog, purpose="private semantic search (embed)")
-    resolved_rerank = require_tee_model(rerank_model, catalog, purpose="private semantic search (rerank)")
-
-    t0 = time.monotonic()
-    q_vecs, q_tokens = fetch_embeddings(
-        [clean_query],
-        model=resolved_embed,
-        gateway=gateway,
-        api_key=api_key,
-        timeout=timeout,
-        catalog=catalog,
-    )
-    q_vec = q_vecs[0]
-    try:
-        record_ledger_entry(resolved_embed, q_tokens, 0, caller="search query", peer="nearai")
-    except Exception:
-        pass
-
+    # Read index metadata and rows BEFORE any embedding call to prevent mixing vector spaces.
     conn = sqlite3.connect(str(db_path))
     try:
+        meta = _read_index_meta(conn)
+        existing_model = meta.get("embed_model")
+        existing_backend = meta.get("backend") or ("tee" if existing_model else None)
+        if existing_model and (existing_model != resolved_embed or existing_backend != eff_backend):
+            raise ValueError(
+                f"Index {db_path} was built with backend={existing_backend!r}, "
+                f"model={existing_model!r} (requested backend={eff_backend!r}, "
+                f"model={resolved_embed!r}). Use matching --backend/--embed-model, "
+                f"--per-model-index, --index <separate-path>, or rebuild with --rebuild."
+            )
         rows = conn.execute(
             "SELECT path, start_line, end_line, content, embedding_json FROM chunks"
         ).fetchall()
     finally:
         conn.close()
+
+    t0 = time.monotonic()
+    if eff_backend == "local":
+        q_vecs, q_tokens = fetch_local_embeddings(
+            [clean_query],
+            model=resolved_embed,
+            local_url=eff_local_url,
+            allow_lan=allow_lan,
+            api_key=api_key or "",
+            timeout=timeout,
+        )
+    else:
+        q_vecs, q_tokens = fetch_embeddings(
+            [clean_query],
+            model=resolved_embed,
+            gateway=gateway,
+            api_key=api_key,
+            timeout=timeout,
+            catalog=catalog,
+        )
+    q_vec = q_vecs[0]
+    try:
+        record_ledger_entry(
+            resolved_embed,
+            q_tokens,
+            0,
+            caller="search query",
+            peer="local" if eff_backend == "local" else "nearai",
+        )
+    except Exception:
+        pass
 
     scored: list[dict[str, Any]] = []
     for path_s, s_line, e_line, content, emb_json in rows:
@@ -701,7 +937,7 @@ def search_index(
     reranked = False
     rerank_tokens = 0
     rerank_warning = ""
-    if use_rerank and top_cands:
+    if eff_backend == "tee" and use_rerank and top_cands:
         docs = [f"{c['path']}:{c['start_line']}-{c['end_line']}\n{c['content']}" for c in top_cands]
         try:
             ranked_pairs, rerank_tokens = rerank_documents(
@@ -737,64 +973,224 @@ def search_index(
         "ok": True,
         "query": clean_query,
         "index_path": str(db_path),
+        "backend": eff_backend,
         "embed_model": resolved_embed,
         "rerank_model": resolved_rerank if reranked else None,
         "reranked": reranked,
         "rerank_warning": rerank_warning or None,
-        "tee": True,
+        "tee": eff_backend == "tee",
         "total_chunks_searched": len(rows),
         "results": final_results,
         "elapsed_s": round(time.monotonic() - t0, 3),
     }
 
 
+def purge_index(
+    directory: str | Path = ".",
+    *,
+    index_path: str | Path | None = None,
+    path_pattern: str | None = None,
+    older_than: str | None = None,
+    purge_all: bool = False,
+) -> dict[str, Any]:
+    """Purge chunks from a SQLite semantic search index or remove the index file."""
+    root = Path(directory).expanduser().resolve()
+    raw_db = _raw_index_path(root, index_path)
+    _assert_not_symlink_index(raw_db)
+    if not raw_db.exists():
+        raise FileNotFoundError(f"Search index not found at {raw_db}")
+
+    if purge_all:
+        conn = sqlite3.connect(str(raw_db))
+        try:
+            count = int(conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
+        except sqlite3.Error:
+            count = 0
+        finally:
+            conn.close()
+        raw_db.unlink()
+        return {
+            "ok": True,
+            "index_path": str(raw_db),
+            "deleted_chunks": count,
+            "remaining_chunks": 0,
+            "index_removed": True,
+        }
+
+    pat = (path_pattern or "").strip() or None
+    cutoff: float | None = None
+    if older_than is not None and str(older_than).strip():
+        cutoff = time.time() - _parse_duration_seconds(str(older_than))
+    if pat is None and cutoff is None:
+        raise ValueError("Specify --path-pattern, --older-than, or --all to purge index entries")
+
+    conn = sqlite3.connect(str(raw_db))
+    try:
+        _ensure_indexed_at_column(conn)
+        rows = conn.execute("SELECT id, path, indexed_at FROM chunks").fetchall()
+        to_delete: list[int] = []
+        for row_id, rel_path, indexed_at in rows:
+            match_pat = (pat is not None) and fnmatch.fnmatch(str(rel_path), pat)
+            match_age = (cutoff is not None) and (float(indexed_at or 0.0) < cutoff)
+            if pat is not None and cutoff is not None:
+                should_delete = match_pat and match_age
+            elif pat is not None:
+                should_delete = match_pat
+            else:
+                should_delete = match_age
+            if should_delete:
+                to_delete.append(int(row_id))
+
+        if to_delete:
+            conn.executemany("DELETE FROM chunks WHERE id = ?", [(rid,) for rid in to_delete])
+            conn.commit()
+            conn.execute("VACUUM")
+        remaining = int(conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
+    finally:
+        conn.close()
+
+    return {
+        "ok": True,
+        "index_path": str(raw_db),
+        "deleted_chunks": len(to_delete),
+        "remaining_chunks": remaining,
+        "index_removed": False,
+    }
+
+
+def get_index_status(
+    directory: str | Path = ".",
+    *,
+    index_path: str | Path | None = None,
+) -> dict[str, Any]:
+    """Return read-only metadata and chunk retention stats for a SQLite semantic search index."""
+    import urllib.parse
+
+    root = Path(directory).expanduser().resolve()
+    raw_db = _raw_index_path(root, index_path)
+    _assert_not_symlink_index(raw_db)
+    if not raw_db.is_file():
+        return {
+            "exists": False,
+            "index_path": str(raw_db),
+            "backend": None,
+            "embed_model": None,
+            "dims": None,
+            "chunks_count": 0,
+            "db_size_bytes": 0,
+            "oldest_indexed_at": None,
+            "newest_indexed_at": None,
+        }
+
+    size_bytes = raw_db.stat().st_size
+    uri = f"file:{urllib.parse.quote(str(raw_db), safe='/')}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
+    try:
+        meta = _read_index_meta(conn)
+        chunks_count = int(conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(chunks)").fetchall()}
+        oldest: float | None = None
+        newest: float | None = None
+        if chunks_count > 0 and "indexed_at" in cols:
+            row = conn.execute("SELECT MIN(indexed_at), MAX(indexed_at) FROM chunks").fetchone()
+            if row:
+                oldest = float(row[0]) if row[0] is not None else None
+                newest = float(row[1]) if row[1] is not None else None
+        raw_dims = meta.get("dims")
+        try:
+            dims = int(raw_dims) if raw_dims is not None else None
+        except ValueError:
+            dims = None
+        embed_model = meta.get("embed_model")
+        backend = meta.get("backend") or ("tee" if embed_model else None)
+    finally:
+        conn.close()
+
+    return {
+        "exists": True,
+        "index_path": str(raw_db),
+        "backend": backend,
+        "embed_model": embed_model,
+        "dims": dims,
+        "chunks_count": chunks_count,
+        "db_size_bytes": size_bytes,
+        "oldest_indexed_at": oldest,
+        "newest_indexed_at": newest,
+    }
+
+
 def cmd_search(args: Any) -> int:
-    """CLI entrypoint for ``agy-bridge search {index,query}``."""
+    """CLI entrypoint for ``agy-bridge search {index,query,purge,status}``."""
     subcmd = getattr(args, "search_command", None)
     json_out = bool(getattr(args, "json_out", False))
     gateway = getattr(args, "gateway", None)
     timeout = int(getattr(args, "timeout", 60) or 60)
+    backend = str(getattr(args, "backend", None) or "tee").strip().lower()
+    local_url = getattr(args, "local_url", None)
+    allow_lan = bool(getattr(args, "allow_lan", False))
+    per_model_index = bool(getattr(args, "per_model_index", False))
 
     try:
         if subcmd == "index":
+            model_arg = getattr(args, "model", None) or (
+                DEFAULT_LOCAL_EMBED_MODEL if backend == "local" else DEFAULT_EMBED_MODEL
+            )
             res = index_directory(
                 getattr(args, "directory", "."),
                 index_path=getattr(args, "index", None),
-                model=getattr(args, "model", None) or DEFAULT_EMBED_MODEL,
+                model=model_arg,
                 batch_size=int(getattr(args, "batch_size", 16) or 16),
                 gateway=gateway,
                 timeout=timeout,
+                backend=backend,
+                local_url=local_url,
+                allow_lan=allow_lan,
+                rebuild=bool(getattr(args, "rebuild", False)),
+                per_model_index=per_model_index,
             )
             if json_out:
                 print(json.dumps(res, indent=2))
                 return 0
+            label = "local" if res["backend"] == "local" else "TEE"
             print(green(f"Indexed {res['files_indexed']} files ({res['chunks_total']} chunks)"))
             print(dim(
                 f"  embedded: {res['chunks_embedded']} · reused: {res['chunks_reused']} · "
-                f"model: {res['embed_model']} (TEE) · index: {res['index_path']} ({res['elapsed_s']}s)"
+                f"model: {res['embed_model']} ({label}) · index: {res['index_path']} ({res['elapsed_s']}s)"
             ))
             return 0
 
         if subcmd == "query":
+            embed_arg = getattr(args, "embed_model", None) or (
+                DEFAULT_LOCAL_EMBED_MODEL if backend == "local" else DEFAULT_EMBED_MODEL
+            )
             res = search_index(
                 getattr(args, "query", ""),
                 directory=getattr(args, "directory", "."),
                 index_path=getattr(args, "index", None),
-                embed_model=getattr(args, "embed_model", None) or DEFAULT_EMBED_MODEL,
+                embed_model=embed_arg,
                 rerank_model=getattr(args, "rerank_model", None) or DEFAULT_RERANK_MODEL,
                 top_k=int(getattr(args, "top_k", 5) or 5),
                 candidates=int(getattr(args, "candidates", 20) or 20),
                 use_rerank=not bool(getattr(args, "no_rerank", False)),
                 gateway=gateway,
                 timeout=timeout,
+                backend=backend,
+                local_url=local_url,
+                allow_lan=allow_lan,
+                per_model_index=per_model_index,
             )
             if json_out:
                 print(json.dumps(res, indent=2))
                 return 0
             if res.get("rerank_warning"):
                 warn(f"Reranker skipped ({res['rerank_warning']}); showing cosine similarity order.")
-            mode_str = f"embed + rerank ({res['rerank_model']})" if res["reranked"] else f"embed ({res['embed_model']})"
-            print(bold(f"Private TEE Search Results [{mode_str}]"))
+            if res["backend"] == "local":
+                mode_str = f"local embed ({res['embed_model']})"
+                title = f"Local Search Results [{mode_str}]"
+            else:
+                mode_str = f"embed + rerank ({res['rerank_model']})" if res["reranked"] else f"embed ({res['embed_model']})"
+                title = f"Private TEE Search Results [{mode_str}]"
+            print(bold(title))
             print(dim(f"  query: {res['query']} · searched {res['total_chunks_searched']} chunks in {res['elapsed_s']}s"))
             print()
             for rank, item in enumerate(res["results"], start=1):
@@ -806,7 +1202,46 @@ def cmd_search(args: Any) -> int:
                 print()
             return 0
 
-        err("Specify a search subcommand: `agy-bridge search index <dir>` or `agy-bridge search query \"...\"`")
+        if subcmd == "purge":
+            res = purge_index(
+                getattr(args, "directory", "."),
+                index_path=getattr(args, "index", None),
+                path_pattern=getattr(args, "path_pattern", None),
+                older_than=getattr(args, "older_than", None),
+                purge_all=bool(getattr(args, "purge_all", False)),
+            )
+            if json_out:
+                print(json.dumps(res, indent=2))
+                return 0
+            if res["index_removed"]:
+                print(green(f"Removed index {res['index_path']} ({res['deleted_chunks']} chunks deleted)"))
+            else:
+                print(green(
+                    f"Purged {res['deleted_chunks']} chunk(s) from {res['index_path']} "
+                    f"({res['remaining_chunks']} remaining)"
+                ))
+            return 0
+
+        if subcmd == "status":
+            res = get_index_status(
+                getattr(args, "directory", "."),
+                index_path=getattr(args, "index", None),
+            )
+            if json_out:
+                print(json.dumps(res, indent=2))
+                return 0
+            if not res["exists"]:
+                print(dim(f"No search index found at {res['index_path']}"))
+                return 0
+            print(bold(f"Search Index Status: {res['index_path']}"))
+            print(f"  backend      : {res['backend'] or 'unknown'}")
+            print(f"  embed_model  : {res['embed_model'] or 'unknown'}")
+            print(f"  dims         : {res['dims'] if res['dims'] is not None else 'unknown'}")
+            print(f"  chunks_count : {res['chunks_count']}")
+            print(f"  db_size_bytes: {res['db_size_bytes']}")
+            return 0
+
+        err("Specify a search subcommand: `index`, `query`, `purge`, or `status`")
         return 2
     except (ValueError, FileNotFoundError, OSError, RuntimeError) as exc:
         if json_out:

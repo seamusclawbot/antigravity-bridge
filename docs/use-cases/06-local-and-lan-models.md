@@ -28,14 +28,18 @@ Ask Antigravity in plain language. You or an authorized agent can run the corres
 
 **Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
 
-Start the server and choose one command. Ollama normally uses port 11434, MLX and llama-server use 8080 and LM Studio uses 1234. Add `--model` with the server’s exact ID to skip discovery.
+Start the server and choose one command. Ollama normally uses port 11434, MLX and llama-server use 8080, LiteRT-LM (`.litertlm` / Gemma 4) defaults to 8090, and LM Studio uses 1234. Add `--model` with the server’s exact ID to skip discovery. Run `local-model silicon` for an offline, read-only accelerator and runtime binary inventory.
 
 ```sh
 agy-bridge connect ollama
 agy-bridge connect mlx
 agy-bridge connect lmstudio
 agy-bridge connect llama-server
+agy-bridge connect litert
+agy-bridge local-model silicon --json
 ```
+
+Use `colab fit <model> --target apple-ane,nvidia-rtx-16,intel-npu` to size local NPU and desktop GPU targets offline before downloading weights.
 
 ### UC06.2 · Custom OpenAI-compatible endpoints
 
@@ -74,7 +78,7 @@ agy-bridge connect llama-server --allow-lan --url http://lobster.local:8080/v1 -
 
 **Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
 
-Download the finished GGUF from the [Colab lab](02-colab-hugging-face-lab.md). Load it in a compatible local llama-server on port 8080 with the alias `coder` and an 8192-token context. The bridge connects to the running server. After a short session, inspect the ledger.
+Download the finished GGUF from the [Colab lab](02-colab-hugging-face-lab.md). Load it in a compatible local llama-server on port 8080 with the alias `coder` and an 8192-token context. Optionally pass `--litertlm` to `colab shrink-hf` or `colab finetune-hf` to attempt an isolated `.litertlm` export (gracefully marked `skipped_unsupported` when `ai_edge_torch`/`litert_torch` or checkpoint support is unavailable in Colab). The bridge connects to the running server. After a short session, inspect the ledger.
 
 ```sh
 agy-bridge local-model run --url http://127.0.0.1:8080/v1 --model coder --context 8192 --max-output 2048

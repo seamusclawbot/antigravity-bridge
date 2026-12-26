@@ -72,12 +72,18 @@ def explain_profile_dataflow(
     dlp_mode: str = "warn",
     privacy_filter: bool = False,
     include_search_hop: bool = False,
+    search_backend: str = "tee",
     include_auto_mode_advisory: bool = True,
     offline: bool = True,
     allow_lan: bool = False,
     cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Enumerate primary and secondary data-flow hops for a profile offline."""
+    eff_search_backend = (search_backend or "tee").strip().lower()
+    if eff_search_backend not in ("tee", "local"):
+        raise ValueError(
+            f"Invalid search_backend: {search_backend!r} (expected 'tee' or 'local')"
+        )
     norm_dlp = normalize_dlp_mode(dlp_mode)
     plan = compile_execution_plan(
         profile_data,
@@ -128,26 +134,45 @@ def explain_profile_dataflow(
         )
 
     if include_search_hop:
-        from agy_bridge.workflows.search import DEFAULT_EMBED_MODEL
+        if eff_search_backend == "local":
+            from agy_bridge.workflows.search import DEFAULT_LOCAL_EMBED_MODEL
 
-        secondary_hops.append(
-            DataHop(
-                stage="semantic_search_embed",
-                hop_kind="secondary",
-                destination=DEFAULT_EMBED_MODEL,
-                peer="nearai",
-                trust=classify_route_trust(
-                    trust_tier="tee",
-                    transport_class="remote_https",
-                    e2ee=False,
-                    attestation_state="unchecked",
-                    data_policy="confidential",
-                    routing="selected",
-                ),
-                dlp_mode=norm_dlp,
-                advisory="Local SQLite search makes remote NEAR AI TEE embedding calls",
+            secondary_hops.append(
+                DataHop(
+                    stage="semantic_search_embed_local",
+                    hop_kind="secondary",
+                    destination=DEFAULT_LOCAL_EMBED_MODEL,
+                    peer="local",
+                    trust=classify_route_trust(
+                        trust_tier="local",
+                        transport_class="loopback",
+                        data_policy="confidential",
+                    ),
+                    dlp_mode=norm_dlp,
+                    advisory="Local SQLite search uses local loopback embeddings with zero remote embedding egress",
+                )
             )
-        )
+        else:
+            from agy_bridge.workflows.search import DEFAULT_EMBED_MODEL
+
+            secondary_hops.append(
+                DataHop(
+                    stage="semantic_search_embed",
+                    hop_kind="secondary",
+                    destination=DEFAULT_EMBED_MODEL,
+                    peer="nearai",
+                    trust=classify_route_trust(
+                        trust_tier="tee",
+                        transport_class="remote_https",
+                        e2ee=False,
+                        attestation_state="unchecked",
+                        data_policy="confidential",
+                        routing="selected",
+                    ),
+                    dlp_mode=norm_dlp,
+                    advisory="Local SQLite search makes remote NEAR AI TEE embedding calls",
+                )
+            )
 
     secondary_advisories: list[str] = []
     if include_auto_mode_advisory:

@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import http.client
 import json
+import math
 import shutil
 import subprocess
 import time
 import urllib.error
 import urllib.request
 import uuid
+import wave
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +30,7 @@ from agy_bridge.core.ledger import record_ledger_entry
 from agy_bridge.workflows.council import require_tee_model
 
 DEFAULT_TRANSCRIBE_MODEL = "openai/whisper-large-v3"
+GEMMA4_MAX_AUDIO_SECONDS = 30.0
 MAX_AUDIO_BYTES = 25 * 1024 * 1024  # 25 MiB
 MAX_TRANSCRIBE_RESPONSE_BYTES = 4 * 1024 * 1024
 
@@ -42,6 +45,72 @@ SUPPORTED_AUDIO_MIMES: dict[str, str] = {
     ".ogg": "audio/ogg",
     ".flac": "audio/flac",
 }
+
+
+def inspect_local_audio_budget(
+    audio_path: str | Path,
+    *,
+    max_seconds: float = GEMMA4_MAX_AUDIO_SECONDS,
+) -> dict[str, Any]:
+    """Inspect whether an audio file fits within Gemma 4's local ``<= 30s`` audio budget.
+
+    Uses Python stdlib ``wave`` for ``.wav`` files; compressed formats return
+    ``duration_known=False`` without requiring third-party audio decoders.
+    """
+    if not isinstance(max_seconds, (int, float)) or not math.isfinite(float(max_seconds)) or float(max_seconds) <= 0:
+        raise ValueError("max_seconds must be a positive finite number")
+    budget_s = float(max_seconds)
+    p = Path(audio_path).expanduser()
+    if not p.exists():
+        raise FileNotFoundError(f"Audio file not found: {p}")
+    if not p.is_file():
+        raise ValueError(f"Audio path is not a regular file: {p}")
+
+    ext = p.suffix.lower()
+    duration_s: float | None = None
+    duration_known = False
+    if ext == ".wav":
+        try:
+            with wave.open(str(p), "rb") as wf:
+                framerate = wf.getframerate()
+                nframes = wf.getnframes()
+                if framerate > 0:
+                    duration_s = round(nframes / float(framerate), 3)
+                    duration_known = True
+        except (wave.Error, OSError, EOFError):
+            duration_s = None
+            duration_known = False
+
+    if duration_known and duration_s is not None:
+        within_budget: bool | None = duration_s <= budget_s
+        segments_needed: int | None = 1 if within_budget else math.ceil(duration_s / budget_s)
+        if within_budget:
+            recommendation = (
+                f"Audio duration ({duration_s:.2f}s) fits within the {budget_s:g}s Gemma 4 local audio limit."
+            )
+        else:
+            recommendation = (
+                f"Audio duration ({duration_s:.2f}s) exceeds Gemma 4 local audio checkpoints' "
+                f"<= {budget_s:g}s segment limit; split into {segments_needed} segment(s) before local transcription."
+            )
+    else:
+        within_budget = None
+        segments_needed = None
+        recommendation = (
+            f"Duration cannot be inspected offline for {ext or 'unknown'} without third-party decoders; "
+            f"verify the clip is <= {budget_s:g}s for Gemma 4 local audio checkpoints or convert/chunk into <= {budget_s:g}s WAV segments."
+        )
+
+    return {
+        "audio": str(p),
+        "format": ext,
+        "max_seconds": budget_s,
+        "duration_s": duration_s,
+        "duration_known": duration_known,
+        "within_budget": within_budget,
+        "segments_needed": segments_needed,
+        "recommendation": recommendation,
+    }
 
 
 def validate_audio_file(

@@ -63,7 +63,13 @@ from agy_bridge.core.ledger import cmd_ledger, cmd_pro_ledger, get_ledger_health
 from agy_bridge.core.quota import DEFAULT_QUOTA_TIMEOUT, cmd_quota
 from agy_bridge.workflows.council import COUNCIL_PRESETS, COUNCIL_TEMPLATES, cmd_council, cmd_diff_review
 from agy_bridge.workflows.mcp_server import cmd_mcp_serve
-from agy_bridge.workflows.search import DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, cmd_search
+from agy_bridge.workflows.search import (
+    DEFAULT_EMBED_MODEL,
+    DEFAULT_LOCAL_EMBED_MODEL,
+    DEFAULT_RERANK_MODEL,
+    VALID_SEARCH_BACKENDS,
+    cmd_search,
+)
 from agy_bridge.workflows.transcribe import DEFAULT_TRANSCRIBE_MODEL, cmd_transcribe
 from agy_bridge.workflows.vision import DEFAULT_VISION_MODEL, DEFAULT_VISION_PROMPT, cmd_vision
 from agy_bridge.core.privacy import (
@@ -79,7 +85,12 @@ from agy_bridge.core.settings_sync import (
     AGY_SETTINGS_PATH, AGY_STATE_PATH, sync_custom_models,
     validate_custom_models_configured,
 )
-from agy_bridge.peers.local import CONNECT_PRESET_NAMES, cmd_connect, cmd_local_model_run
+from agy_bridge.peers.local import (
+    CONNECT_PRESET_NAMES,
+    cmd_connect,
+    cmd_local_model_run,
+    cmd_local_model_silicon,
+)
 from agy_bridge.peers.nearai import (
     PRO_PLUGIN_GLOBAL_DIR, _evaluate_attestation_route, cmd_attest_evidence,
     cmd_attest_route_check, cmd_pro_add, cmd_pro_benchmark, cmd_pro_exec,
@@ -1873,18 +1884,23 @@ def main(argv=None) -> int:
     p_search = sub.add_parser(
         "search",
         parents=[common],
-        help="private hardware-TEE semantic code search (index & query)",
+        help="private hardware-TEE or local semantic code search (index, query, purge, status)",
     )
     search_sub = p_search.add_subparsers(dest="search_command")
 
     p_search_index = search_sub.add_parser(
         "index",
         parents=[common],
-        help="index a directory into a local SQLite vector store using TEE embeddings",
+        help="index a directory into a local SQLite vector store using TEE or local embeddings",
     )
     p_search_index.add_argument("directory", nargs="?", default=".", help="directory to index (default: .)")
     p_search_index.add_argument("--index", help="custom SQLite index path")
-    p_search_index.add_argument("--model", default=DEFAULT_EMBED_MODEL, help=f"TEE embedding model ID (default: {DEFAULT_EMBED_MODEL})")
+    p_search_index.add_argument("--model", default=None, help=f"embedding model ID (default: {DEFAULT_EMBED_MODEL} for tee, {DEFAULT_LOCAL_EMBED_MODEL} for local)")
+    p_search_index.add_argument("--backend", choices=VALID_SEARCH_BACKENDS, default="tee", help="embedding backend: tee (default) or local")
+    p_search_index.add_argument("--local-url", dest="local_url", default=None, help="local OpenAI-compatible base URL when --backend local")
+    p_search_index.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow private RFC1918/.local HTTP URLs for --local-url")
+    p_search_index.add_argument("--rebuild", action="store_true", help="clear existing chunks and re-embed (required when switching model/backend)")
+    p_search_index.add_argument("--per-model-index", dest="per_model_index", action="store_true", help="store vectors in .agy_search_index.<sha8>.sqlite per model")
     p_search_index.add_argument("--batch-size", dest="batch_size", type=int, default=16, help="embedding batch size (default: 16)")
     p_search_index.add_argument("--gateway", help="override NEAR AI gateway URL")
     p_search_index.add_argument("--timeout", type=int, default=60, help="request timeout in seconds (default: 60)")
@@ -1894,20 +1910,47 @@ def main(argv=None) -> int:
     p_search_query = search_sub.add_parser(
         "query",
         parents=[common],
-        help="query a local semantic index with TEE embeddings and reranking",
+        help="query a local semantic index with TEE or local embeddings",
     )
     p_search_query.add_argument("query", help="natural-language or code search query")
     p_search_query.add_argument("--dir", dest="directory", default=".", help="indexed directory (default: .)")
     p_search_query.add_argument("--index", help="custom SQLite index path")
+    p_search_query.add_argument("--backend", choices=VALID_SEARCH_BACKENDS, default="tee", help="embedding backend: tee (default) or local")
+    p_search_query.add_argument("--local-url", dest="local_url", default=None, help="local OpenAI-compatible base URL when --backend local")
+    p_search_query.add_argument("--allow-lan", dest="allow_lan", action="store_true", help="allow private RFC1918/.local HTTP URLs for --local-url")
+    p_search_query.add_argument("--per-model-index", dest="per_model_index", action="store_true", help="resolve .agy_search_index.<sha8>.sqlite per model")
     p_search_query.add_argument("--top-k", dest="top_k", type=int, default=5, help="number of results to return (default: 5)")
     p_search_query.add_argument("--candidates", type=int, default=20, help="cosine candidates to send to reranker (default: 20)")
     p_search_query.add_argument("--no-rerank", dest="no_rerank", action="store_true", help="skip TEE reranker step")
-    p_search_query.add_argument("--embed-model", dest="embed_model", default=DEFAULT_EMBED_MODEL, help=f"TEE embedding model ID (default: {DEFAULT_EMBED_MODEL})")
+    p_search_query.add_argument("--embed-model", dest="embed_model", default=None, help=f"embedding model ID (default: {DEFAULT_EMBED_MODEL} for tee, {DEFAULT_LOCAL_EMBED_MODEL} for local)")
     p_search_query.add_argument("--rerank-model", dest="rerank_model", default=DEFAULT_RERANK_MODEL, help=f"TEE reranker model ID (default: {DEFAULT_RERANK_MODEL})")
     p_search_query.add_argument("--gateway", help="override NEAR AI gateway URL")
     p_search_query.add_argument("--timeout", type=int, default=60, help="request timeout in seconds (default: 60)")
     p_search_query.add_argument("--json", dest="json_out", action="store_true", help="emit JSON output")
     p_search_query.set_defaults(func=cmd_search)
+
+    p_search_purge = search_sub.add_parser(
+        "purge",
+        parents=[common],
+        help="purge stale chunks by pattern or age, or delete a local SQLite search index",
+    )
+    p_search_purge.add_argument("--directory", "--dir", dest="directory", default=".", help="indexed directory (default: .)")
+    p_search_purge.add_argument("--index", help="custom SQLite index path")
+    p_search_purge.add_argument("--path-pattern", dest="path_pattern", default=None, help="fnmatch pattern matching indexed relative paths")
+    p_search_purge.add_argument("--older-than", dest="older_than", default=None, help="delete chunks older than duration (e.g. 7d, 12h, 30m)")
+    p_search_purge.add_argument("--all", dest="purge_all", action="store_true", help="delete the entire SQLite index file")
+    p_search_purge.add_argument("--json", dest="json_out", action="store_true", help="emit JSON output")
+    p_search_purge.set_defaults(func=cmd_search)
+
+    p_search_status = search_sub.add_parser(
+        "status",
+        parents=[common],
+        help="inspect local SQLite search index metadata, backend, dims, and retention timestamps",
+    )
+    p_search_status.add_argument("--directory", "--dir", dest="directory", default=".", help="indexed directory (default: .)")
+    p_search_status.add_argument("--index", help="custom SQLite index path")
+    p_search_status.add_argument("--json", dest="json_out", action="store_true", help="emit JSON output")
+    p_search_status.set_defaults(func=cmd_search)
 
     p_transcribe = sub.add_parser(
         "transcribe",
@@ -1966,7 +2009,7 @@ def main(argv=None) -> int:
 
     p_colab_fit = colab_sub.add_parser("fit", parents=[common], help="estimate Hugging Face model VRAM/RAM fit across Colab GPUs, Apple Silicon, and Lenovo M90n-1")
     p_colab_fit.add_argument("model_id", help="Hugging Face repo ID (e.g., Qwen/Qwen2.5-1.5B-Instruct)")
-    p_colab_fit.add_argument("--target", default="all", help="hardware target or comma-separated list (all, colab-t4, colab-l4, colab-a100-40, colab-a100-80, colab-h100, apple-silicon, m90n-edge)")
+    p_colab_fit.add_argument("--target", default="all", help="hardware target or comma-separated list (all, colab-t4, colab-l4, colab-a100-40, colab-a100-80, colab-h100, apple-silicon, m90n-edge, apple-ane, nvidia-rtx-16, intel-npu)")
     p_colab_fit.add_argument("--context", type=int, default=colab_hf.DEFAULT_CONTEXT_LENGTH, help="context length in tokens for KV-cache sizing (default: 4096)")
     p_colab_fit.add_argument("--apple-ram-gb", dest="apple_ram_gb", type=float, default=colab_hf.DEFAULT_APPLE_RAM_GB, help="Apple Silicon unified memory in GB (default: 24)")
     p_colab_fit.add_argument("--revision", default="main", help="Hugging Face git revision/branch (default: main)")
@@ -1993,6 +2036,7 @@ def main(argv=None) -> int:
     p_colab_shrink.add_argument("--eval-prompt", dest="eval_prompt", help="sample prompt used to test each quantized GGUF")
     p_colab_shrink.add_argument("--target-budget-gb", dest="target_budget_gb", type=float, default=2.0, help="edge RAM budget in GiB for winner selection (default: 2.0 for m90n-edge)")
     p_colab_shrink.add_argument("--mlx", action="store_true", help="include Apple Silicon mlx_lm.convert / mlx_lm.generate commands in the report")
+    p_colab_shrink.add_argument("--litertlm", action="store_true", help="attempt optional isolated .litertlm export for LiteRT-LM local silicon runtimes")
     p_colab_shrink.add_argument("--perplexity", action="store_true", help="also run llama-perplexity on each quantized tier")
     p_colab_shrink.add_argument("--output-dir", dest="output_dir", default="/content/shrink_out", help="Colab output directory for GGUF artifacts (default: /content/shrink_out)")
     p_colab_shrink.add_argument("--output", help="write generated script to a file instead of stdout")
@@ -2010,6 +2054,7 @@ def main(argv=None) -> int:
     p_colab_ft.add_argument("--max-seq-len", dest="max_seq_len", type=int, default=1024, help="maximum sequence length (default: 1024)")
     p_colab_ft.add_argument("--eval-prompt", dest="eval_prompt", help="prompt for side-by-side Base vs. Fine-Tuned evaluation")
     p_colab_ft.add_argument("--quant-gguf", dest="quant_gguf", default="Q4_K_M", help="GGUF quant tier for post-merge export, or 'none' (default: Q4_K_M)")
+    p_colab_ft.add_argument("--litertlm", action="store_true", help="attempt optional isolated .litertlm export from the merged checkpoint")
     p_colab_ft.add_argument("--output-dir", dest="output_dir", default="/content/finetune_out", help="Colab output directory for adapter/merged weights (default: /content/finetune_out)")
     p_colab_ft.add_argument("--output", help="write generated script to a file instead of stdout")
     p_colab_ft.add_argument("--json", dest="json_out", action="store_true", help="emit dataset validation result as JSON (with --validate-only)")
@@ -2092,10 +2137,18 @@ def main(argv=None) -> int:
     p_local_run.add_argument("agy_args", nargs=argparse.REMAINDER, help="extra arguments forwarded to Antigravity")
     p_local_run.set_defaults(func=cmd_local_model_run)
 
+    p_local_silicon = local_sub.add_parser(
+        "silicon",
+        parents=[common],
+        help="offline read-only local accelerator (Apple ANE, RTX, Intel NPU) and runtime binary inventory",
+    )
+    p_local_silicon.add_argument("--json", dest="json_out", action="store_true", help="emit inventory as JSON")
+    p_local_silicon.set_defaults(func=cmd_local_model_silicon)
+
     p_connect = sub.add_parser(
         "connect",
         parents=[common],
-        help="connect a universal provider preset (ollama, mlx, lmstudio, llama-server, openrouter, openai, anthropic, grok, gemini) to Antigravity",
+        help="connect a universal provider preset (ollama, mlx, lmstudio, llama-server, litert, openrouter, openai, anthropic, grok, gemini) to Antigravity",
     )
     p_connect.add_argument("preset", choices=CONNECT_PRESET_NAMES, help="provider preset name")
     p_connect.add_argument("--url", help="override preset upstream OpenAI-compatible base URL")
@@ -3153,6 +3206,10 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "local-model" and not getattr(args, "local_command", None):
         p_local.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "search" and not getattr(args, "search_command", None):
+        p_search.print_help()
         return 0
 
     if getattr(args, "command", None) == "grok" and not getattr(args, "grok_command", None):

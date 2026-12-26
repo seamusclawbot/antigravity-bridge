@@ -39,10 +39,19 @@ agy-bridge vision error.png --prompt 'Quote the error and name the field beside 
 
 **Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
 
-`search index` automatically skips `.env` files, recognized key files and binaries. It splits eligible text into overlapping chunks and sends them to `Qwen/Qwen3-Embedding-0.6B`. The local database here is `src/.agy_search_index.sqlite`.
+`search index` automatically skips `.env` files, recognized key files and binaries. It splits eligible text into overlapping chunks and sends them to `Qwen/Qwen3-Embedding-0.6B` (TEE) by default. The local database here is `src/.agy_search_index.sqlite`.
 
 ```sh
 agy-bridge search index src
+```
+
+To index completely locally with zero remote NEAR AI calls, pass `--backend local` (defaults to `google/embeddinggemma-2` on `http://127.0.0.1:8090/v1`, or `--local-url` / `--allow-lan`). Add `--per-model-index` to store vectors in `.agy_search_index.<sha8>.sqlite` so incompatible models never collide, or `--rebuild` to intentionally replace an existing index. Inspect retention metadata and purge stale entries or delete the DB safely (symlinks are rejected):
+
+```sh
+agy-bridge search index src --backend local --local-url http://127.0.0.1:8090/v1 --per-model-index
+agy-bridge search status --dir src --json
+agy-bridge search purge --dir src --path-pattern '*.log' --older-than 7d
+agy-bridge search purge --dir src --all
 ```
 
 ### UC08.3 · Semantic query and reranking
@@ -68,7 +77,7 @@ agy-bridge search query 'Where does the proxy retry after HTTP 429?' --dir src -
 
 **Everything `agy-bridge` automates behind the scenes (so the user doesn't have to)**
 
-`transcribe` sends the recording to `openai/whisper-large-v3`. Supply a language hint when known. Check technical terms before pasting the transcript into an issue.
+`transcribe` sends the recording to `openai/whisper-large-v3`. Supply a language hint when known. Check technical terms before pasting the transcript into an issue. For local Gemma 4 audio checkpoints, keep clips at `<= 30s` per segment (the `inspect_local_audio_budget()` helper checks `.wav` duration offline using Python stdlib `wave` and reports `duration_known=false` for compressed formats without third-party decoders).
 
 ```sh
 agy-bridge transcribe notes.m4a --language en --copy
@@ -80,7 +89,7 @@ Complete [initial setup](11-onboarding-and-diagnostics.md) and substitute your o
 
 ## Trust, Privacy & Cost
 
-These workflows require TEE-classified models. Hosted image, embedding, reranking and audio requests can incur charges. Review source files for embedded secrets even when filenames pass the filters. Keep the SQLite index out of version control and consider clipboard history before copying private notes.
+These workflows require TEE-classified models by default. Passing `--backend local` to `search index` / `search query` (and configuring `mcp-serve --local-url <url>`) eliminates remote embedding egress, though Antigravity Auto-mode safety checks may still operate remotely outside Bridge routes. Hosted image, embedding, reranking and audio requests can incur charges. Review source files for embedded secrets even when filenames pass the filters. Keep the SQLite index out of version control and consider clipboard history before copying private notes.
 
 Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed community project. It has no affiliation with, endorsement from or sponsorship by Google LLC or NEAR AI.
 

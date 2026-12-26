@@ -304,6 +304,9 @@ class TestHardwareRegistryAndFitAdvisor(unittest.TestCase):
             "colab-h100",
             "apple-silicon",
             "m90n-edge",
+            "apple-ane",
+            "nvidia-rtx-16",
+            "intel-npu",
         }
         self.assertEqual(set(profiles.keys()), expected_ids)
         self.assertEqual(profiles["apple-silicon"]["total_memory_gb"], 64.0)

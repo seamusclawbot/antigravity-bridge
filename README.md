@@ -78,7 +78,7 @@ export NEAR_AI_KEY="sk-..."
 | **Launch Antigravity Desktop App** side-by-side | `./bin/nearai-app-qwen --isolated` |
 | **Use TEE-only (`private`) models** *(checks attestation first; fails closed by default)* | `./bin/nearai-private-check` then `./bin/nearai-private --allow-unverified` |
 | **Keep Gemini as main agent + add NEAR AI specialist subagents** *(Method 2)* | `agy-bridge pro setup` then open a new `agy` / IDE chat |
-| **Connect any local/cloud provider preset** (`ollama`, `mlx`, `openrouter`, `openai`, `anthropic`, `grok`, `gemini`) | `agy-bridge connect ollama` *(or `connect gemini --dlp redact`)* |
+| **Connect any local/cloud provider preset** (`ollama`, `mlx`, `litert`, `openrouter`, `openai`, `anthropic`, `grok`, `gemini`) | `agy-bridge connect ollama` *(or `connect litert` / `connect gemini --dlp redact`)* |
 | **Live CLI `statusLine` widget** *(zero-network context %, quota, trust, spend, Colab leases)* | `agy-bridge statusline --snippet` |
 | **Run multi-model adversarial review** (`frontier`, `tee-security`, `fast`, `--template debug-hypotheses`) | `agy-bridge diff-review --staged` |
 | **Package & validate `Bridge Council` Marketplace plugin** | `agy-bridge marketplace build-council --out ./dist/bridge-council` |
@@ -138,9 +138,9 @@ Each playbook pairs plain-English Antigravity prompts with what `agy-bridge` aut
 | [`03-multi-model-council.md`](docs/use-cases/03-multi-model-council.md) | Multi-model adversarial code & diff review (`council`, `diff-review`) |
 | [`04-breaking-debugging-loops.md`](docs/use-cases/04-breaking-debugging-loops.md) | Pulling in independent specialist models to break debugging loops |
 | [`05-quotas-and-outages.md`](docs/use-cases/05-quotas-and-outages.md) | Automatic trust-preserving proxy failover, retries, and alternate routes |
-| [`06-local-and-lan-models.md`](docs/use-cases/06-local-and-lan-models.md) | Local & LAN OpenAI-compatible servers (`ollama`, `mlx`, `lmstudio`, `llama-server`, `local-model run`) |
+| [`06-local-and-lan-models.md`](docs/use-cases/06-local-and-lan-models.md) | Local & LAN OpenAI-compatible servers (`ollama`, `mlx`, `lmstudio`, `llama-server`, `litert`, `local-model run\|silicon`) |
 | [`07-private-routing-attestation-e2ee.md`](docs/use-cases/07-private-routing-attestation-e2ee.md) | Private TEE routing, abliterated open weights, attestation preflight, and opt-in E2EE |
-| [`08-private-non-chat-utilities.md`](docs/use-cases/08-private-non-chat-utilities.md) | Private TEE `vision`, local-SQLite semantic `search`, and Whisper `transcribe` |
+| [`08-private-non-chat-utilities.md`](docs/use-cases/08-private-non-chat-utilities.md) | Private TEE `vision`, semantic `search` (`--backend tee\|local`, `status`, `purge`), and Whisper `transcribe` (plus 30s Gemma 4 WAV budget helper) |
 | [`09-external-subscriptions-and-dlp.md`](docs/use-cases/09-external-subscriptions-and-dlp.md) | Reusing Codex, Claude Code, Grok, and external APIs with Two-Layer DLP |
 | [`10-budget-and-ledger.md`](docs/use-cases/10-budget-and-ledger.md) | Cost-tiered delegation (`--budget`) and the unified cross-peer usage ledger |
 | [`11-onboarding-and-diagnostics.md`](docs/use-cases/11-onboarding-and-diagnostics.md) | First setup (`init`, `doctor`, `sync-settings`), `--isolated` sessions, `probe`, `smoke-test`, `systems-test` |
@@ -321,11 +321,13 @@ Beyond NEAR AI Cloud (Peer 1), `nearai_agy.py` ships two optional stdlib-only pe
 ./nearai_agy.py colab status      # inspect uv/uvx, colab-mcp, google-colab-cli, and plugin state
 ./nearai_agy.py colab fit Qwen/Qwen2.5-1.5B-Instruct --explain  # size across Colab, Apple Silicon & m90n-edge
 ./nearai_agy.py colab script-hf Qwen/Qwen2.5-1.5B-Instruct --compare-tool-call --output /tmp/run_hf.py
-./nearai_agy.py colab shrink-hf Qwen/Qwen2.5-1.5B-Instruct --quants Q8_0,Q4_K_M,Q3_K_S --output /tmp/shrink.py
-./nearai_agy.py colab finetune-hf Qwen/Qwen2.5-1.5B-Instruct --validate-dataset ./data.jsonl --output /tmp/ft.py
+./nearai_agy.py colab shrink-hf Qwen/Qwen2.5-1.5B-Instruct --quants Q8_0,Q4_K_M,Q3_K_S --litertlm --output /tmp/shrink.py
+./nearai_agy.py colab finetune-hf Qwen/Qwen2.5-1.5B-Instruct --validate-dataset ./data.jsonl --litertlm --output /tmp/ft.py
 ./nearai_agy.py colab serve Qwen/Qwen2.5-1.5B-Instruct --backend llama-server --output /tmp/serve.py
 
-# Mode B Live Serving Bridge (Apple Silicon, LAN Lenovo M90n-1, Colab tunnel, or any HTTPS OpenAI endpoint)
+# Mode B Live Serving Bridge & Local Silicon Inventory (Apple Silicon/ANE, RTX, Intel NPU, LAN M90n-1, Colab tunnel)
+./nearai_agy.py local-model silicon --json
+./nearai_agy.py connect litert --model gemma-4
 ./nearai_agy.py local-model run --url http://127.0.0.1:8080/v1 --model qwen2.5-1.5b-q4 --target cli
 ./nearai_agy.py local-model run --url http://m90n.local:8080/v1 --allow-lan --target ide --isolated
 

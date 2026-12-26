@@ -10,6 +10,7 @@ import io
 import ipaddress
 import json
 import os
+import platform
 import posixpath
 import random
 import re
@@ -27,6 +28,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import Any
 from agy_bridge.attestation.evidence import redact_secrets
 from agy_bridge.core import config as _config
 from agy_bridge.core import launchers as _launchers
@@ -532,7 +534,7 @@ def cmd_local_model_run(args) -> int:
 
 
 def cmd_connect(args) -> int:
-    """Connect a built-in provider preset (ollama, mlx, lmstudio, llama-server, openrouter, openai, anthropic, grok, gemini)."""
+    """Connect a built-in provider preset (ollama, mlx, lmstudio, llama-server, litert, openrouter, openai, anthropic, grok, gemini)."""
     preset = getattr(args, "preset", "") or ""
     try:
         cfg = resolve_connect_preset(preset, args)
@@ -553,6 +555,94 @@ def cmd_connect(args) -> int:
     )
 
 
+def detect_local_accelerators() -> dict[str, Any]:
+    """Return a strictly read-only, offline local silicon and runtime binary inventory.
+
+    Never executes discovered binaries and performs zero network calls.
+    """
+    plat = sys.platform
+    machine = platform.machine() or ""
+    mach_low = machine.lower()
+    cpu_count = os.cpu_count()
+
+    binary_names = (
+        "ollama",
+        "litert-lm",
+        "litert",
+        "llama-server",
+        "mlx_lm.server",
+        "nvidia-smi",
+    )
+    binaries = {name: shutil.which(name) for name in binary_names}
+
+    apple_ane_detected = plat == "darwin" and mach_low in ("arm64", "aarch64")
+    nvidia_detected = bool(binaries["nvidia-smi"])
+    intel_npu_hint = mach_low in ("x86_64", "amd64")
+
+    accelerators = [
+        {
+            "id": "apple-ane",
+            "name": "Apple ANE / Metal",
+            "detected": apple_ane_detected,
+            "runtime_hint": "LiteRT-LM (.litertlm) / MLX (Apple ANE + Metal)",
+        },
+        {
+            "id": "nvidia-rtx-16",
+            "name": "NVIDIA CUDA / TensorRT-RTX",
+            "detected": nvidia_detected,
+            "runtime_hint": "TensorRT-RTX / LiteRT-LM / llama.cpp CUDA",
+        },
+        {
+            "id": "intel-npu",
+            "name": "Intel OpenVINO NPU",
+            "detected": intel_npu_hint,
+            "runtime_hint": "OpenVINO NPU / LiteRT-LM (.litertlm)",
+        },
+    ]
+
+    recommended_targets: list[str] = []
+    if apple_ane_detected:
+        recommended_targets.extend(["apple-silicon", "apple-ane"])
+    if nvidia_detected:
+        recommended_targets.append("nvidia-rtx-16")
+    if intel_npu_hint:
+        recommended_targets.append("intel-npu")
+    if not recommended_targets:
+        recommended_targets.append("m90n-edge")
+
+    return {
+        "offline": True,
+        "platform": plat,
+        "machine": machine,
+        "cpu_count": cpu_count,
+        "binaries": binaries,
+        "accelerators": accelerators,
+        "recommended_targets": recommended_targets,
+    }
+
+
+def cmd_local_model_silicon(args) -> int:
+    """Print offline read-only local accelerator and inference binary inventory."""
+    info_dict = detect_local_accelerators()
+    if bool(getattr(args, "json_out", False)):
+        print(json.dumps(info_dict, indent=2))
+        return 0
+
+    print(bold("Local Silicon & Runtime Inventory (offline, read-only)"))
+    print(f"  Platform: {info_dict['platform']} ({info_dict['machine'] or 'unknown'})")
+    print(f"  CPU cores: {info_dict['cpu_count'] if info_dict['cpu_count'] is not None else 'unknown'}")
+    print(bold("  Accelerators:"))
+    for acc in info_dict["accelerators"]:
+        mark = green("✓") if acc["detected"] else dim("·")
+        print(f"    {mark} {acc['id']:14s} {acc['name']} — {acc['runtime_hint']}")
+    print(bold("  Runtime Binaries:"))
+    for name, path in info_dict["binaries"].items():
+        mark = green("✓") if path else dim("·")
+        print(f"    {mark} {name:14s} {path or 'not on PATH'}")
+    print(f"  Recommended fit targets: {', '.join(info_dict['recommended_targets'])}")
+    return 0
+
+
 name = "local"
 
 
@@ -566,6 +656,7 @@ def status() -> dict[str, object]:
     return {
         "presets": list(CONNECT_PRESET_NAMES),
         "ollama_binary": shutil.which("ollama"),
+        "litert_binary": shutil.which("litert-lm") or shutil.which("litert"),
         "env_keys": env_keys,
     }
 
@@ -580,6 +671,11 @@ def print_doctor_section() -> None:
         print(f"  {green('✓')} ollama CLI: {ollama_bin}")
     else:
         print(f"  {dim('·')} ollama CLI: not on PATH (optional)")
+    litert_bin = st.get("litert_binary")
+    if litert_bin:
+        print(f"  {green('✓')} litert-lm CLI: {litert_bin}")
+    else:
+        print(f"  {dim('·')} litert-lm CLI: not on PATH (optional)")
     for k, present in st["env_keys"].items():
         mark = green("✓") if present else dim("·")
         env_name = str(PROVIDER_PRESETS[k]["api_key_env"])

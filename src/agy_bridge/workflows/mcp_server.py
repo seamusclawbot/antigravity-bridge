@@ -46,9 +46,11 @@ from agy_bridge.workflows.council import (
 from agy_bridge.workflows.search import (
     DEFAULT_EMBED_MODEL,
     DEFAULT_INDEX_FILENAME,
+    DEFAULT_LOCAL_EMBED_MODEL,
     DEFAULT_RERANK_MODEL,
     cosine_similarity,
     fetch_embeddings,
+    fetch_local_embeddings,
     rerank_documents,
 )
 
@@ -920,6 +922,8 @@ def _handle_semantic_search(
     args: dict[str, Any],
     *,
     default_gateway: str | None = None,
+    local_url: str | None = None,
+    allow_lan: bool = False,
     search_root: Path | None = None,
     **_unused: Any,
 ) -> dict[str, Any]:
@@ -968,22 +972,49 @@ def _handle_semantic_search(
                 f"Search index has {row_count} chunks, exceeding MCP limit of {MAX_MCP_INDEX_CHUNKS}"
             )
 
-        # 5. Validate trusted gateway & TEE models BEFORE any remote network call.
+        # Read index metadata (if present) BEFORE any network call to honor local vs. TEE backend.
+        meta: dict[str, str] = {}
         try:
-            gateway_url = _resolve_gateway(None, default_gateway, require_trusted_host=True)
-        except ValueError as exc:
-            raise _InvalidParamsError(f"invalid gateway URL: {exc}") from exc
+            meta = {str(k): str(v) for k, v in conn.execute("SELECT key, value FROM meta").fetchall()}
+        except sqlite3.Error:
+            meta = {}
+        index_backend = (meta.get("backend") or "tee").strip().lower()
+        index_embed_model = (meta.get("embed_model") or "").strip()
+        if index_backend not in ("tee", "local"):
+            raise _InvalidParamsError(f"Unsupported search index backend: {index_backend!r}")
 
-        catalog = _load_offline_catalog()
-        try:
-            resolved_embed = require_tee_model(
-                DEFAULT_EMBED_MODEL, catalog, purpose="private semantic search (embed)"
-            )
-            resolved_rerank = require_tee_model(
-                DEFAULT_RERANK_MODEL, catalog, purpose="private semantic search (rerank)"
-            )
-        except ValueError as exc:
-            raise _InvalidParamsError(str(exc)) from exc
+        if index_backend == "local":
+            if not local_url or not str(local_url).strip():
+                raise _InvalidParamsError(
+                    "Local search index requires an explicit local embedding endpoint; "
+                    "start `agy-bridge mcp-serve --local-url <url>`."
+                )
+            try:
+                eff_local_url = _validate_gateway_url(str(local_url).strip(), allow_lan=allow_lan)
+            except ValueError as exc:
+                raise _InvalidParamsError(f"invalid local_url: {exc}") from exc
+            resolved_embed = index_embed_model or DEFAULT_LOCAL_EMBED_MODEL
+            resolved_rerank = ""
+            gateway_url = ""
+            catalog = {"models": []}
+        else:
+            # 5. Validate trusted gateway & TEE models BEFORE any remote network call.
+            try:
+                gateway_url = _resolve_gateway(None, default_gateway, require_trusted_host=True)
+            except ValueError as exc:
+                raise _InvalidParamsError(f"invalid gateway URL: {exc}") from exc
+
+            catalog = _load_offline_catalog()
+            try:
+                resolved_embed = require_tee_model(
+                    index_embed_model or DEFAULT_EMBED_MODEL, catalog, purpose="private semantic search (embed)"
+                )
+                resolved_rerank = require_tee_model(
+                    DEFAULT_RERANK_MODEL, catalog, purpose="private semantic search (rerank)"
+                )
+            except ValueError as exc:
+                raise _InvalidParamsError(str(exc)) from exc
+            eff_local_url = ""
 
         rows = conn.execute(
             "SELECT path, start_line, end_line, content, embedding_json FROM chunks"
@@ -992,21 +1023,35 @@ def _handle_semantic_search(
         conn.close()
 
     t0 = time.monotonic()
-    nearai_key = _resolve_optional_api_key()
     req_timeout = max(1, int(math.ceil(timeout)))
-    q_vecs, q_tokens = fetch_embeddings(
-        [clean_query],
-        model=resolved_embed,
-        gateway=gateway_url,
-        api_key=nearai_key,
-        timeout=req_timeout,
-        catalog=catalog,
-    )
+    if index_backend == "local":
+        nearai_key = ""
+        q_vecs, q_tokens = fetch_local_embeddings(
+            [clean_query],
+            model=resolved_embed,
+            local_url=eff_local_url,
+            allow_lan=allow_lan,
+            timeout=req_timeout,
+        )
+        try:
+            record_ledger_entry(resolved_embed, q_tokens, 0, caller="mcp semantic_search", peer="local")
+        except Exception:
+            pass
+    else:
+        nearai_key = _resolve_optional_api_key()
+        q_vecs, q_tokens = fetch_embeddings(
+            [clean_query],
+            model=resolved_embed,
+            gateway=gateway_url,
+            api_key=nearai_key,
+            timeout=req_timeout,
+            catalog=catalog,
+        )
+        try:
+            record_ledger_entry(resolved_embed, q_tokens, 0, caller="mcp semantic_search", peer="nearai")
+        except Exception:
+            pass
     q_vec = q_vecs[0]
-    try:
-        record_ledger_entry(resolved_embed, q_tokens, 0, caller="mcp semantic_search", peer="nearai")
-    except Exception:
-        pass
 
     scored: list[dict[str, Any]] = []
     for path_s, s_line, e_line, content, emb_json in rows:
@@ -1035,7 +1080,7 @@ def _handle_semantic_search(
 
     reranked = False
     rerank_warning = ""
-    if use_rerank and top_cands:
+    if index_backend == "tee" and use_rerank and top_cands:
         docs = [f"{c['path']}:{c['start_line']}-{c['end_line']}\n{c['content']}" for c in top_cands]
         try:
             ranked_pairs, rerank_tokens = rerank_documents(
@@ -1069,11 +1114,12 @@ def _handle_semantic_search(
     payload: dict[str, Any] = {
         "ok": True,
         "query": clean_query,
+        "backend": index_backend,
         "embed_model": resolved_embed,
         "rerank_model": resolved_rerank if reranked else None,
         "reranked": reranked,
         "rerank_warning": rerank_warning or None,
-        "tee": True,
+        "tee": index_backend == "tee",
         "total_chunks_searched": len(rows),
         "results": top_cands[:top_k],
         "elapsed_s": round(time.monotonic() - t0, 3),

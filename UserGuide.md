@@ -24,6 +24,7 @@ universal provider presets (`ollama`, `mlx`, `lmstudio`, `llama-server`,
 >    - **v2.0 Workflows:** `agy-bridge diff-review --staged`, `agy-bridge vision`, `agy-bridge search`, `agy-bridge transcribe`, `agy-bridge ledger --by-peer --since 30d`, `agy-bridge mcp-serve` (`--print-config` for Codex/Claude/Cursor/Zed).
 >    - **v2.2.0 Quotas, Spend Caps & `/swarm`:** `agy-bridge quota` (`--save-snapshot`/`--diff-snapshot`), `agy-bridge ledger --by-worktree --since 30d`, `agy-bridge doctor --swarm`, `agy-bridge colab lease`, `agy-bridge pro setup --with-swarm` (opt-in `agy-swarm` skill), `diff-review --out /tmp/review.md --ack-json`, `mcp-serve --enable-swarm-tools --search-root .`, and virtual router profiles (`agy-bridge run swarm-budget --max-spend-usd 2.0`). See [`docs/use-cases/13-swarm-and-virtual-router.md`](docs/use-cases/13-swarm-and-virtual-router.md).
 >    - **v2.5.0 Gateway, Privacy, Sidecars & Marketplace:** `agy-bridge gateway inspect|generate|validate|capabilities`, `agy-bridge privacy explain|simulate|validate`, `agy-bridge connect gemini`, `agy-bridge statusline`, `agy-bridge drift snapshot|check`, `agy-bridge watchdog digest|leases|council-audit`, `agy-bridge sidecar list|install|uninstall|hooks-template`, `council --template debug-hypotheses`, `mcp-serve --enable-ui --untrusted-workspace` (audited annotations + inline Council/Privacy cards), and `agy-bridge marketplace build-council|validate`. See [`docs/use-cases/16-privacy-preserving-delegation.md`](docs/use-cases/16-privacy-preserving-delegation.md) and [`docs/use-cases/17-scheduled-watchdogs-and-model-drift.md`](docs/use-cases/17-scheduled-watchdogs-and-model-drift.md).
+>    - **v2.6 Local Silicon, LiteRT-LM & Offline Multimodal Search:** `agy-bridge connect litert`, `agy-bridge local-model silicon`, `colab fit --target apple-ane,nvidia-rtx-16,intel-npu`, optional `--litertlm` export on `colab shrink-hf`/`finetune-hf`, `agy-bridge search index|query --backend local --per-model-index --rebuild`, `agy-bridge search status|purge`, and Gemma 4's 30-second local WAV audio ceiling (`inspect_local_audio_budget()`).
 
 > [!NOTE]
 > This guide doubles as a storyboard. Section 9 maps each part to a short video
@@ -756,10 +757,12 @@ caveat makes the rest more believable, not less.
 ```bash
 # Peer 2 (Colab GPU & HF Model Lab)
 ./nearai_agy.py colab setup
-./nearai_agy.py colab fit Qwen/Qwen2.5-1.5B-Instruct --explain
-./nearai_agy.py colab shrink-hf Qwen/Qwen2.5-1.5B-Instruct --target-budget-gb 2.0 --output /tmp/shrink.py
+./nearai_agy.py colab fit Qwen/Qwen2.5-1.5B-Instruct --target all --explain
+./nearai_agy.py colab shrink-hf Qwen/Qwen2.5-1.5B-Instruct --target-budget-gb 2.0 --litertlm --output /tmp/shrink.py
 
-# Mode B Live Serving Bridge (local Apple Silicon, LAN M90n-1, Colab tunnel, or HTTPS OpenAI API)
+# Mode B Live Serving Bridge & Local Silicon (Apple Silicon/ANE, RTX, Intel NPU, LAN M90n-1, Colab tunnel)
+./nearai_agy.py local-model silicon --json
+./nearai_agy.py connect litert --model gemma-4
 ./nearai_agy.py local-model run --url http://127.0.0.1:8080/v1 --model qwen2.5-1.5b-q4
 ./nearai_agy.py local-model run --url http://m90n.local:8080/v1 --allow-lan
 

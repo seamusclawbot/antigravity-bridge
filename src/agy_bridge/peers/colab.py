@@ -226,6 +226,45 @@ def get_hardware_profiles(apple_ram_gb: float = DEFAULT_APPLE_RAM_GB) -> dict[st
             "recommended_runtime": "llama.cpp (GGUF Q4_K_M / Q3_K_S + imatrix)",
             "notes": "Conservative 2.0-2.5 GB LLM RAM cap so the host OS and co-located edge services never starve.",
         },
+        "apple-ane": {
+            "id": "apple-ane",
+            "label": f"Apple Silicon ANE + Metal ({apple_ram_gb:g} GB Unified)",
+            "category": "local-npu",
+            "accelerator": "Apple Neural Engine + Metal (Unified Memory)",
+            "total_memory_gb": float(apple_ram_gb),
+            "usable_memory_gb": round(apple_ram_gb * 0.55, 2),
+            "ideal_memory_gb": round(apple_ram_gb * 0.45, 2),
+            "supports_fp8": False,
+            "supports_bf16": True,
+            "recommended_runtime": "LiteRT-LM (.litertlm) / MLX (Apple ANE + Metal)",
+            "notes": f"Conservative ANE + Metal budget (~55% of {apple_ram_gb:g} GB unified RAM) for sustained offline inference.",
+        },
+        "nvidia-rtx-16": {
+            "id": "nvidia-rtx-16",
+            "label": "NVIDIA RTX 16 GB Local GPU",
+            "category": "local-gpu",
+            "accelerator": "NVIDIA RTX 16 GB (CUDA / TensorRT-RTX)",
+            "total_memory_gb": 16.0,
+            "usable_memory_gb": 14.0,
+            "ideal_memory_gb": 12.5,
+            "supports_fp8": True,
+            "supports_bf16": True,
+            "recommended_runtime": "TensorRT-RTX / LiteRT-LM / llama.cpp CUDA",
+            "notes": "16 GB desktop/laptop RTX VRAM with native BF16/FP8 (Ada/Blackwell) and TensorRT-RTX acceleration.",
+        },
+        "intel-npu": {
+            "id": "intel-npu",
+            "label": "Intel Core Ultra OpenVINO NPU",
+            "category": "local-npu",
+            "accelerator": "Intel AI Boost NPU (OpenVINO)",
+            "total_memory_gb": 16.0,
+            "usable_memory_gb": 6.0,
+            "ideal_memory_gb": 4.5,
+            "supports_fp8": False,
+            "supports_bf16": False,
+            "recommended_runtime": "OpenVINO NPU / LiteRT-LM (.litertlm)",
+            "notes": "Conservative NPU-allocated memory budget for quantized INT4/INT8 small models via OpenVINO or LiteRT-LM.",
+        },
     }
 
 
@@ -1325,6 +1364,7 @@ def generate_hf_shrink_script(
     include_mlx: bool = False,
     run_perplexity: bool = False,
     output_dir: str = "/content/shrink_out",
+    include_litertlm: bool = False,
 ) -> str:
     """Emit a reproducible Colab Python script for llama.cpp GGUF + imatrix shrinking & benchmarking."""
     repo_id = validate_hf_model_id(model_id)
@@ -1336,6 +1376,56 @@ def generate_hf_shrink_script(
         raise ValueError("calibration_text must not be empty")
     out_dir = (output_dir or "/content/shrink_out").strip()
     slug = re.sub(r"[^A-Za-z0-9._-]+", "-", repo_id.split("/")[-1]).strip("-") or "model"
+
+    litertlm_block = ""
+    litertlm_report_fields = ""
+    if include_litertlm:
+        litertlm_block = '''
+    # 6. Optional .litertlm export (isolated; never fails prior GGUF/MLX outputs)
+    litertlm_status = "skipped_unsupported"
+    litertlm_path = None
+    litertlm_sha256 = None
+    litert_connect_cmd = f"agy-bridge connect litert --model {shlex.quote(MODEL_SLUG)}"
+    try:
+        has_litert = (
+            importlib.util.find_spec("ai_edge_torch") is not None
+            or importlib.util.find_spec("litert_torch") is not None
+        )
+        if not has_litert:
+            print("LiteRT-LM export skipped: ai_edge_torch/litert_torch not installed in Colab.", flush=True)
+        else:
+            import hashlib
+            out_litert = OUTPUT_DIR / f"{MODEL_SLUG}.litertlm"
+            if importlib.util.find_spec("litert_torch") is not None:
+                from litert_torch.generative.export_hf import export as _litert_export
+                _litert_export(str(hf_dir), str(out_litert))
+            else:
+                from ai_edge_torch.generative.utilities import converter as _ai_edge_conv
+                _ai_edge_conv.export_to_litertlm(str(hf_dir), str(out_litert))
+            if out_litert.is_file():
+                h = hashlib.sha256()
+                with out_litert.open("rb") as _lf:
+                    for _chunk in iter(lambda: _lf.read(1024 * 1024), b""):
+                        h.update(_chunk)
+                litertlm_status = "exported"
+                litertlm_path = str(out_litert)
+                litertlm_sha256 = h.hexdigest()
+                print(f"LiteRT-LM exported: {litertlm_path} (sha256={litertlm_sha256})", flush=True)
+            else:
+                print("LiteRT-LM export skipped: converter produced no .litertlm file.", flush=True)
+    except Exception as _exc:
+        litertlm_status = "skipped_unsupported"
+        litertlm_path = None
+        litertlm_sha256 = None
+        print(f"LiteRT-LM export skipped (unsupported checkpoint/runtime): {_exc}", flush=True)
+    local_commands["litert_connect"] = litert_connect_cmd
+    print(f"Local LiteRT-LM connect hint: {litert_connect_cmd}", flush=True)
+'''
+        litertlm_report_fields = '''        "litertlm_status": litertlm_status,
+        "litertlm_path": litertlm_path,
+        "litertlm_sha256": litertlm_sha256,
+        "litert_connect_command": litert_connect_cmd,
+'''
 
     script = f'''#!/usr/bin/env python3
 """Colab Model Shrinking & GGUF/imatrix Workshop script generated by nearai_agy.py colab shrink-hf.
@@ -1697,7 +1787,7 @@ def main():
         local_commands["apple_silicon_mlx_generate"] = (
             f"python3 -m mlx_lm.generate --model {{q_mlx}} --prompt {{q_prompt}}"
         )
-
+{litertlm_block}
     report = {{
         "model_id": MODEL_ID,
         "gpu": gpu_name,
@@ -1710,7 +1800,7 @@ def main():
         "recommended_path": recommended["path"] if recommended else None,
         "tiers": tier_results,
         "local_commands": local_commands,
-    }}
+{litertlm_report_fields}    }}
 
     print("\\n" + REPORT_MARKER)
     print(json.dumps(report, indent=2))
@@ -1733,6 +1823,7 @@ def generate_hf_finetune_script(
     eval_prompt: str = "What should the Local Outage Cockpit report when battery state-of-charge drops below 20%?",
     quant_gguf: Optional[str] = "Q4_K_M",
     output_dir: str = "/content/finetune_out",
+    include_litertlm: bool = False,
 ) -> str:
     """Emit a reproducible Colab LoRA fine-tuning & distillation script (Unsloth/TRL + merge + eval)."""
     repo_id = validate_hf_model_id(model_id)
@@ -1759,6 +1850,55 @@ def generate_hf_finetune_script(
     out_dir = (output_dir or "/content/finetune_out").strip()
     slug = re.sub(r"[^A-Za-z0-9._-]+", "-", repo_id.split("/")[-1]).strip("-") or "model"
     safe_ds_doc = str(dataset_path).replace('"""', "'''").replace("\r", " ").replace("\n", " ")
+
+    litertlm_ft_block = ""
+    litertlm_ft_report_fields = ""
+    if include_litertlm:
+        litertlm_ft_block = '''
+    # 5. Optional .litertlm export from merged checkpoint (isolated; never fails prior outputs)
+    litertlm_status = "skipped_unsupported"
+    litertlm_path = None
+    litertlm_sha256 = None
+    litert_connect_cmd = f"agy-bridge connect litert --model {shlex.quote(MODEL_SLUG)}"
+    try:
+        has_litert = (
+            importlib.util.find_spec("ai_edge_torch") is not None
+            or importlib.util.find_spec("litert_torch") is not None
+        )
+        if not has_litert:
+            print("LiteRT-LM export skipped: ai_edge_torch/litert_torch not installed in Colab.", flush=True)
+        else:
+            import hashlib
+            out_litert = OUTPUT_DIR / f"{MODEL_SLUG}-ft.litertlm"
+            if importlib.util.find_spec("litert_torch") is not None:
+                from litert_torch.generative.export_hf import export as _litert_export
+                _litert_export(str(merged_dir), str(out_litert))
+            else:
+                from ai_edge_torch.generative.utilities import converter as _ai_edge_conv
+                _ai_edge_conv.export_to_litertlm(str(merged_dir), str(out_litert))
+            if out_litert.is_file():
+                h = hashlib.sha256()
+                with out_litert.open("rb") as _lf:
+                    for _chunk in iter(lambda: _lf.read(1024 * 1024), b""):
+                        h.update(_chunk)
+                litertlm_status = "exported"
+                litertlm_path = str(out_litert)
+                litertlm_sha256 = h.hexdigest()
+                print(f"LiteRT-LM exported: {litertlm_path} (sha256={litertlm_sha256})", flush=True)
+            else:
+                print("LiteRT-LM export skipped: converter produced no .litertlm file.", flush=True)
+    except Exception as _exc:
+        litertlm_status = "skipped_unsupported"
+        litertlm_path = None
+        litertlm_sha256 = None
+        print(f"LiteRT-LM export skipped (unsupported checkpoint/runtime): {_exc}", flush=True)
+    print(f"Local LiteRT-LM connect hint: {litert_connect_cmd}", flush=True)
+'''
+        litertlm_ft_report_fields = '''        "litertlm_status": litertlm_status,
+        "litertlm_path": litertlm_path,
+        "litertlm_sha256": litertlm_sha256,
+        "litert_connect_command": litert_connect_cmd,
+'''
 
     script = f'''#!/usr/bin/env python3
 """Colab Guided LoRA Fine-Tuning & Distillation script generated by nearai_agy.py colab finetune-hf.
@@ -1963,7 +2103,7 @@ def main():
             f"/content/llama.cpp/build/bin/llama-quantize {{shlex.quote(f16_out)}} "
             f"{{shlex.quote(q_out)}} {{shlex.quote(str(QUANT_GGUF))}}"
         )
-
+{litertlm_ft_block}
     report = {{
         "model_id": MODEL_ID,
         "gpu": gpu_name,
@@ -1981,7 +2121,7 @@ def main():
         "eval_prompt": EVAL_PROMPT,
         "base_reply": base_reply,
         "finetuned_reply": ft_reply,
-    }}
+{litertlm_ft_report_fields}    }}
 
     print("\\n" + REPORT_MARKER)
     print(json.dumps(report, indent=2))
@@ -3116,6 +3256,7 @@ def cmd_colab_shrink_hf(args) -> int:
     )
     target_budget_gb = float(getattr(args, "target_budget_gb", 2.0))
     include_mlx = bool(getattr(args, "mlx", False))
+    include_litertlm = bool(getattr(args, "litertlm", False))
     run_perplexity = bool(getattr(args, "perplexity", False))
     output_dir = getattr(args, "output_dir", None) or "/content/shrink_out"
     output_path = getattr(args, "output", None)
@@ -3135,6 +3276,7 @@ def cmd_colab_shrink_hf(args) -> int:
             include_mlx=include_mlx,
             run_perplexity=run_perplexity,
             output_dir=output_dir,
+            include_litertlm=include_litertlm,
         )
         if output_path:
             out = Path(output_path).expanduser()
@@ -3657,6 +3799,7 @@ def cmd_colab_finetune_hf(args) -> int:
         "What should the Local Outage Cockpit report when battery state-of-charge drops below 20%?"
     )
     quant_gguf = getattr(args, "quant_gguf", "Q4_K_M")
+    include_litertlm = bool(getattr(args, "litertlm", False))
     output_dir = getattr(args, "output_dir", None) or "/content/finetune_out"
     output_path = getattr(args, "output", None)
 
@@ -3700,6 +3843,7 @@ def cmd_colab_finetune_hf(args) -> int:
             eval_prompt=eval_prompt,
             quant_gguf=quant_gguf,
             output_dir=output_dir,
+            include_litertlm=include_litertlm,
         )
         if output_path:
             out = Path(output_path).expanduser()
