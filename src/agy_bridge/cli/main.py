@@ -3318,6 +3318,27 @@ def main(argv=None) -> int:
     p_eval_hist.add_argument("--json", dest="json_out", action="store_true", help="emit history output as JSON")
     p_eval_hist.set_defaults(func=eval_bench_wf.cmd_eval)
 
+    from agy_bridge.workflows.decisions_eval import cmd_eval_decisions
+
+    p_eval_decisions = eval_sub.add_parser(
+        "decisions",
+        parents=[common],
+        help="Watch-status non-TEE evaluation of Gemini Decisions API on sanitized triage/clustering",
+    )
+    p_eval_decisions.add_argument("--input", required=True, help="JSON/JSONL path containing sanitized evaluation cases")
+    p_eval_decisions.add_argument(
+        "--task",
+        required=True,
+        help="allowed task: council_clustering | sanitized_triage (security/authz/privacy tasks blocked)",
+    )
+    p_eval_decisions.add_argument("--model", default="gemini-decision-1", help="gemini-decision-1 | gemini-decision-2")
+    p_eval_decisions.add_argument("--dlp", choices=("block", "redact"), default="block", help="mandatory Layer-A DLP mode (default: block)")
+    p_eval_decisions.add_argument("--live", action="store_true", help="send sanitized cases to live Decisions API (requires GEMINI_API_KEY)")
+    p_eval_decisions.add_argument("--timeout", type=float, default=30.0, help="HTTP timeout in seconds (default: 30)")
+    p_eval_decisions.add_argument("--out", default=None, help="write evaluation report atomically (mode 0600)")
+    p_eval_decisions.add_argument("--json", dest="json_out", action="store_true", help="emit evaluation report as JSON")
+    p_eval_decisions.set_defaults(func=cmd_eval_decisions)
+
     from agy_bridge.core.compat import DEFAULT_COMPAT_MAX_AGE_DAYS, cmd_compat
 
     p_compat = sub.add_parser(
@@ -3366,6 +3387,61 @@ def main(argv=None) -> int:
     p_compat_diff.add_argument("--fail-on-regression", dest="fail_on_regression", action="store_true", help="exit 2 if any regression is detected")
     p_compat_diff.add_argument("--json", dest="json_out", action="store_true", help="emit diff report as JSON")
     p_compat_diff.set_defaults(func=cmd_compat)
+
+    from agy_bridge.workflows.batch import (
+        DEFAULT_BATCH_PROVIDER,
+        DEFAULT_GEMINI_BATCH_MODEL,
+        cmd_batch,
+    )
+
+    p_batch = sub.add_parser(
+        "batch",
+        parents=[common],
+        help="discounted asynchronous non-TEE batch offload with mandatory Layer-A DLP",
+    )
+    batch_sub = p_batch.add_subparsers(dest="batch_command")
+
+    p_batch_sub = batch_sub.add_parser("submit", parents=[common], help="DLP-scan, deduplicate, and submit a JSONL batch job")
+    p_batch_sub.add_argument("--input", required=True, help="UTF-8 JSONL input file path")
+    p_batch_sub.add_argument("--provider", default=DEFAULT_BATCH_PROVIDER, help=f"batch provider (default: {DEFAULT_BATCH_PROVIDER})")
+    p_batch_sub.add_argument("--model", default=DEFAULT_GEMINI_BATCH_MODEL, help=f"model ID (default: {DEFAULT_GEMINI_BATCH_MODEL})")
+    p_batch_sub.add_argument("--dlp", default="block", help="mandatory Layer-A DLP mode: block | redact (default: block)")
+    p_batch_sub.add_argument("--display-name", dest="display_name", default=None, help="optional provider job display name")
+    p_batch_sub.add_argument("--idempotency-key", dest="idempotency_key", default=None, help="optional idempotency key override")
+    p_batch_sub.add_argument("--manifest-dir", dest="manifest_dir", default=None, help="override local 0600 batch manifest directory")
+    p_batch_sub.add_argument("--force-resubmit", dest="force_resubmit", action="store_true", help="bypass active idempotency match and resubmit")
+    p_batch_sub.add_argument("--dry-run", dest="dry_run", action="store_true", help="validate and DLP-scan without network calls or manifest writes")
+    p_batch_sub.add_argument("--tee-only", dest="tee_only", action="store_true", help="enforce TEE-only policy (always rejects non-TEE batch providers)")
+    p_batch_sub.add_argument("--timeout", type=float, default=60.0, help="HTTP timeout in seconds (default: 60)")
+    p_batch_sub.add_argument("--json", dest="json_out", action="store_true", help="emit submit result as JSON")
+    p_batch_sub.set_defaults(func=cmd_batch)
+
+    p_batch_st = batch_sub.add_parser("status", parents=[common], help="check remote batch job status and update local manifest")
+    p_batch_st.add_argument("job", help="local job_id or remote batch job name")
+    p_batch_st.add_argument("--provider", default=DEFAULT_BATCH_PROVIDER, help=f"batch provider (default: {DEFAULT_BATCH_PROVIDER})")
+    p_batch_st.add_argument("--manifest-dir", dest="manifest_dir", default=None, help="override local 0600 batch manifest directory")
+    p_batch_st.add_argument("--timeout", type=float, default=30.0, help="HTTP timeout in seconds (default: 30)")
+    p_batch_st.add_argument("--json", dest="json_out", action="store_true", help="emit status result as JSON")
+    p_batch_st.set_defaults(func=cmd_batch)
+
+    p_batch_fetch = batch_sub.add_parser("fetch", parents=[common], help="fetch completed batch results to mode-0600 JSONL via ArtifactSink")
+    p_batch_fetch.add_argument("job", help="local job_id or remote batch job name")
+    p_batch_fetch.add_argument("--out", required=True, help="output JSONL path (mode 0600)")
+    p_batch_fetch.add_argument("--provider", default=DEFAULT_BATCH_PROVIDER, help=f"batch provider (default: {DEFAULT_BATCH_PROVIDER})")
+    p_batch_fetch.add_argument("--manifest-dir", dest="manifest_dir", default=None, help="override local 0600 batch manifest directory")
+    p_batch_fetch.add_argument("--ack-json", dest="ack_json", action="store_true", help="emit bounded single-line tiny-ack JSON")
+    p_batch_fetch.add_argument("--timeout", type=float, default=60.0, help="HTTP timeout in seconds (default: 60)")
+    p_batch_fetch.add_argument("--json", dest="json_out", action="store_true", help="emit fetch summary as JSON")
+    p_batch_fetch.set_defaults(func=cmd_batch)
+
+    p_batch_cancel = batch_sub.add_parser("cancel", parents=[common], help="cancel an in-flight batch job (guards already-succeeded jobs)")
+    p_batch_cancel.add_argument("job", help="local job_id or remote batch job name")
+    p_batch_cancel.add_argument("--provider", default=DEFAULT_BATCH_PROVIDER, help=f"batch provider (default: {DEFAULT_BATCH_PROVIDER})")
+    p_batch_cancel.add_argument("--manifest-dir", dest="manifest_dir", default=None, help="override local 0600 batch manifest directory")
+    p_batch_cancel.add_argument("--force", action="store_true", help="override guard protecting already-succeeded batch responses")
+    p_batch_cancel.add_argument("--timeout", type=float, default=30.0, help="HTTP timeout in seconds (default: 30)")
+    p_batch_cancel.add_argument("--json", dest="json_out", action="store_true", help="emit cancel result as JSON")
+    p_batch_cancel.set_defaults(func=cmd_batch)
 
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     run_passthrough_after_sep = None
@@ -3457,6 +3533,10 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "compat" and not getattr(args, "compat_command", None):
         p_compat.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "batch" and not getattr(args, "batch_command", None):
+        p_batch.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.

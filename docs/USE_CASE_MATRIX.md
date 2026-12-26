@@ -153,7 +153,7 @@ The six families generate `11` agents and `18` default skills plus the opt-in `a
 | `colab` | UC02 | Canonical (Nested: 11) | Colab GPU & HF Model Lab suite (including `hosted` ownership-safe lifecycle) |
 | `kaggle` | UC02 | Canonical (Nested: 3) | Kaggle free weekly GPU/TPU sibling peer (external, non-TEE, `pricing_source="unknown"`) |
 | `graduate` | UC02, UC06 | Canonical (Nested: 2) | `UC22` held-out local acceptance harness for shrunk/fine-tuned open models |
-| `eval` | UC18 | Canonical (Nested: 6) | `UC18` two-tier model/team benchmarking, Cloud Harbor export, OTel ingest & local eval history |
+| `eval` | UC18 | Canonical (Nested: 7) | `UC18` two-tier model/team benchmarking, Cloud Harbor export, OTel ingest, local eval history & Watch-status Decisions API eval (`decisions`) |
 | `local-model` | UC02, UC06 | Canonical (Nested: 2) | Generic OpenAI-compatible server bridge & offline silicon inventory |
 | `connect` | UC05, UC06, UC09, UC18 | Canonical (11 presets) | Named local & external API presets with DLP & failover (incl. `nim` prototyping tier) |
 | `grok` | UC04, UC09 | Canonical (Nested: 4) | Grok (xAI) peer plugin & dual-auth diagnostics |
@@ -167,9 +167,11 @@ The six families generate `11` agents and `18` default skills plus the opt-in `a
 | `sidecar` | UC17 | Canonical (Nested: 4) | Desktop-App `sidecar.json` templates and advisory fail-open `hooks.json` generator |
 | `marketplace` | UC03, UC12 | Canonical (Nested: 2) | Package and validate self-contained `Bridge Council` Marketplace plugin bundles |
 | `compat` | UC11, UC17 | Canonical (Nested: 3) | Sanitized model-hardware compatibility snapshots (`export`, `check`, `diff`) |
+| `batch` | UC10, UC17 | Canonical (Nested: 4) | Discounted asynchronous non-TEE batch offload (`submit`, `status`, `fetch`, `cancel`) with mandatory Layer-A DLP |
 
-### 3.2 Nested Subcommands (73) & `connect` Presets (11)
+### 3.2 Nested Subcommands (78) & `connect` Presets (11)
 
+- **`batch` (4):** `submit` (UC10/UC17), `status` (UC10/UC17), `fetch` (UC10/UC17), `cancel` (UC10/UC17)
 - **`compat` (3):** `export` (UC11), `check` (UC11), `diff` (UC11/UC17)
 
 - **`marketplace` (2):** `build-council` (UC03/UC12), `validate` (UC03/UC12)
@@ -184,7 +186,7 @@ The six families generate `11` agents and `18` default skills plus the opt-in `a
 - **`colab` (11):** `status` (UC02.1), `setup` (UC02.1), `uninstall` (Core Setup / Health), `list-hf` (UC02.2), `fit` (UC02.2), `script-hf` (UC02.3), `shrink-hf` (UC02.5), `finetune-hf` (UC02.6), `serve` (UC02.7), `lease` (UC02.1), `hosted` (UC02.8)
 - **`kaggle` (3):** `status` (UC02.8), `fit` (UC02.8), `bundle` (UC02.8)
 - **`graduate` (2):** `run` (UC02.8/UC06.4), `init-suite` (UC02.8/UC06.4)
-- **`eval` (6):** `qualify` (UC18), `run` (UC18), `rank` (UC18), `export-harbor` (UC18), `ingest-otel` (UC18), `history` (UC18)
+- **`eval` (7):** `qualify` (UC18), `run` (UC18), `rank` (UC18), `export-harbor` (UC18), `ingest-otel` (UC18), `history` (UC18), `decisions` (UC03/UC18)
 - **`grok` (4):** `status` (UC09.3), `setup` (UC09.3), `uninstall` (Core Setup / Health), `doctor` (UC09.3 / Health)
 - **`codex` (4):** `status` (UC09.1), `setup` (UC09.1), `uninstall` (Core Setup / Health), `doctor` (UC09.1 / Health)
 - **`claude` (4):** `status` (UC09.2), `setup` (UC09.2), `uninstall` (Core Setup / Health), `doctor` (UC09.2 / Health)

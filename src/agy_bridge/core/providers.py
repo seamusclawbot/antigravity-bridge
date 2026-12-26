@@ -27,6 +27,8 @@ class ProviderDescriptor:
     pricing_source: str  # "catalog" | "free_local" | "unknown"
     connect_preset: bool
     description: str
+    batch_api_base: str = ""
+    batch_protocol: str = ""
 
 
 PROVIDERS: dict[str, ProviderDescriptor] = {
@@ -205,6 +207,8 @@ PROVIDERS: dict[str, ProviderDescriptor] = {
         pricing_source="unknown",
         connect_preset=True,
         description="Google AI / Gemini OpenAI-compatible API (GEMINI_API_KEY, non-TEE)",
+        batch_api_base="https://generativelanguage.googleapis.com/v1beta",
+        batch_protocol="gemini",
     ),
     "nim": ProviderDescriptor(
         provider_id="nim",
@@ -268,3 +272,12 @@ def known_peers() -> tuple[str, ...]:
         if p.peer not in seen:
             seen.append(p.peer)
     return tuple(seen)
+
+
+def batch_capable_providers() -> dict[str, ProviderDescriptor]:
+    """Return built-in providers exposing asynchronous batch API metadata."""
+    return {
+        pid: p
+        for pid, p in PROVIDERS.items()
+        if bool(p.batch_protocol and p.batch_api_base)
+    }
