@@ -4,6 +4,39 @@ All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.0] - 2026-12-26
+
+> *Live dogfooding polish across CLI UX, `SpendFuse` accounting & session telemetry, single-retry parameter compatibility, and `statusline` quota/model rendering. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*
+
+### Fixed & Improved
+
+- **CLI UX (`src/agy_bridge/cli/main.py`):**
+  - Fixed `agy-bridge --help` crash caused by an unescaped `%` in the `statusline` subparser help string (`context %` → `context %%`).
+  - Extracted `build_parser() -> argparse.ArgumentParser` and replaced repetitive subparser help branches with a generic recursive fallback.
+  - Added `--window` as an alias for `ledger --since` to match `statusline --window`.
+  - Wired `statusline --show-model` and `_session_fuse` lifecycle cleanup in `cmd_run`.
+- **`SpendFuse` correctness & diagnostics (`src/agy_bridge/core/router.py`, `src/agy_bridge/core/proxy.py`):**
+  - Fixed non-router over-commit on pre-response HTTP `4xx`/`500`/`FALLBACK_HTTP_CODES` rejections (settling `$0`) while preserving conservative reservations on HTTP `200` responses missing `usage`, retries returning `200` without `usage`, and mid-stream disconnects.
+  - Made `_cap_output_tokens_in_payload` model-aware (uses `max_completion_tokens` for modern OpenAI/reasoning models while keeping `max_tokens` for legacy `gpt-3*`/`gpt-4*` such as `openai/gpt-4o`, `openai/gpt-4.1`, and `openai/gpt-3.5-turbo`).
+  - Added actionable HTTP `429` `"Session spend fuse exceeded..."` messages with remaining/cap/estimated/committed/reserved USD figures and structured debug logs in both standard and router modes.
+  - Added optional `state_file` to `SpendFuse` publishing atomic `0o600` JSON snapshots serialized outside `self._lock`.
+- **Tool-calling & parameter compatibility (`src/agy_bridge/core/proxy.py`, `src/agy_bridge/core/catalog.py`):**
+  - Added bounded per-model learned caches and single-retry HTTP `400` normalization for `max_tokens` ↔ `max_completion_tokens` and `parallel_tool_calls` across standard, E2EE, and router modes (with lazy `_param_retries` initialization).
+  - Added non-breaking `shim_recoverable: True` metadata hint on `probe_one` for HTTP `400` errors mentioning `reasoning_effort`, `max_completion_tokens`, or `parallel_tool_calls`.
+- **`statusline` polish (`src/agy_bridge/workflows/statusline.py`):**
+  - Added support for flat quota objects, `remaining_percentage`, ISO-8601 `reset_time`, and piped `agy usage --json` `groups` payloads.
+  - Added live `AGY_BRIDGE_SPEND_FILE` session readout (`spend_source: "session_fuse"`) with empty-path guard and `os.lstat` + `stat.S_ISREG` symlink/non-regular-file rejection.
+  - Added opt-in `--show-model` compact slug with secret redaction.
+- **Tests (`tests/test_v2_8_dogfooding_polish.py`):**
+  - Added offline unit and loopback E2E coverage across all changes above, including legacy GPT-3/4 token clamping, symlink rejection, and encrypted transport retries.
+
+### Verification
+
+- Full stdlib-only pytest suite: `.venv/bin/python -m pytest -q` → `555 passed, 8 skipped, 27 subtests passed in 60.81s`.
+- Targeted suite (`test_v2_4_phase0_spend_fuse.py`, `test_v2_5_phase3_gemini_statusline.py`, `test_v2_8_dogfooding_polish.py`, `test_secret_hygiene.py`) → `52 passed in 15.89s`.
+- Independent NEAR AI TEE diff audit (`deepseek-ai/DeepSeek-V4.1-Flash-1017 --tee --reasoning-effort none`): triaged 9 findings and applied 3 hardening fixes (`gpt-3*`/`gpt-4*` token key default, lazy `_param_retries` init, `os.lstat` regular-file guard).
+- Live CLI checks (`agy-bridge --help`, `agy-bridge ledger --window 24h --json`, `agy usage --json | agy-bridge statusline --offline --show-model --json`), Python 3.10 AST check, and `git diff --check` → exit `0`.
+
 ## [2.7.1] - 2026-12-26
 
 > *Adds Track 5 (`B-04`): optional `[verifiers]`-only GCP Confidential Space (H100) OIDC/EAT verifier, optional caller-pinned Intel Trust Authority (ITA) JWT verifier, and CLI TDX measurement pinning flags. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only; optional `[verifiers]`, `[e2ee]`, `[sdk]`, `[adk]`, and `[dev]` extras strictly isolated).*
