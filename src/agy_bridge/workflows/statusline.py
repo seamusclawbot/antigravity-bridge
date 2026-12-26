@@ -7,9 +7,13 @@ zero subprocess invocations.
 """
 from __future__ import annotations
 
+import json
 import math
+from datetime import datetime, timezone
+from pathlib import Path
 import os
 import re
+import stat
 import urllib.parse
 from typing import Any
 
@@ -205,19 +209,43 @@ def _infer_route_context(
 def _extract_min_quota(payload: dict[str, Any]) -> tuple[str | None, float | None, float | None]:
     """Return ``(bucket_name, min_remaining_fraction, reset_in_seconds)`` from ``payload['quota']``."""
     quota = payload.get("quota")
-    if not isinstance(quota, dict):
-        return None, None, None
+    buckets = []
+    if isinstance(quota, dict):
+        buckets.extend(quota.items())
+        buckets.append((quota.get("bucket", "quota"), quota))
+    command = payload.get("command")
+    data = command.get("data") if isinstance(command, dict) else payload
+    groups = data.get("groups") if isinstance(data, dict) else None
+    for group in groups if isinstance(groups, list) else []:
+        if not isinstance(group, dict):
+            continue
+        items = group.get("buckets", [group])
+        for item in items if isinstance(items, list) else []:
+            if isinstance(item, dict):
+                name = item.get("bucket") or item.get("id") or item.get("window") or group.get("name") or "quota"
+                buckets.append((name, item))
 
     best_key: tuple[float, float, str] | None = None
     best_result: tuple[str | None, float | None, float | None] = (None, None, None)
-    for bucket_name, bucket_data in quota.items():
+    for bucket_name, bucket_data in buckets:
         if not isinstance(bucket_name, str) or not isinstance(bucket_data, dict):
             continue
         rem = _as_finite_float(bucket_data.get("remaining_fraction"))
+        if rem is None:
+            percentage = _as_finite_float(bucket_data.get("remaining_percentage"))
+            if percentage is not None:
+                rem = percentage / 100
         if rem is None or rem < 0.0 or rem > 1.0:
             continue
         reset_raw = _as_finite_float(bucket_data.get("reset_in_seconds"))
         reset_val = reset_raw if (reset_raw is not None and reset_raw >= 0.0) else None
+        stamp = bucket_data.get("reset_time")
+        if reset_val is None and isinstance(stamp, str):
+            try:
+                when = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                reset_val = max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
+            except (TypeError, ValueError, OverflowError):
+                pass
         sort_reset = reset_val if (reset_val is not None and reset_val > 0.0) else float("inf")
         rank = (rem, sort_reset, bucket_name)
         if best_key is None or rank < best_key:
@@ -261,9 +289,36 @@ def render_statusline_settings_snippet(*, stack_with_default: bool = False) -> d
     }
 
 
+def _as_finite_float_or_str(value: Any) -> float | None:
+    try:
+        number = _as_finite_float(float(value) if isinstance(value, str) else value)
+    except (OverflowError, ValueError):
+        return None
+    return number if number is not None and number >= 0 else None
+
+
+def _session_spend(env: dict[str, str]) -> tuple[float | None, float | None]:
+    raw_path = str(env.get("AGY_BRIDGE_SPEND_FILE") or "").strip()
+    if raw_path:
+        try:
+            path = Path(raw_path)
+            st = os.lstat(path)
+            if stat.S_ISREG(st.st_mode) and st.st_size <= MAX_INPUT_BYTES:
+                state = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(state, dict):
+                    committed = _as_finite_float_or_str(state.get("committed_usd"))
+                    cap = _as_finite_float_or_str(state.get("max_spend_usd"))
+                    if committed is not None and cap is not None:
+                        return committed, cap
+        except (OSError, ValueError, TypeError, RecursionError):
+            pass
+    return None, _as_finite_float_or_str(env.get("AGY_BRIDGE_SPEND_CAP_USD"))
+
+
 def render_statusline(
     payload: dict | None,
     *,
+    show_model: bool = False,
     window: str = "24h",
     cap_usd: float | None = None,
     max_width: int | None = None,
@@ -293,7 +348,10 @@ def render_statusline(
     else:
         loaded_leases = colab_leases if isinstance(colab_leases, dict) else {}
 
+    session_cost = None
     effective_cap = _as_finite_float(cap_usd)
+    if cap_usd is None and not caller_injected:
+        session_cost, effective_cap = _session_spend(env)
     if effective_cap is not None and effective_cap < 0.0:
         effective_cap = None
     if effective_cap is None and not caller_injected:
@@ -342,6 +400,9 @@ def render_statusline(
         if cost is not None and cost >= 0.0:
             spend_usd += cost
 
+    if session_cost is not None:
+        spend_usd = session_cost
+
     active_leases = _as_nonneg_int(loaded_leases.get("active_lease_count"))
     if active_leases is None:
         raw_active_list = loaded_leases.get("active_leases")
@@ -355,6 +416,8 @@ def render_statusline(
     )
 
     segments: list[str] = [f"[{trust_tag}]"]
+    if show_model and model_name and model_name != "[REDACTED]":
+        segments.append(model_name.rsplit("/", 1)[-1][:24])
     if ctx_pct is not None:
         segments.append(f"ctx {round(ctx_pct)}%")
     if min_rem is not None:
@@ -404,6 +467,7 @@ def render_statusline(
     fields: dict[str, Any] = {
         "trust": trust_tag,
         "model": model_name,
+        "spend_source": "session_fuse" if session_cost is not None else "ledger",
         "context_used_percentage": ctx_pct,
         "quota_bucket": safe_bucket,
         "quota_remaining_fraction": min_rem,

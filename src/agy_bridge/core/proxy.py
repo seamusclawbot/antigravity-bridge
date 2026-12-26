@@ -14,6 +14,7 @@ import os
 import posixpath
 import random
 import re
+import socket
 import secrets
 import select
 import shlex
@@ -411,7 +412,7 @@ def _compute_route_cost(route: Any, ptok: int, ctok: int) -> Optional[Decimal]:
     return (Decimal(ptok) * pp) + (Decimal(ctok) * cp)
 
 
-def _cap_output_tokens_in_payload(payload: dict[str, Any], eff_max_out: int) -> None:
+def _cap_output_tokens_in_payload(payload: dict[str, Any], eff_max_out: int, model_id: str = "") -> None:
     """Clamp requested output token fields to ``eff_max_out`` under an active SpendFuse."""
     has_cap = False
     for key in ("max_completion_tokens", "max_tokens"):
@@ -421,7 +422,13 @@ def _cap_output_tokens_in_payload(payload: dict[str, Any], eff_max_out: int) -> 
                 payload[key] = min(max(1, val), eff_max_out)
                 has_cap = True
     if not has_cap:
-        payload["max_tokens"] = eff_max_out
+        low = model_id.lower()
+        is_legacy_gpt = bool(re.search(r"(?:^|/)gpt-[34](?:[-._o]|$)", low))
+        modern = (
+            (low.startswith("openai/") and not is_legacy_gpt)
+            or bool(re.match(r"^(?:gpt-[56]|o[134])(?:[-._]|$)", low))
+        )
+        payload["max_completion_tokens" if modern else "max_tokens"] = eff_max_out
 
 
 def _extract_requested_max_output(payload: dict[str, Any]) -> Optional[int]:
@@ -430,6 +437,16 @@ def _extract_requested_max_output(payload: dict[str, Any]) -> Optional[int]:
         if val is not None and not isinstance(val, bool) and isinstance(val, int):
             return val
     return None
+
+
+def _format_spend_fuse_exceeded(spend_fuse, max_cost: Decimal) -> str:
+    state = spend_fuse.snapshot()
+    return (
+        f"Session spend fuse exceeded: remaining ${state['remaining_usd']}, "
+        f"cap ${state['max_spend_usd']}, estimated max attempt ${max_cost:f}, "
+        f"committed ${state['committed_usd']}, reserved ${state['outstanding_reserved_usd']} USD. "
+        "Lower max_tokens/max_completion_tokens or raise --max-spend-usd."
+    )
 
 
 class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
@@ -534,6 +551,82 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             return {"model_identity_drifted": True, "observed_model": check["observed"]}
         return {}
 
+    def _reject_spend(self, spend_fuse, max_cost):
+        msg = _format_spend_fuse_exceeded(spend_fuse, max_cost)
+        self._debug_log({
+            "method": "POST", "path": self.path, "status": 429,
+            "error": "spend_fuse_exceeded", "estimated_max_attempt_usd": str(max_cost),
+            **spend_fuse.snapshot(),
+        })
+        return self._reject_with_retry_after(429, msg)
+
+    def _apply_param_rules(self, payload, key):
+        if not key or not hasattr(self.server, "token_param_models"):
+            return False
+        with self.server.effort_cache_lock:
+            target = self.server.token_param_models.get(key)
+            strip = key in self.server.strip_parallel_tools_models
+        changed = False
+        if target:
+            source = "max_tokens" if target == "max_completion_tokens" else "max_completion_tokens"
+            if source in payload:
+                payload.setdefault(target, payload.pop(source))
+                changed = True
+        if strip and "parallel_tool_calls" in payload:
+            del payload["parallel_tool_calls"]
+            changed = True
+        return changed
+
+    def _learn_param_retry(self, payload, key, error):
+        if not key or self._response_started:
+            return False
+        retries = getattr(self, "_param_retries", None)
+        if retries is None:
+            retries = set()
+            self._param_retries = retries
+        low = error.lower()
+        short, long = "max_tokens", "max_completion_tokens"
+        target = None
+        if "token_param" not in retries:
+            rejected = any(word in low for word in (
+                "unknown", "unrecognized", "unsupported", "not supported", "not permitted",
+                "additional properties", "unexpected", "extra inputs", "invalid parameter",
+            ))
+            prefer_long = re.search(r"\buse\W+max_completion_tokens", low)
+            if long in payload and long in low and rejected and not prefer_long and (
+                short not in payload or short not in low or low.index(long) < low.index(short)
+            ):
+                target = short
+            elif short in payload and (prefer_long or (short in low and (long in low or rejected))):
+                target = long
+        parallel = "parallel_tool_calls"
+        if target:
+            kind = "token_param"
+        elif parallel in payload and parallel in low and "parallel_tools" not in retries:
+            kind = "parallel_tools"
+        else:
+            return False
+        retries.add(kind)
+        with self.server.effort_cache_lock:
+            if target:
+                cache = self.server.token_param_models
+                if len(cache) >= 256 and key not in cache:
+                    cache.pop(next(iter(cache)))
+                cache[key] = target
+            else:
+                models = self.server.strip_parallel_tools_models
+                if len(models) >= 256 and key not in models:
+                    models.pop()
+                models.add(key)
+        return True
+
+    def _param_retry_body(self, body, meta, error):
+        key = (meta.get("model") or "").lower()
+        payload = json.loads(body)
+        if self._learn_param_retry(payload, key, error) and self._apply_param_rules(payload, key):
+            return json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        return None
+
     def _record_effort_policy(self, model_lower: str, *, strip: bool = False, inject: Optional[str] = None):
         if not model_lower:
             return
@@ -571,6 +664,8 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         model = payload.get("model")
         model_str = model.strip() if isinstance(model, str) else ""
         model_lower = model_str.lower()
+        if self._apply_param_rules(payload, model_lower):
+            raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         meta = {
             "model": model_str,
             "stream": bool(payload.get("stream", False)),
@@ -748,6 +843,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
     def _forward(self, method: str, body_bytes: bytes = None, meta: dict = None,
                  _allow_effort_retry: bool = True, _allow_fallback: bool = True):
         self._response_started = False
+        self._last_forward_zero_cost = False
         t0 = time.monotonic()
         meta = meta or {}
         host_vals = self.headers.get_all("Host") or []
@@ -817,14 +913,16 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 })
                 self._forward(
                     method, fb_body, meta=fb_meta,
-                    _allow_effort_retry=True, _allow_fallback=False,
+                    _allow_effort_retry=_allow_effort_retry, _allow_fallback=False,
                 )
                 return True
             return False
 
         req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
+        received_headers = False
         try:
             with _NO_REDIRECT_OPENER.open(req, timeout=PROXY_UPSTREAM_TIMEOUT) as resp:
+                received_headers = True
                 if breaker is not None and primary_model:
                     breaker.record_success(primary_model)
                 ct = _sanitize_header_value(resp.headers.get("Content-Type"), "application/json")
@@ -901,6 +999,9 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     log_rec.update(self._observed_model_drift_fields(data, ct, meta.get("model") or ""))
                     self._debug_log(log_rec)
         except urllib.error.HTTPError as exc:
+            self._last_forward_zero_cost = not self._response_started and (
+                400 <= exc.code < 500 or exc.code == 500 or exc.code in FALLBACK_HTTP_CODES
+            )
             try:
                 try:
                     err_data = _read_bounded_stream(exc, MAX_PROXY_UPSTREAM_BODY, time.monotonic() + 30)
@@ -918,8 +1019,12 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     exc.close()
                 except Exception:
                     pass
+            if exc_code == 400 and method == "POST" and body_bytes and not self._response_started:
+                retry = self._param_retry_body(body_bytes, meta, err_text)
+                if retry:
+                    return self._forward(method, retry, meta, _allow_effort_retry, _allow_fallback)
             if (
-                _allow_effort_retry
+                not self._response_started and _allow_effort_retry
                 and exc_code == 400
                 and method == "POST"
                 and body_bytes
@@ -931,7 +1036,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                         "method": method, "path": self.path, "status": 400,
                         "action": action, "error": "upstream_400_effort_retry", **retry_meta,
                     })
-                    return self._forward(method, retry_body, meta=retry_meta, _allow_effort_retry=False)
+                    return self._forward(method, retry_body, meta=retry_meta, _allow_effort_retry=False, _allow_fallback=_allow_fallback)
             if exc_code in FALLBACK_HTTP_CODES and _try_fallback("http_%d" % exc_code):
                 return
             if breaker is not None and primary_model and exc_code not in FALLBACK_HTTP_CODES:
@@ -967,6 +1072,9 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             })
             self.close_connection = True
         except Exception as exc:
+            reason = getattr(exc, "reason", exc)
+            if not received_headers and not self._response_started and isinstance(reason, (ConnectionRefusedError, socket.gaierror)):
+                self._last_forward_zero_cost = True
             if _try_fallback(type(exc).__name__):
                 return
             self._debug_log({
@@ -1032,6 +1140,8 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             if used_pricing is not None:
                 u_pp, u_cp, _, _ = used_pricing
                 actual_cost = (Decimal(ptok) * u_pp) + (Decimal(ctok) * u_cp)
+        elif getattr(self, "_last_forward_zero_cost", False):
+            actual_cost = Decimal("0")
         spend_fuse.settle(reservation, actual_cost)
 
     def _record_proxy_usage_json(self, data: bytes, meta: dict, *, ttft_ms: Optional[int] = None) -> None:
@@ -1095,6 +1205,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
 
     def _forward_e2ee(self, transport, method: str, url: str, headers: dict, body_bytes: bytes,
                       meta: dict, t0: float, _allow_effort_retry: bool):
+        self._last_forward_zero_cost = False
         e2ee_meta = dict(meta)
         e2ee_meta["e2ee"] = True
         chunks = None
@@ -1104,6 +1215,9 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             )
             ct = _sanitize_header_value(raw_ct, "application/json")
             if status >= 400:
+                self._last_forward_zero_cost = not self._response_started and (
+                    status <= 500 or status in FALLBACK_HTTP_CODES
+                )
                 err_buf = bytearray()
                 err_deadline = time.monotonic() + 30.0
                 for chunk in chunks:
@@ -1114,8 +1228,14 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     err_buf.extend(chunk)
                 err_data = bytes(err_buf)
                 err_text = err_data.decode("utf-8", "replace")
+                if status == 400 and method == "POST" and body_bytes and not self._response_started:
+                    retry = self._param_retry_body(body_bytes, meta, err_text)
+                    if retry:
+                        return self._forward_e2ee(
+                            transport, method, url, headers, retry, meta, t0, _allow_effort_retry
+                        )
                 if (
-                    _allow_effort_retry
+                    not self._response_started and _allow_effort_retry
                     and status == 400
                     and body_bytes
                     and "reasoning_effort" in err_text.lower()
@@ -1217,6 +1337,9 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
         except Exception as exc:
+            reason = getattr(exc, "reason", exc)
+            if chunks is None and not self._response_started and isinstance(reason, (ConnectionRefusedError, socket.gaierror)):
+                self._last_forward_zero_cost = True
             self._debug_log({
                 "method": method, "path": self.path, "status": 502,
                 "error": "%s: %s" % (type(exc).__name__, str(exc)[:200]),
@@ -1306,6 +1429,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
     ):
         model_lower = physical_model.strip().lower()
         cache_key = effort_key.strip().lower()
+        self._apply_param_rules(payload, cache_key)
         meta = {
             "model": physical_model,
             "stream": bool(payload.get("stream", False)),
@@ -1819,7 +1943,6 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                 e2ee_transport=e2ee_transport,
             )
 
-            effort_retry_used = False
             pending_effort_inject: Optional[str] = None
             pending_effort_strip = False
 
@@ -1848,7 +1971,8 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                         )
                     except ValueError as exc:
                         return self._reject(503, str(exc))
-                    _cap_output_tokens_in_payload(attempt_payload, eff_max_out)
+                    _cap_output_tokens_in_payload(attempt_payload, eff_max_out, cand_route.physical_model_id)
+                    self._apply_param_rules(attempt_payload, plan.effort_key.lower())
                     attempt_bytes = json.dumps(attempt_payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
                 screened_bytes, allowed = self._apply_dlp_and_privacy_filter_for_target(
@@ -1879,14 +2003,14 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                         last_error_msg = "Upstream concurrency saturated"
                         break
 
-                should_effort_retry = False
+                should_retry = False
                 should_fallback = False
                 try:
                     reservation = None
                     if spend_fuse is not None:
                         reservation = spend_fuse.reserve(max_cost)
                         if reservation is None:
-                            return self._reject_with_retry_after(429, "Session spend fuse exceeded")
+                            return self._reject_spend(spend_fuse, max_cost)
 
                     settled_cost: Optional[Decimal] = None
                     total_attempts += 1
@@ -1920,9 +2044,14 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                             err_data = outcome.get("err_data") or b""
                             err_ct = outcome.get("err_ct") or "application/json"
 
-                            if (
+                            if code == 400 and self._learn_param_retry(
+                                attempt_payload, plan.effort_key.lower(), err_text
+                            ):
+                                settled_cost = Decimal("0")
+                                should_retry = True
+                            elif (
                                 code == 400
-                                and not effort_retry_used
+                                and "effort" not in self._param_retries
                                 and "reasoning_effort" in err_text.lower()
                             ):
                                 err_low = err_text.lower()
@@ -1935,8 +2064,8 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                                     pending_effort_inject = None
                                     pending_effort_strip = True
                                 settled_cost = Decimal("0")
-                                effort_retry_used = True
-                                should_effort_retry = True
+                                self._param_retries.add("effort")
+                                should_retry = True
                             elif code in FALLBACK_HTTP_CODES:
                                 if breaker is not None:
                                     breaker.record_failure(plan.breaker_key)
@@ -1966,7 +2095,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     if acquired and sem is not None:
                         sem.release()
 
-                if should_effort_retry:
+                if should_retry:
                     continue
                 if should_fallback:
                     break
@@ -2003,6 +2132,8 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         self._forward("HEAD")
 
     def do_POST(self):
+        self._param_retries = set()
+        self._last_forward_zero_cost = False
         if not self._authorized():
             return self._reject(403, "Forbidden: invalid loopback session token")
         raw = self._read_request_body()
@@ -2047,7 +2178,8 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         max_out = max(1, int(max_out))
         req_max_out = _extract_requested_max_output(payload)
         eff_max_out = min(max(1, req_max_out), max_out) if req_max_out is not None else max_out
-        _cap_output_tokens_in_payload(payload, eff_max_out)
+        _cap_output_tokens_in_payload(payload, eff_max_out, model)
+        self._apply_param_rules(payload, model.lower())
         normalized = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
         screened, allowed = self._apply_dlp_and_privacy_filter(normalized, meta)
@@ -2058,7 +2190,7 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         max_cost = (Decimal(in_tok) * prompt_price) + (Decimal(eff_max_out) * completion_price)
         reservation = spend_fuse.reserve(max_cost)
         if reservation is None:
-            return self._reject_with_retry_after(429, "Session spend fuse exceeded")
+            return self._reject_spend(spend_fuse, max_cost)
 
         self._last_forward_usage = None
         self._active_spend_reservation = (spend_fuse, reservation, pricing_map, model)
@@ -2176,6 +2308,8 @@ class GatewayProxy:
         self.server.effort_cache_lock = threading.Lock()
         self.server.strip_effort_models = set()
         self.server.inject_effort_models = {}
+        self.server.token_param_models: dict[str, str] = {}
+        self.server.strip_parallel_tools_models: set[str] = set()
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)

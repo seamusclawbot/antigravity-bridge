@@ -26,6 +26,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
 from agy_bridge.attestation.evidence import redact_secrets
@@ -276,6 +277,30 @@ def _profile_has_nearai_upstream(profile: dict) -> bool:
     )
 
 
+@contextmanager
+def _session_fuse(env, effective_max_spend, session_id):
+    """Expose the session balance only for the lifetime of the proxy."""
+    if effective_max_spend is None:
+        yield None
+        return
+    spend_state_path = CACHE_DIR / "sessions" / f"spend_{session_id}.json"
+    try:
+        spend_state_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except OSError:
+        # Snapshot publication is best effort. Accounting stays in memory.
+        pass
+    spend_fuse = SpendFuse(effective_max_spend, state_file=spend_state_path)
+    env["AGY_BRIDGE_SPEND_FILE"] = str(spend_state_path)
+    env["AGY_BRIDGE_SPEND_CAP_USD"] = str(effective_max_spend)
+    try:
+        yield spend_fuse
+    finally:
+        try:
+            spend_state_path.unlink()
+        except OSError:
+            pass
+
+
 def _run_router_profile(
     args,
     cfg: dict,
@@ -408,7 +433,6 @@ def _run_router_profile(
         warn("could not sync router customModels to settings.json: %s" % exc)
 
     effective_max_spend = cli_max_spend if cli_max_spend is not None else compiled.max_spend_usd
-    spend_fuse = SpendFuse(effective_max_spend) if effective_max_spend is not None else None
     session_id = secrets.token_hex(8)
 
     cmd = build_target_command(
@@ -456,7 +480,7 @@ def _run_router_profile(
     default_target = compiled.route_table.targets[default_route.upstream_name]
 
     try:
-        with GatewayProxy(
+        with _session_fuse(env, effective_max_spend, session_id) as spend_fuse, GatewayProxy(
             default_target.base_url,
             default_target.api_key,
             debug_log_path=debug_log_path,
@@ -818,10 +842,10 @@ def cmd_run(args) -> int:
         return 1
     model_trust_map = build_model_trust_map(catalog["models"])
     model_pricing_map = _build_model_pricing_map(catalog["models"])
-    spend_fuse = SpendFuse(effective_max_spend) if effective_max_spend is not None else None
+    session_id = secrets.token_hex(8)
 
     try:
-        with GatewayProxy(
+        with _session_fuse(env, effective_max_spend, session_id) as spend_fuse, GatewayProxy(
             raw_gateway_url,
             key,
             debug_log_path=debug_log_path,
@@ -834,6 +858,7 @@ def cmd_run(args) -> int:
             privacy_filter=privacy_filter,
             spend_fuse=spend_fuse,
             model_pricing_map=model_pricing_map,
+            session_id=session_id,
         ) as proxy:
             env["AGY_LLM_GATEWAY_URL"] = proxy.gateway_url
             env["AGY_LLM_GATEWAY_API_KEY"] = proxy.session_token
@@ -845,7 +870,6 @@ def cmd_run(args) -> int:
     except RuntimeError as exc:
         sys.stderr.write("nearai: %s\n" % redact_secrets(str(exc)))
         return 1
-
 
 
 def cmd_build(args) -> int:
@@ -1459,7 +1483,7 @@ def add_filter_args(p, chat_default=True) -> None:
                    help="include image/embedding/rerank/systemone models too")
 
 
-def main(argv=None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--refresh", action="store_true", help="bypass the cache")
     common.add_argument("--offline", action="store_true", help="never touch the network")
@@ -1897,7 +1921,7 @@ def main(argv=None) -> int:
     p_ledger.add_argument("--by-peer", action="store_true", help="aggregate spend and estimated local savings by peer")
     p_ledger.add_argument("--by-worktree", action="store_true", help="aggregate spend and estimated local savings by worktree")
     p_ledger.add_argument("--session", metavar="ID", help="filter entries by session_id")
-    p_ledger.add_argument("--since", metavar="WINDOW", help="filter entries (e.g. 30d, 24h, YYYY-MM-DD, all)")
+    p_ledger.add_argument("--since", "--window", dest="since", metavar="WINDOW", help="filter entries (e.g. 30d, 24h, YYYY-MM-DD, all)")
     p_ledger.add_argument("--json", dest="json_out", action="store_true", help="emit structured JSON summary and entries")
     p_ledger.add_argument("--clear", action="store_true", help="reset/clear the usage ledger")
     p_ledger.set_defaults(func=cmd_ledger)
@@ -2869,6 +2893,7 @@ def main(argv=None) -> int:
         try:
             result = render_statusline(
                 payload,
+                show_model=args.show_model,
                 window=getattr(args, "window", "24h") or "24h",
                 cap_usd=getattr(args, "cap_usd", None),
                 max_width=getattr(args, "max_width", None),
@@ -2885,8 +2910,9 @@ def main(argv=None) -> int:
     p_statusline = sub.add_parser(
         "statusline",
         parents=[common],
-        help="zero-network live CLI statusLine widget (context %, quota, trust, spend, Colab leases)",
+        help="zero-network live CLI statusLine widget (context %%, quota, trust, spend, Colab leases)",
     )
+    p_statusline.add_argument("--show-model", action="store_true", help="show compact model name after trust tag")
     p_statusline.add_argument("--input", default=None, help="optional JSON payload file (otherwise reads stdin when piped)")
     p_statusline.add_argument("--window", choices=("24h", "7d", "30d"), default="24h", help="ledger spend window (default: 24h)")
     p_statusline.add_argument("--cap-usd", dest="cap_usd", type=float, default=None, help="optional advisory USD cap display")
@@ -3767,6 +3793,11 @@ def main(argv=None) -> int:
     p_adp_sn.add_argument("--json", dest="json_out", action="store_true", help="emit structured spec and snippet JSON")
     p_adp_sn.set_defaults(func=cmd_adapter)
 
+    return parser
+
+
+def main(argv=None) -> int:
+    parser = build_parser()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     run_passthrough_after_sep = None
     if raw_argv and raw_argv[0] == "run" and "--" in raw_argv:
@@ -3779,105 +3810,15 @@ def main(argv=None) -> int:
     args = parser.parse_args(parse_argv)
     if run_passthrough_after_sep is not None and getattr(args, "command", None) == "run":
         args.agy_args = list(getattr(args, "agy_args", []) or []) + run_passthrough_after_sep
-    if not getattr(args, "command", None):
-        parser.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "pro" and not getattr(args, "pro_command", None):
-        p_pro.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "colab" and not getattr(args, "colab_command", None):
-        p_colab.print_help()
-        return 0
-
-    if (
-        getattr(args, "command", None) == "colab"
-        and getattr(args, "colab_command", None) == "lease"
-        and not getattr(args, "lease_command", None)
-    ):
-        p_colab_lease.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "local-model" and not getattr(args, "local_command", None):
-        p_local.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "search" and not getattr(args, "search_command", None):
-        p_search.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "grok" and not getattr(args, "grok_command", None):
-        p_grok.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "codex" and not getattr(args, "codex_command", None):
-        p_codex.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "claude" and not getattr(args, "claude_command", None):
-        p_claude.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "gateway" and not getattr(args, "gateway_command", None):
-        p_gateway.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "privacy" and not getattr(args, "privacy_command", None):
-        p_privacy.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "drift" and not getattr(args, "drift_command", None):
-        p_drift.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "watchdog" and not getattr(args, "watchdog_command", None):
-        p_watchdog.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "sidecar" and not getattr(args, "sidecar_command", None):
-        p_sidecar.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "marketplace" and not getattr(args, "marketplace_command", None):
-        p_mkt.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "kaggle" and not getattr(args, "kaggle_command", None):
-        p_kaggle.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "graduate" and not getattr(args, "graduate_command", None):
-        p_graduate.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "eval" and not getattr(args, "eval_command", None):
-        p_eval.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "compat" and not getattr(args, "compat_command", None):
-        p_compat.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "batch" and not getattr(args, "batch_command", None):
-        p_batch.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "cloudrun" and not getattr(args, "cloudrun_command", None):
-        p_cloudrun.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "a2a" and not getattr(args, "a2a_command", None):
-        p_a2a.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "adapter" and not getattr(args, "adapter_command", None):
-        p_adapter.print_help()
-        return 0
-
-    if getattr(args, "command", None) == "attest" and not getattr(args, "attest_command", None):
-        p_attest.print_help()
-        return 0
+    if not hasattr(args, "func"):
+        current = parser
+        while True:
+            sub = next((a for a in current._actions if isinstance(a, argparse._SubParsersAction)), None)
+            child = sub.choices.get(getattr(args, sub.dest, None)) if sub else None
+            if child is None:
+                current.print_help()
+                return 0
+            current = child
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.
     return args.func(args)

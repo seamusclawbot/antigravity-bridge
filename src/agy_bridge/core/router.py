@@ -16,6 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ from agy_bridge.core.config import (
     _is_private_lan_host,
     _validate_gateway_url,
 )
+from agy_bridge.core.fs_safe import safe_atomic_write_text
 from agy_bridge.core.privacy import (
     _is_tee_model,
     evaluate_router_fallback_allowed,
@@ -490,13 +492,29 @@ class SpendReservation:
 class SpendFuse:
     """Thread-safe, reservation-based per-session USD spend fuse using ``Decimal``."""
 
-    def __init__(self, max_spend_usd: Decimal | float | str | int) -> None:
+    def __init__(self, max_spend_usd: Decimal | float | str | int, state_file: Path | None = None) -> None:
         self.max_spend_usd = _require_finite_decimal(
             max_spend_usd, "max_spend_usd", allow_zero=False, strictly_positive=True
         )
         self._lock = threading.Lock()
         self._committed = Decimal("0")
         self._reservations: dict[str, Decimal] = {}
+
+        self._state_file = state_file
+        self._write_lock = threading.Lock()
+        self._publish()
+
+    def _publish(self) -> None:
+        if self._state_file is None:
+            return
+        # Serialize publishers before sampling so an older snapshot cannot win.
+        with self._write_lock:
+            state = self.snapshot()
+            state["updated_at"] = datetime.now(timezone.utc).isoformat()
+            try:
+                safe_atomic_write_text(self._state_file, json.dumps(state), mode=0o600)
+            except (OSError, ValueError):
+                pass
 
     def estimate_max_attempt_cost(
         self,
@@ -537,7 +555,9 @@ class SpendFuse:
                 return None
             rid = secrets.token_hex(12)
             self._reservations[rid] = amount
-            return SpendReservation(reservation_id=rid, reserved_usd=amount, created_at=time.monotonic())
+            reservation = SpendReservation(reservation_id=rid, reserved_usd=amount, created_at=time.monotonic())
+        self._publish()
+        return reservation
 
     def settle(self, reservation: SpendReservation, actual_cost_usd: Decimal | None) -> None:
         """Settle a reservation at most once (idempotent).
@@ -555,6 +575,7 @@ class SpendFuse:
             else:
                 actual = _require_finite_decimal(actual_cost_usd, "actual_cost_usd", allow_zero=True)
                 self._committed += actual
+        self._publish()
 
     def snapshot(self) -> dict[str, str]:
         """Return a thread-safe stringified snapshot of fuse accounting."""

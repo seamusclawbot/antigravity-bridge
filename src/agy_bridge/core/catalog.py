@@ -549,6 +549,10 @@ def probe_one(gateway: str, key: str, model_id: str, strip_effort: bool = False,
         # are transient, so they must not be cached as a permanent "no".
         verdict = exc.code == 400
         out = {"ok": False, "code": exc.code, "error": detail[:200], "verdict": verdict}
+        if verdict and any(key in detail.lower() for key in (
+            "reasoning_effort", "max_completion_tokens", "parallel_tool_calls"
+        )):
+            out["shim_recoverable"] = True
         if validate_tools:
             out["tool_call_ok"] = False
             out["tool_call_error"] = detail[:200]
