@@ -4,6 +4,25 @@ All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.1] - 2026-12-26
+
+> *Patch release adding effort-aware `pro-exec` empty-content/timeout hints and fixing uninstalled source-checkout CI parity across Python 3.10–3.13. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*
+
+### Fixed & Improved
+
+- **Effort-aware `pro-exec` diagnostics (`src/agy_bridge/peers/nearai.py`, `tests/test_v2_8_pro_exec_reasoning_hint.py`):**
+  - Made empty-content reasoning-budget and timeout hints in `cmd_pro_exec` effort-aware so retry guidance matches the caller's `--reasoning-effort` (`none` / `low` / unset) and points to `--max-tokens`, smaller input chunks, or `--timeout` without silently auto-retrying or double-billing.
+- **Uninstalled source-checkout CI parity (`tests/test_v2_8_dogfooding_polish.py`, `tests/test_v2_8_pro_exec_reasoning_hint.py`, `.github/workflows/ci.yml`):**
+  - Fixed `test_all_help_and_alias` failing in CI's stdlib-only step (before `pip install --no-deps .` installs `agy-bridge`) by adding the standard `src/` `sys.path` guard and falling back to `python -m agy_bridge.cli.main --help` when the console script is not yet present; retained the installed `agy-bridge --help` path when present.
+  - Added `src/` `sys.path` guard to `tests/test_v2_8_pro_exec_reasoning_hint.py` for standalone uninstalled runs.
+  - Added post-install `agy-bridge --help | grep -q "context %"` verification in `.github/workflows/ci.yml`.
+
+### Verification
+
+- Full stdlib-only pytest suite: `.venv/bin/python -m pytest -q` → `564 passed, 8 skipped, 27 subtests passed in 60.32s`.
+- Targeted suite (`test_v2_8_dogfooding_polish.py`, `test_v2_8_pro_exec_reasoning_hint.py`, `test_secret_hygiene.py`) → `47 passed in 12.62s`, plus simulated uninstalled-checkout fallback check (`FALLBACK_OK`).
+- Version & compat integrity: `.venv/bin/agy-bridge --version` (`nearai_agy.py 2.8.1`), `load_compat_snapshot()` SHA-256 integrity (`bridge_version: 2.8.1`, `freshness: current`), Python 3.10 AST check, `git diff --check`, and `assistant.html` untouched → exit `0`.
+
 ## [2.8.0] - 2026-12-26
 
 > *Live dogfooding polish across CLI UX, `SpendFuse` accounting & session telemetry, single-retry parameter compatibility, and `statusline` quota/model rendering. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*
