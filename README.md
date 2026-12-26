@@ -88,6 +88,7 @@ export NEAR_AI_KEY="sk-..."
 | **Private TEE vision / semantic search / voice transcription** | `agy-bridge vision`, `agy-bridge search`, `agy-bridge transcribe` |
 | **Unified cross-peer spend & local-savings ledger** | `agy-bridge ledger --by-peer --since 30d` |
 | **Async non-TEE batch offload with mandatory Layer-A DLP** | `agy-bridge batch submit --input jobs.jsonl --dry-run` |
+| **Plan a scale-to-zero IAM-authenticated Cloud Run GPU vLLM peer** *(dry-run, non-TEE)* | `agy-bridge cloudrun plan --project <proj> --model <hf-model>` |
 | **Expose TEE preflight, `privacy_filter`, and `council_review` via stdio MCP** | `agy-bridge mcp-serve` *(add `--enable-ui` for inline cards, `--untrusted-workspace` to block git diff)* |
 
 ---

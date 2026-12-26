@@ -3443,6 +3443,121 @@ def main(argv=None) -> int:
     p_batch_cancel.add_argument("--json", dest="json_out", action="store_true", help="emit cancel result as JSON")
     p_batch_cancel.set_defaults(func=cmd_batch)
 
+    from agy_bridge.peers.cloudrun import (
+        DEFAULT_CLOUDRUN_CONCURRENCY,
+        DEFAULT_CLOUDRUN_GPU,
+        DEFAULT_CLOUDRUN_IMAGE,
+        DEFAULT_CLOUDRUN_PORT,
+        DEFAULT_CLOUDRUN_REGION,
+        DEFAULT_CLOUDRUN_TIMEOUT_SECONDS,
+        cmd_cloudrun,
+    )
+
+    p_cloudrun = sub.add_parser(
+        "cloudrun",
+        parents=[common],
+        help="scale-to-zero IAM-authenticated Cloud Run GPU vLLM peer (external, non-TEE)",
+    )
+    cloudrun_sub = p_cloudrun.add_subparsers(dest="cloudrun_command")
+
+    p_cr_plan = cloudrun_sub.add_parser(
+        "plan",
+        parents=[common],
+        help="generate an inspectable dry-run Cloud Run GPU deployment plan (zero resources created)",
+    )
+    p_cr_plan.add_argument("--project", required=True, help="GCP project ID")
+    p_cr_plan.add_argument("--model", required=True, help="Hugging Face model ID to serve via vLLM")
+    p_cr_plan.add_argument("--service", default=None, help="Cloud Run service name (default: derived from model)")
+    p_cr_plan.add_argument("--region", default=DEFAULT_CLOUDRUN_REGION, help=f"GCP region (default: {DEFAULT_CLOUDRUN_REGION})")
+    p_cr_plan.add_argument("--gpu", default=DEFAULT_CLOUDRUN_GPU, help=f"GPU type (default: {DEFAULT_CLOUDRUN_GPU})")
+    p_cr_plan.add_argument("--image", default=DEFAULT_CLOUDRUN_IMAGE, help=f"vLLM container image (default: {DEFAULT_CLOUDRUN_IMAGE})")
+    p_cr_plan.add_argument("--cpu", type=int, default=None, help="vCPU count (default: GPU minimum)")
+    p_cr_plan.add_argument("--memory", default=None, help="memory size, e.g. 16Gi (default: GPU minimum)")
+    p_cr_plan.add_argument("--min-instances", dest="min_instances", type=int, default=0, help="min instances (default: 0, scale-to-zero)")
+    p_cr_plan.add_argument("--max-instances", dest="max_instances", type=int, default=1, help="max instances (NOT a hard USD cap; default: 1)")
+    p_cr_plan.add_argument("--concurrency", type=int, default=DEFAULT_CLOUDRUN_CONCURRENCY, help=f"request concurrency (default: {DEFAULT_CLOUDRUN_CONCURRENCY})")
+    p_cr_plan.add_argument("--port", type=int, default=DEFAULT_CLOUDRUN_PORT, help=f"container port (default: {DEFAULT_CLOUDRUN_PORT})")
+    p_cr_plan.add_argument("--request-timeout", dest="request_timeout", type=int, default=DEFAULT_CLOUDRUN_TIMEOUT_SECONDS, help=f"request timeout seconds (default: {DEFAULT_CLOUDRUN_TIMEOUT_SECONDS})")
+    p_cr_plan.add_argument("--hf-secret", dest="hf_secret", default=None, help="GCP Secret Manager ref (e.g. hf-token:latest; raw tokens rejected)")
+    p_cr_plan.add_argument("--tool-call-parser", dest="tool_call_parser", default=None, help="optional vLLM --tool-call-parser name")
+    p_cr_plan.add_argument("--tee-only", dest="tee_only", action="store_true", help="enforce TEE-only policy (always rejects non-TEE Cloud Run GPUs)")
+    p_cr_plan.add_argument("--out", default=None, help="write plan JSON atomically (mode 0600)")
+    p_cr_plan.add_argument("--json", dest="json_out", action="store_true", help="emit plan JSON")
+    p_cr_plan.set_defaults(func=cmd_cloudrun)
+
+    p_cr_deploy = cloudrun_sub.add_parser(
+        "deploy",
+        parents=[common],
+        help="provision a Cloud Run GPU service after explicit --confirm-service match",
+    )
+    p_cr_deploy.add_argument("--plan", default=None, help="path to previously generated plan JSON")
+    p_cr_deploy.add_argument("--project", default=None, help="GCP project ID (if not using --plan)")
+    p_cr_deploy.add_argument("--model", default=None, help="Hugging Face model ID (if not using --plan)")
+    p_cr_deploy.add_argument("--service", default=None, help="Cloud Run service name")
+    p_cr_deploy.add_argument("--region", default=DEFAULT_CLOUDRUN_REGION, help=f"GCP region (default: {DEFAULT_CLOUDRUN_REGION})")
+    p_cr_deploy.add_argument("--gpu", default=DEFAULT_CLOUDRUN_GPU, help=f"GPU type (default: {DEFAULT_CLOUDRUN_GPU})")
+    p_cr_deploy.add_argument("--image", default=DEFAULT_CLOUDRUN_IMAGE, help=f"vLLM container image (default: {DEFAULT_CLOUDRUN_IMAGE})")
+    p_cr_deploy.add_argument("--cpu", type=int, default=None, help="vCPU count")
+    p_cr_deploy.add_argument("--memory", default=None, help="memory size, e.g. 16Gi")
+    p_cr_deploy.add_argument("--min-instances", dest="min_instances", type=int, default=0, help="min instances (default: 0)")
+    p_cr_deploy.add_argument("--max-instances", dest="max_instances", type=int, default=1, help="max instances (default: 1)")
+    p_cr_deploy.add_argument("--concurrency", type=int, default=DEFAULT_CLOUDRUN_CONCURRENCY, help=f"request concurrency (default: {DEFAULT_CLOUDRUN_CONCURRENCY})")
+    p_cr_deploy.add_argument("--port", type=int, default=DEFAULT_CLOUDRUN_PORT, help=f"container port (default: {DEFAULT_CLOUDRUN_PORT})")
+    p_cr_deploy.add_argument("--request-timeout", dest="request_timeout", type=int, default=DEFAULT_CLOUDRUN_TIMEOUT_SECONDS, help=f"request timeout seconds (default: {DEFAULT_CLOUDRUN_TIMEOUT_SECONDS})")
+    p_cr_deploy.add_argument("--hf-secret", dest="hf_secret", default=None, help="GCP Secret Manager ref (e.g. hf-token:latest)")
+    p_cr_deploy.add_argument("--tool-call-parser", dest="tool_call_parser", default=None, help="optional vLLM --tool-call-parser name")
+    p_cr_deploy.add_argument("--tee-only", dest="tee_only", action="store_true", help="enforce TEE-only policy (always rejects non-TEE Cloud Run GPUs)")
+    p_cr_deploy.add_argument("--confirm-service", dest="confirm_service", default=None, help="exact service name required to confirm live provisioning")
+    p_cr_deploy.add_argument("--state-dir", dest="state_dir", default=None, help="override local 0600 Cloud Run manifest directory")
+    p_cr_deploy.add_argument("--timeout", type=float, default=600.0, help="gcloud deploy timeout in seconds (default: 600)")
+    p_cr_deploy.add_argument("--json", dest="json_out", action="store_true", help="emit deploy result JSON")
+    p_cr_deploy.set_defaults(func=cmd_cloudrun)
+
+    p_cr_status = cloudrun_sub.add_parser(
+        "status",
+        parents=[common],
+        help="inspect local manifests or live gcloud Cloud Run service status",
+    )
+    p_cr_status.add_argument("--service", default=None, help="Cloud Run service name (omit to list local manifests)")
+    p_cr_status.add_argument("--project", default=None, help="GCP project ID override")
+    p_cr_status.add_argument("--region", default=None, help="GCP region override")
+    p_cr_status.add_argument("--state-dir", dest="state_dir", default=None, help="override local 0600 Cloud Run manifest directory")
+    p_cr_status.add_argument("--timeout", type=float, default=30.0, help="gcloud describe timeout in seconds (default: 30)")
+    p_cr_status.add_argument("--json", dest="json_out", action="store_true", help="emit status JSON")
+    p_cr_status.set_defaults(func=cmd_cloudrun)
+
+    p_cr_probe = cloudrun_sub.add_parser(
+        "probe",
+        parents=[common],
+        help="verify IAM negative-auth (401/403), cold-start/TTFT, and tool-calling before registering",
+    )
+    p_cr_probe.add_argument("--service", required=True, help="Cloud Run service name")
+    p_cr_probe.add_argument("--url", default=None, help="Cloud Run *.run.app URL (defaults to local manifest)")
+    p_cr_probe.add_argument("--model", default=None, help="served model ID (defaults to local manifest)")
+    p_cr_probe.add_argument("--project", default=None, help="GCP project ID override")
+    p_cr_probe.add_argument("--region", default=None, help="GCP region override")
+    p_cr_probe.add_argument("--register", action="store_true", help="register route locally only if all probes pass")
+    p_cr_probe.add_argument("--require-tool-calls", dest="require_tool_calls", action=argparse.BooleanOptionalAction, default=True, help="require tool-calling probe to pass (default: true)")
+    p_cr_probe.add_argument("--profile-out", dest="profile_out", default=None, help="write verified route descriptor JSON (mode 0600)")
+    p_cr_probe.add_argument("--state-dir", dest="state_dir", default=None, help="override local 0600 Cloud Run manifest directory")
+    p_cr_probe.add_argument("--timeout", type=float, default=120.0, help="HTTP probe timeout in seconds (default: 120)")
+    p_cr_probe.add_argument("--json", dest="json_out", action="store_true", help="emit probe report JSON")
+    p_cr_probe.set_defaults(func=cmd_cloudrun)
+
+    p_cr_retire = cloudrun_sub.add_parser(
+        "retire",
+        parents=[common],
+        help="delete a Cloud Run GPU service after --confirm-service and verify NOT_FOUND",
+    )
+    p_cr_retire.add_argument("--service", required=True, help="Cloud Run service name")
+    p_cr_retire.add_argument("--project", default=None, help="GCP project ID override")
+    p_cr_retire.add_argument("--region", default=None, help="GCP region override")
+    p_cr_retire.add_argument("--confirm-service", dest="confirm_service", default=None, help="exact service name required to confirm deletion")
+    p_cr_retire.add_argument("--state-dir", dest="state_dir", default=None, help="override local 0600 Cloud Run manifest directory")
+    p_cr_retire.add_argument("--timeout", type=float, default=120.0, help="gcloud delete timeout in seconds (default: 120)")
+    p_cr_retire.add_argument("--json", dest="json_out", action="store_true", help="emit retire report JSON")
+    p_cr_retire.set_defaults(func=cmd_cloudrun)
+
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     run_passthrough_after_sep = None
     if raw_argv and raw_argv[0] == "run" and "--" in raw_argv:
@@ -3537,6 +3652,10 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "batch" and not getattr(args, "batch_command", None):
         p_batch.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "cloudrun" and not getattr(args, "cloudrun_command", None):
+        p_cloudrun.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.

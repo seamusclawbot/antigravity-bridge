@@ -14,7 +14,7 @@
 | :--- | :--- |
 | **NEAR AI TEE-classified models** | Provider-classified confidential-computing routes. Hardware execution verification remains **evidence-only (`overall: unverified`)** until upstream verification contracts are published (`SECURITY.md`). |
 | **NEAR AI external model routes** | External, non-TEE routes (including partner frontier models). |
-| **Google Colab / Kaggle / NVIDIA NIM / Grok (xAI) / OpenAI / Anthropic / Google AI (Gemini direct API)** | External, **non-TEE** services (`connect gemini`, `profiles/gemini.json`, `pricing_source: unknown`; Kaggle weekly free quota is also `pricing_source: unknown`, never `$0.00`; NVIDIA NIM `connect nim` is `prototyping_only`, `~40 RPM` max, `unknown_rate_limited_trial`, never `$0.00`, excluded from automatic production defaults). Cloud Harbor exports trajectories/logs to Google Cloud Storage (`export-harbor` scans secrets fail-closed and embeds the GCS disclosure notice). Never send confidential code or secrets there. |
+| **Google Colab / Cloud Run GPU / Kaggle / NVIDIA NIM / Grok (xAI) / OpenAI / Anthropic / Google AI (Gemini direct API)** | External, **non-TEE** services (`connect gemini`, `profiles/gemini.json`, `pricing_source: unknown`; `cloudrun` GPU vLLM endpoints are `external`/non-TEE, `pricing_status: unknown`, `spend_fuse_enforced: False`, and `--max-instances` is **not** a hard USD cap; Kaggle weekly free quota is also `pricing_source: unknown`, never `$0.00`; NVIDIA NIM `connect nim` is `prototyping_only`, `~40 RPM` max, `unknown_rate_limited_trial`, never `$0.00`, excluded from automatic production defaults). Cloud Harbor exports trajectories/logs to Google Cloud Storage (`export-harbor` scans secrets fail-closed and embeds the GCS disclosure notice). Never send confidential code or secrets there. |
 | **OpenRouter** | External routing service; downstream handling depends on the selected upstream provider. |
 | **Localhost / LAN inference** | User-operated local or private-network endpoints (`--allow-lan` expands the network boundary). No inherent hardware attestation. |
 | **E2EE (`--e2ee`, v3/v4)** | Optional encrypted inference transport; does not independently prove end-to-end remote enclave execution. |
@@ -112,11 +112,11 @@
 
 ## Section 3 — Complete Surface Reconciliation Table
 
-Reconciled against `agy_bridge.cli.main` (`42` canonical top-level commands + `4` aliases = `46`), `70` nested subcommands, `11` `connect` presets, `10` profiles (`5` legacy + `5` router), `17` playbooks, `6` repo-generated plugin families and `33` tracked `bin/` scripts (+`1` gitignored).
+Reconciled against `agy_bridge.cli.main` (`45` canonical top-level commands + `4` aliases = `49`), `83` nested subcommands, `11` `connect` presets, `10` profiles (`5` legacy + `5` router), `17` playbooks, `6` repo-generated plugin families and `33` tracked `bin/` scripts (+`1` gitignored).
 
 The six families generate `11` agents and `18` default skills plus the opt-in `agy-swarm` skill. The `agy-bridge-ui` plugin supplies `assets/logo.svg` and MCP server `assistant` with no generated agents or skills. MCP exposes `3` default tools plus `2` opt-in swarm tools and `10` opt-in UI tools (and `5` `ui://` HTML resources when `--enable-ui` is enabled).
 
-### 3.1 Top-Level CLI Commands (46 Total: 42 Canonical + 4 Compatibility Aliases)
+### 3.1 Top-Level CLI Commands (49 Total: 45 Canonical + 4 Compatibility Aliases)
 
 | Command | Mapping | Category | Notes |
 | :--- | :--- | :--- | :--- |
@@ -168,9 +168,11 @@ The six families generate `11` agents and `18` default skills plus the opt-in `a
 | `marketplace` | UC03, UC12 | Canonical (Nested: 2) | Package and validate self-contained `Bridge Council` Marketplace plugin bundles |
 | `compat` | UC11, UC17 | Canonical (Nested: 3) | Sanitized model-hardware compatibility snapshots (`export`, `check`, `diff`) |
 | `batch` | UC10, UC17 | Canonical (Nested: 4) | Discounted asynchronous non-TEE batch offload (`submit`, `status`, `fetch`, `cancel`) with mandatory Layer-A DLP |
+| `cloudrun` | UC02, UC06 | Canonical (Nested: 5) | Scale-to-zero IAM-authenticated Cloud Run GPU vLLM peer (`plan`, `deploy`, `status`, `probe`, `retire`; external/non-TEE) |
 
-### 3.2 Nested Subcommands (78) & `connect` Presets (11)
+### 3.2 Nested Subcommands (83) & `connect` Presets (11)
 
+- **`cloudrun` (5):** `plan` (UC02/UC06), `deploy` (UC02/UC06), `status` (UC02/UC06), `probe` (UC02/UC06), `retire` (UC02/UC06)
 - **`batch` (4):** `submit` (UC10/UC17), `status` (UC10/UC17), `fetch` (UC10/UC17), `cancel` (UC10/UC17)
 - **`compat` (3):** `export` (UC11), `check` (UC11), `diff` (UC11/UC17)
 
