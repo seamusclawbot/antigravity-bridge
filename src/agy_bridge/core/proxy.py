@@ -883,6 +883,10 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                         resp, MAX_PROXY_UPSTREAM_BODY, time.monotonic() + PROXY_UPSTREAM_TIMEOUT
                     )
                     ttft_ms = int((time.monotonic() - t0) * 1000)
+                    if method == "POST" and "application/json" in ct.lower():
+                        if getattr(self.server, "spend_fuse", None) is not None:
+                            self._capture_forward_usage(data, meta, is_sse=False)
+                            self._settle_active_spend_fuse()
                     self.send_response(resp.status)
                     self.send_header("Content-Type", ct)
                     self.send_header("Content-Length", str(len(data)))
@@ -890,8 +894,6 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     self.wfile.write(data)
                     if method == "POST" and "application/json" in ct.lower():
                         self._record_proxy_usage_json(data, meta, ttft_ms=ttft_ms)
-                        if getattr(self.server, "spend_fuse", None) is not None:
-                            self._capture_forward_usage(data, meta, is_sse=False)
                     log_rec = {
                         "method": method, "path": self.path, "status": resp.status,
                         "bytes": len(data), "ms": ttft_ms, "ttft_ms": ttft_ms, **meta,
@@ -1015,6 +1017,22 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                         used_model = str(payload["model"]).strip()
                     break
         self._last_forward_usage = (ptok, ctok, used_model)
+
+    def _settle_active_spend_fuse(self) -> None:
+        active = getattr(self, "_active_spend_reservation", None)
+        if active is None:
+            return
+        self._active_spend_reservation = None
+        spend_fuse, reservation, pricing_map, model = active
+        actual_cost: Optional[Decimal] = None
+        last_usage = getattr(self, "_last_forward_usage", None)
+        if last_usage is not None:
+            ptok, ctok, used_model = last_usage
+            used_pricing = pricing_map.get((used_model or model).lower())
+            if used_pricing is not None:
+                u_pp, u_cp, _, _ = used_pricing
+                actual_cost = (Decimal(ptok) * u_pp) + (Decimal(ctok) * u_cp)
+        spend_fuse.settle(reservation, actual_cost)
 
     def _record_proxy_usage_json(self, data: bytes, meta: dict, *, ttft_ms: Optional[int] = None) -> None:
         peer = getattr(self.server, "ledger_peer", "")
@@ -1172,13 +1190,19 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
                     buf.extend(chunk)
                 data = bytes(buf)
                 ttft_ms = int((time.monotonic() - t0) * 1000)
+                if (
+                    method == "POST"
+                    and 200 <= status < 300
+                    and "application/json" in ct.lower()
+                    and getattr(self.server, "spend_fuse", None) is not None
+                ):
+                    self._capture_forward_usage(data, meta, is_sse=False)
+                    self._settle_active_spend_fuse()
                 self.send_response(status)
                 self.send_header("Content-Type", ct)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
-                if method == "POST" and "application/json" in ct.lower() and getattr(self.server, "spend_fuse", None) is not None:
-                    self._capture_forward_usage(data, meta, is_sse=False)
                 log_rec = {
                     "method": method, "path": self.path, "status": status,
                     "bytes": len(data), "ms": ttft_ms, "ttft_ms": ttft_ms, **e2ee_meta,
@@ -2037,18 +2061,11 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             return self._reject_with_retry_after(429, "Session spend fuse exceeded")
 
         self._last_forward_usage = None
+        self._active_spend_reservation = (spend_fuse, reservation, pricing_map, model)
         try:
             self._forward("POST", screened, meta=meta)
         finally:
-            actual_cost: Optional[Decimal] = None
-            last_usage = getattr(self, "_last_forward_usage", None)
-            if last_usage is not None:
-                ptok, ctok, used_model = last_usage
-                used_pricing = pricing_map.get((used_model or model).lower())
-                if used_pricing is not None:
-                    u_pp, u_cp, _, _ = used_pricing
-                    actual_cost = (Decimal(ptok) * u_pp) + (Decimal(ctok) * u_cp)
-            spend_fuse.settle(reservation, actual_cost)
+            self._settle_active_spend_fuse()
 
 
 class GatewayProxy:
