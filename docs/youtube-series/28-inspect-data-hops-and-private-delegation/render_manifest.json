@@ -1,0 +1,160 @@
+{
+  "episodeNumber": "28",
+  "title": "Inspect Every AI Data Hop & Delegate Privately",
+  "subtitle": "Trace a hybrid review from the first safety check to the final receipt.",
+  "seriesName": "Antigravity Bridge v2.4\u2013v2.6",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 4729,
+  "scenes": [
+    {
+      "id": "01-title",
+      "chapter": "The hidden cost of a fork",
+      "type": "title",
+      "heading": "The hidden cost of a fork",
+      "subheading": "Trace a hybrid review from the first safety check to the final receipt.",
+      "narration": "A teammate asks for a second opinion on six lines of retry logic. Your current conversation also includes a production incident and a customer report. Forking that conversation could carry the entire history into the review. Start by separating the question from the thread. Save only the function you need, then check which services could see it before giving any model the job.",
+      "audioFile": "audio/28-inspect-data-hops-and-private-delegation/01-title.mp3",
+      "durationSec": 21.336,
+      "durationInFrames": 664,
+      "visual": {
+        "badge": "EPISODE 28",
+        "highlights": [
+          "Trace secondary calls",
+          "Block before dispatch",
+          "Share a path-free receipt"
+        ]
+      }
+    },
+    {
+      "id": "02-prompt_vs_tool",
+      "chapter": "Rehearse with a diff",
+      "type": "prompt_vs_tool",
+      "heading": "Rehearse with a diff",
+      "subheading": "",
+      "narration": "Run privacy simulate against a saved diff with the input file option. The file option by itself selects a profile instead. Layer A scans locally and reports what the configured data loss prevention rule would do. This is a zero echo test. You can see a detection without printing the secret value. Try a synthetic match first, then clean your actual snippet and scan it again.",
+      "audioFile": "audio/28-inspect-data-hops-and-private-delegation/02-prompt_vs_tool.mp3",
+      "durationSec": 24.936,
+      "durationInFrames": 772,
+      "visual": {
+        "prompt": "Review this retry loop using only the snippet I selected.",
+        "automatedSteps": [
+          "privacy explain \u00b7 map routes",
+          "privacy simulate \u00b7 scan the diff",
+          "privacy validate \u00b7 enforce policy"
+        ],
+        "footer": "--input-file sample.diff \u00b7 --dlp redact"
+      }
+    },
+    {
+      "id": "03-terminal",
+      "chapter": "Follow the secondary calls",
+      "type": "terminal",
+      "heading": "Follow the secondary calls",
+      "subheading": "",
+      "narration": "Now run privacy explain on the hybrid profile. It enumerates the configured primary and secondary data hops completely offline. Follow the fallback as closely as the first choice. Auto mode can send a safety check to remote Flash even when the main answer comes from a local model. Include search explicitly to reveal the remote embedding request. Your question can leave the machine before retrieval returns a single line.",
+      "audioFile": "audio/28-inspect-data-hops-and-private-delegation/03-terminal.mp3",
+      "durationSec": 24.888,
+      "durationInFrames": 771,
+      "visual": {
+        "command": "agy-bridge privacy explain --file profiles/swarm-hybrid.json --include-search",
+        "lines": [
+          "Check primary and fallback routes",
+          "Auto mode \u00b7 remote Flash safety checks",
+          "Search \u00b7 remote embeddings"
+        ]
+      }
+    },
+    {
+      "id": "04-comparison",
+      "chapter": "Read six trust fields",
+      "type": "comparison",
+      "heading": "Read six trust fields",
+      "subheading": "",
+      "narration": "Read the report in pairs. Execution location and transport tell you where the request runs and how it gets there. Eligibility and attestation separate a provider's classification from independently verified evidence. Data policy and routing describe handling and destination choices. For NEAR AI trusted execution environments, the overall result remains unverified. Treat collected evidence as evidence only until upstream verification contracts are published.",
+      "audioFile": "audio/28-inspect-data-hops-and-private-delegation/04-comparison.mp3",
+      "durationSec": 29.568,
+      "durationInFrames": 911,
+      "visual": {
+        "columns": [
+          "Question",
+          "Evidence"
+        ],
+        "rows": [
+          [
+            "Location",
+            "Where and how?",
+            "execution_location \u00b7 transport"
+          ],
+          [
+            "Trust",
+            "Eligible or verified?",
+            "eligibility \u00b7 attestation"
+          ],
+          [
+            "Policy",
+            "What may leave?",
+            "data_policy \u00b7 routing"
+          ],
+          [
+            "NEAR AI",
+            "Evidence only",
+            "overall: unverified"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "05-trust_boundary",
+      "chapter": "Build a clean request",
+      "type": "trust_boundary",
+      "heading": "Build a clean request",
+      "subheading": "",
+      "narration": "Make privacy validate a prerequisite for execution. Require zero external hops for restricted work and stop on a failed check. For an approved remote review, give pro exec a focused question and select the model. Fresh context starts a single turn without inherited history. The context file supplies the selected code. Strict scanning blocks detected secrets before dispatch. Keep in mind that a clean scan cannot decide whether the code is confidential.",
+      "audioFile": "audio/28-inspect-data-hops-and-private-delegation/05-trust_boundary.mp3",
+      "durationSec": 29.256,
+      "durationInFrames": 902,
+      "visual": {
+        "items": [
+          {
+            "title": "Single turn",
+            "detail": "agy-bridge pro exec --fresh-context --prompt 'Review retries'",
+            "tone": "benefit"
+          },
+          {
+            "title": "Selected input",
+            "detail": "--context-file snippet.py --strict-dlp",
+            "tone": "caution"
+          },
+          {
+            "title": "Receipt",
+            "detail": "--delegation-receipt --out audit.md",
+            "tone": "caution"
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "What proves the handoff?",
+      "type": "outro",
+      "heading": "What proves the handoff?",
+      "subheading": "",
+      "narration": "Write the answer to the output file and request a delegation receipt. That minimal receipt uses SHA-256 fingerprints and leaves out paths, branch names, worktrees and prompt text. A tiny acknowledgment from the ack module can include a path, so check which record you're forwarding. Give your teammate the receipt and keep the answer under the same access controls as the original snippet.",
+      "audioFile": "audio/28-inspect-data-hops-and-private-delegation/06-outro.mp3",
+      "durationSec": 22.848,
+      "durationInFrames": 709,
+      "visual": {
+        "takeaways": [
+          "Trace secondary calls",
+          "Block before dispatch",
+          "Receipt vs. path-bearing ack.py tiny-ack"
+        ],
+        "nextEpisode": "29 \u00b7 Validate the team",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC, NEAR AI, or other third-party providers."
+      }
+    }
+  ]
+}

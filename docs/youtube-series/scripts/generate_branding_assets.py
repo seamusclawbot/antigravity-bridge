@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate YouTube channel branding, GitHub social card, and 27 episode thumbnails.
+"""Generate YouTube channel branding, GitHub social card, and episode thumbnails.
 
 Uses stdlib Python + local Google Chrome headless screenshots to render crisp,
 theme-matched PNGs into gitignored `docs/youtube-series/renders/branding/` and
@@ -55,6 +55,11 @@ EPISODE_THEME: dict[str, tuple[str, str]] = {
     "24": ("SWARM COLLABORATION", "#bb9af7"),
     "26": ("YOUR AI TEAM, ONE PANE", "#73daca"),
     "25": ("VIRTUAL ROUTER", "#7dcfff"),
+    "27": ("MOBILE · CAPS · GROK", "#9ece6a"),
+    "28": ("DATA HOPS & PRIVACY", "#73daca"),
+    "29": ("TEAMS & WATCHDOGS", "#bb9af7"),
+    "30": ("OFFLINE GEMMA 4", "#9ece6a"),
+    "31": ("GRADUATE & EVALS", "#e0af68"),
 }
 
 COMMON_CSS = """

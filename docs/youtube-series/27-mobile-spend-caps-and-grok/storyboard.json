@@ -1,0 +1,138 @@
+{
+  "episodeNumber": "27",
+  "title": "Supervise Bridge Peers, Hard Spend Caps & Grok From Mobile",
+  "subtitle": "Check a running review from your phone and put a ceiling on priced work.",
+  "seriesName": "Antigravity Bridge v2.4–v2.6",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "thumbnailText": "CHECK BEFORE YOU SPEND",
+  "scenes": [
+    {
+      "id": "01-title",
+      "chapter": "The review is still running",
+      "type": "title",
+      "heading": "The review is still running",
+      "subheading": "Check a running review from your phone and put a ceiling on priced work.",
+      "narration": "You started a code review at your desk. Halfway to the train, you remember that the patch contains customer references. Can you check progress without pasting the diff into another chat? Set up Method 2 with Bridge tools on the host. Antigravity Remote Control carries the session over encrypted WebRTC—transport encryption, not hardware attestation. This works end to end on verified Android hardware. The iOS and iPadOS spot check is still pending.",
+      "visual": {
+        "badge": "EPISODE 27",
+        "highlights": [
+          "Use Method 2 on mobile",
+          "Cap priced routes",
+          "Screen external prompts"
+        ]
+      }
+    },
+    {
+      "id": "02-prompt_vs_tool",
+      "chapter": "What reaches the phone?",
+      "type": "prompt_vs_tool",
+      "heading": "What reaches the phone?",
+      "subheading": "",
+      "narration": "Ask for a status update. On desktop, the assistant can open a side pane and let you explicitly Attach selected information. Mobile lacks that auxiliary pane. When the assistant tool runs there, Bridge returns a bounded plain text summary built from an allowlist. Raw file paths, worktree labels, account IDs and raw prompts stay out. That preserves the choice you make with Attach, even on a much smaller screen.",
+      "visual": {
+        "prompt": "Show me the review status without sharing my patch.",
+        "automatedSteps": [
+          "Method 2 · Remote Control",
+          "open_agy_bridge_assistant",
+          "No aux_pane · bounded plain text"
+        ]
+      }
+    },
+    {
+      "id": "03-terminal",
+      "chapter": "Test the refusal first",
+      "type": "terminal",
+      "heading": "Test the refusal first",
+      "subheading": "",
+      "narration": "Set a dummy API key for this dry run and name a model to skip discovery. Try a deliberately unsupported cap before you leave. Connect Grok exits with code two because it lacks a pricing table. Local model run rejects the same flag with exit two. Unknown pricing never counts as free. On a priced run profile, including priced router routes, SpendFuse reserves budget before dispatch, refuses work that would exceed the cap and settles against actual usage. Bridge reconciles the settlement cost with the ledger.",
+      "visual": {
+        "command": "agy-bridge connect grok --model demo --dry-run --max-spend-usd 2.0",
+        "lines": [
+          "With XAI_API_KEY set · expected exit 2",
+          "Same guard on local-model run",
+          "Priced run <profile> · reserve → settle"
+        ]
+      }
+    },
+    {
+      "id": "04-comparison",
+      "chapter": "Which Grok login counts?",
+      "type": "comparison",
+      "heading": "Which Grok login counts?",
+      "subheading": "",
+      "narration": "A working Grok subscription can still leave your API connection without credentials. The Grok command line client uses OAuth. Bridge connects directly with the xAI API key and filters Grok Imagine models out of chat defaults. Bridge Grok status checks local readiness. Adding probe makes a live model catalog request using the key. Treat this route as external, outside a trusted execution environment, with unknown pricing.",
+      "visual": {
+        "columns": [
+          "Authentication",
+          "Action"
+        ],
+        "rows": [
+          [
+            "connect grok",
+            "XAI_API_KEY",
+            "Exclude grok-imagine-*"
+          ],
+          [
+            "grok CLI",
+            "OAuth",
+            "Subscription session"
+          ],
+          [
+            "agy-bridge grok status",
+            "Local checks",
+            "--probe tests API key"
+          ],
+          [
+            "External",
+            "pricing_source: unknown",
+            "--dlp redact or --strict-dlp"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "05-trust_boundary",
+      "chapter": "Where does the agent run?",
+      "type": "trust_boundary",
+      "heading": "Where does the agent run?",
+      "subheading": "",
+      "narration": "There's another distinction when you change screens. The shared remote control daemon excludes Method 1 custom gateway sessions. Remote Agents run in separate cloud virtual machines without a trusted execution environment. Their loopback address points back to that cloud machine. They cannot reach your desktop proxy, private network servers or local standard input and output tool servers. Check where the tools actually live before assigning the review.",
+      "visual": {
+        "items": [
+          {
+            "title": "Desktop Attach",
+            "detail": "Choose what enters chat",
+            "tone": "benefit"
+          },
+          {
+            "title": "Method 1",
+            "detail": "agy remote-control serve excludes custom gateways",
+            "tone": "caution"
+          },
+          {
+            "title": "Remote Agents",
+            "detail": "Cloud VM · non-TEE",
+            "tone": "caution"
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Before you step away",
+      "type": "outro",
+      "heading": "Before you step away",
+      "subheading": "",
+      "narration": "Here's my handoff routine. I launch the priced profile with a hard cap, check the session from my phone and leave the patch on the host. If I want a second opinion from Grok, I prepare a sanitized example first. Choose redaction to mask detected values or strict data loss prevention to block the request. Next we'll trace where even a short example can travel.",
+      "visual": {
+        "takeaways": [
+          "Use Method 2 on mobile",
+          "Cap priced routes",
+          "Screen external prompts"
+        ],
+        "nextEpisode": "28 · Inspect every data hop",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC, NEAR AI, or other third-party providers."
+      }
+    }
+  ]
+}

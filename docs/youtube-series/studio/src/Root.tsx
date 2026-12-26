@@ -27,6 +27,11 @@ import ep23Manifest from "../../23-quotas-and-hard-spend-limits/render_manifest.
 import ep24Manifest from "../../24-clean-swarm-collaboration/render_manifest.json";
 import ep25Manifest from "../../25-custom-multi-provider-team/render_manifest.json";
 import ep26Manifest from "../../26-lightweight-side-pane-ui/render_manifest.json";
+import ep27Manifest from "../../27-mobile-spend-caps-and-grok/render_manifest.json";
+import ep28Manifest from "../../28-inspect-data-hops-and-private-delegation/render_manifest.json";
+import ep29Manifest from "../../29-validated-teams-and-automated-watchdogs/render_manifest.json";
+import ep30Manifest from "../../30-offline-gemma4-litert-and-local-search/render_manifest.json";
+import ep31Manifest from "../../31-graduate-colab-models-and-real-evals/render_manifest.json";
 import { EpisodeComposition } from "./EpisodeComposition";
 import { RenderManifest } from "./types";
 
@@ -58,6 +63,11 @@ const EPISODES: Array<{ id: string; manifest: RenderManifest }> = [
   { id: "Episode24", manifest: ep24Manifest as RenderManifest },
   { id: "Episode25", manifest: ep25Manifest as RenderManifest },
   { id: "Episode26", manifest: ep26Manifest as RenderManifest },
+  { id: "Episode27", manifest: ep27Manifest as RenderManifest },
+  { id: "Episode28", manifest: ep28Manifest as RenderManifest },
+  { id: "Episode29", manifest: ep29Manifest as RenderManifest },
+  { id: "Episode30", manifest: ep30Manifest as RenderManifest },
+  { id: "Episode31", manifest: ep31Manifest as RenderManifest },
 ];
 
 export const RemotionRoot: React.FC = () => {

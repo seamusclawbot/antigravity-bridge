@@ -1,0 +1,140 @@
+{
+  "episodeNumber": "29",
+  "title": "Build Validated Multi-Provider Teams & Automated Watchdogs",
+  "subtitle": "Check picker limits, watch model changes and schedule a morning review.",
+  "seriesName": "Antigravity Bridge v2.4–v2.6",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "thumbnailText": "VALIDATE YOUR AI TEAM",
+  "scenes": [
+    {
+      "id": "01-title",
+      "chapter": "Did your team change overnight?",
+      "type": "title",
+      "heading": "Did your team change overnight?",
+      "subheading": "Check picker limits, watch model changes and schedule a morning review.",
+      "narration": "Yesterday your coding model could read the entire module. Today it drops the last file. Before rewriting the prompt, check whether the provider changed the context window or redirected an alias. We'll build a team whose configuration you can inspect before rollout, then arrange a morning report that helps you tell a provider change from a regression in your code.",
+      "visual": {
+        "badge": "EPISODE 29",
+        "highlights": [
+          "Validate the picker",
+          "Compare catalog snapshots",
+          "Keep DLP in Bridge"
+        ]
+      }
+    },
+    {
+      "id": "02-prompt_vs_tool",
+      "chapter": "Give each check a job",
+      "type": "prompt_vs_tool",
+      "heading": "Give each check a job",
+      "subheading": "",
+      "narration": "Save a catalog baseline with drift snapshot. Run drift check against it to catch retirements, trusted execution downgrades, context drops and pricing shifts. Compare observed model identities for unexpected aliases too. Watchdog digest gives you a deterministic morning summary with zero model calls. The leases check flags Colab sessions for manual review without terminating them. An overnight council audit produces a draft for you to read before acting.",
+      "visual": {
+        "prompt": "Tell me what changed on my coding team overnight.",
+        "automatedSteps": [
+          "drift snapshot → drift check",
+          "watchdog digest · morning summary",
+          "watchdog leases · read only",
+          "watchdog council-audit · draft only"
+        ],
+        "footer": "agy-bridge statusline --snippet"
+      }
+    },
+    {
+      "id": "03-terminal",
+      "chapter": "Pick a compatible client",
+      "type": "terminal",
+      "heading": "Pick a compatible client",
+      "subheading": "",
+      "narration": "Start with gateway capabilities. An editor using the Agent Client Protocol needs the genai wire protocol. An OpenAI compatible gateway won't connect there. For Method 1 with the Antigravity hub, put the double dash separator before the hub flag. Hub treats opened workspaces as trusted, excludes print and shared server options, and skips background sidecars. Schedule the morning job in the Desktop App instead.",
+      "visual": {
+        "command": "agy-bridge gateway capabilities",
+        "lines": [
+          "ACP · genai only",
+          "Method 1 · pass -- before --hub",
+          "Hub excludes background sidecars"
+        ]
+      }
+    },
+    {
+      "id": "04-comparison",
+      "chapter": "Validate before rollout",
+      "type": "comparison",
+      "heading": "Validate before rollout",
+      "subheading": "",
+      "narration": "Inspect the team profile and count picker entries against the limit of thirty two. Generate an Enterprise Gateway fragment containing the model list and validate the saved file before an administrator deploys it. For direct Gemini access, use connect gemini. The Gemini router in the profiles directory illustrates that external route. It has no trusted execution guarantee and pricing is unknown. Mark that explicitly in your review.",
+      "visual": {
+        "columns": [
+          "Command",
+          "Check"
+        ],
+        "rows": [
+          [
+            "Gateway",
+            "gateway inspect",
+            "32 picker slots"
+          ],
+          [
+            "Fragment",
+            "gateway generate",
+            "admin_settings.json · models.list"
+          ],
+          [
+            "Preflight",
+            "gateway validate --file team.json",
+            "Fragment validity"
+          ],
+          [
+            "Gemini",
+            "connect gemini",
+            "pricing_source: unknown"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "05-trust_boundary",
+      "chapter": "Schedule on the desktop",
+      "type": "trust_boundary",
+      "heading": "Schedule on the desktop",
+      "subheading": "",
+      "narration": "List the available sidecar templates, preview the schedule and install the selected entry in the desktop sidecar configuration. Uninstall removes the entry when the trial ends. Hooks template generates advisory hooks for another layer of defense. Since Antigravity CLI version one point five point twenty five, user and workspace hooks fail open on errors or timeouts. Keep authoritative data loss prevention in Bridge even when a hook appears to work.",
+      "visual": {
+        "items": [
+          {
+            "title": "Desktop sidecar.json",
+            "detail": "sidecar list / install / uninstall",
+            "tone": "benefit"
+          },
+          {
+            "title": "Advisory hooks",
+            "detail": "sidecar hooks-template → hooks.json",
+            "tone": "caution"
+          },
+          {
+            "title": "CLI 1.5.25+",
+            "detail": "User and workspace hooks fail OPEN",
+            "tone": "caution"
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Read the morning signal",
+      "type": "outro",
+      "heading": "Read the morning signal",
+      "subheading": "",
+      "narration": "During a session, the status line reads local state with zero network calls. Use the snippet option to print the settings entry. Look for context percentage, quota and reset time, active route and trust tag, spend against the cap and Colab leases where available. When context looks unexpectedly tight, compare the morning drift report with the route you actually used before replacing a team member.",
+      "visual": {
+        "takeaways": [
+          "Validate the picker",
+          "Compare catalog snapshots",
+          "Keep DLP in Bridge"
+        ],
+        "nextEpisode": "30 · Offline local search",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC, NEAR AI, or other third-party providers."
+      }
+    }
+  ]
+}

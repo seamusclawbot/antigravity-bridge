@@ -44,6 +44,31 @@ EPISODE_META: dict[str, tuple[str, str | None, str]] = {
         "Local LLMs, Multi-Model Review & Peer Subscriptions",
         "antigravity bridge, agy-bridge-ui, Antigravity IDE, Antigravity Desktop App, AI code review, model council, usage ledger, quota, SpendFuse",
     ),
+    "27": (
+        "docs/use-cases/10-budget-and-ledger.md",
+        "Local LLMs, Multi-Model Review & Peer Subscriptions",
+        "antigravity mobile, remote control, spendfuse, hard spend cap, grok xai, dlp",
+    ),
+    "28": (
+        "docs/use-cases/16-privacy-preserving-delegation.md",
+        "Private AI, Two-Layer DLP, TEE Attestation & E2EE",
+        "privacy explain, data flow inspector, zero echo dlp, fresh context, delegation receipt, tee",
+    ),
+    "29": (
+        "docs/use-cases/17-scheduled-watchdogs-and-model-drift.md",
+        "Local LLMs, Multi-Model Review & Peer Subscriptions",
+        "enterprise gateway, model drift, watchdog, desktop sidecar, gemini peer, statusline",
+    ),
+    "30": (
+        "docs/use-cases/06-local-and-lan-models.md",
+        "Local LLMs, Multi-Model Review & Peer Subscriptions",
+        "offline llm, gemma 4, litert-lm, embeddinggemma, local semantic search, apple silicon",
+    ),
+    "31": (
+        "docs/use-cases/18-empirical-cross-provider-benchmarking.md",
+        "Google Colab GPUs & Hugging Face Lab",
+        "colab hosted, kaggle gpu, model graduation, llm evals, opentelemetry, cloud harbor, nvidia nim",
+    ),
 }
 
 
@@ -54,13 +79,14 @@ def _fmt_mmss(total_seconds: float) -> str:
 
 def build_metadata_markdown() -> str:
     manifests = sorted(SERIES_DIR.glob("[0-9][0-9]-*/render_manifest.json"))
+    last_ep = str(len(manifests) - 1).zfill(2) if manifests else "00"
     lines: list[str] = [
         "# Antigravity Bridge — YouTube Upload Metadata, Tags & Chapters",
         "",
         "> Auto-generated from `docs/youtube-series/*/render_manifest.json` by "
         "`docs/youtube-series/scripts/export_youtube_metadata.py`.",
         "",
-        f"- **Episodes:** {len(manifests)} (`00`–`26`)",
+        f"- **Episodes:** {len(manifests)} (`00`–`{last_ep}`)",
         f"- **Repository:** {REPO_BASE_URL}",
         f"- **Living Use-Case Matrix:** {REPO_BASE_URL}/blob/main/docs/USE_CASE_MATRIX.md",
         "- **Channel Branding Guide:** [`CHANNEL_BRANDING.md`](CHANNEL_BRANDING.md)",
@@ -86,7 +112,7 @@ def build_metadata_markdown() -> str:
             ep_num, ("docs/USE_CASE_MATRIX.md", None, "antigravity bridge, google antigravity")
         )
         playbook_url = f"{REPO_BASE_URL}/blob/main/{playbook_rel}"
-        playlists = "Antigravity Bridge — Complete 27-Episode Guide"
+        playlists = f"Antigravity Bridge — Complete {len(manifests)}-Episode Guide"
         if topic_playlist:
             playlists += f" + {topic_playlist}"
 
@@ -109,7 +135,8 @@ def build_metadata_markdown() -> str:
         lines.append(f"- **Tags:** `{tags}`")
         lines.append(f"- **Pinned Comment:** `{pin}`")
         lines.extend(["", "```text", subtitle, "", *links])
-        lines.append(f"Full 14-Use-Case Matrix: {REPO_BASE_URL}/blob/main/docs/USE_CASE_MATRIX.md")
+        matrix_label = "Full Use-Case Matrix" if int(ep_num) >= 27 else "Full 14-Use-Case Matrix"
+        lines.append(f"{matrix_label}: {REPO_BASE_URL}/blob/main/docs/USE_CASE_MATRIX.md")
         lines.append(f"Repository (MIT): {REPO_BASE_URL}")
         lines.append("")
         lines.append("Chapters:")
@@ -120,11 +147,18 @@ def build_metadata_markdown() -> str:
             lines.append(f"{ts} {chapter}")
             cursor_frames += int(scene.get("durationInFrames", 0))
         lines.append("")
-        lines.append(
-            "Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, "
-            "MIT-licensed community project and is not affiliated with, endorsed by, "
-            "or sponsored by Google LLC or NEAR AI."
-        )
+        if int(ep_num) >= 27:
+            lines.append(
+                "Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, "
+                "MIT-licensed community project and is not affiliated with, endorsed by, "
+                "or sponsored by Google LLC, NEAR AI, or other third-party providers."
+            )
+        else:
+            lines.append(
+                "Disclaimer: Antigravity Bridge (agy-bridge) is an independent, unofficial, "
+                "MIT-licensed community project and is not affiliated with, endorsed by, "
+                "or sponsored by Google LLC or NEAR AI."
+            )
         lines.append("```")
         lines.append("")
 

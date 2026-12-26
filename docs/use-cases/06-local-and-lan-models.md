@@ -106,3 +106,4 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 | Episode | Topic | Status |
 |---|---|---|
 | 09 | Connect Ollama, MLX, LM Studio & Your LAN Server | [Watch Ep 09](https://youtu.be/arZMgcjAwjI) |
+| 30 | Go 100% Offline With Gemma 4, LiteRT-LM & Local Search | [Watch Ep 30](https://youtu.be/l_Ual7H8vNY) |

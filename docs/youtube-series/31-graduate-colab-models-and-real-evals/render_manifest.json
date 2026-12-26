@@ -1,0 +1,160 @@
+{
+  "episodeNumber": "31",
+  "title": "Graduate Open Models From Hosted Colab to Local & Real Evals",
+  "subtitle": "Decide whether a smaller checkpoint earns a place on your team.",
+  "seriesName": "Antigravity Bridge v2.4\u2013v2.6",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "totalDurationInFrames": 4981,
+  "scenes": [
+    {
+      "id": "01-title",
+      "chapter": "Would you ship the smaller model?",
+      "type": "title",
+      "heading": "Would you ship the smaller model?",
+      "subheading": "Decide whether a smaller checkpoint earns a place on your team.",
+      "narration": "A smaller checkpoint fits your laptop and answers twice before the original finishes loading. Does it still fix the bug? Give both versions the same failing upload test and require them to preserve the retry limit. We'll follow the checkpoint from a hosted experiment to a local acceptance decision, then compare it with a team using the cost of getting a working fix.",
+      "audioFile": "audio/31-graduate-colab-models-and-real-evals/01-title.mp3",
+      "durationSec": 20.088,
+      "durationInFrames": 627,
+      "visual": {
+        "badge": "EPISODE 31",
+        "highlights": [
+          "Check for prompt trimming",
+          "Scan before eval export-harbor",
+          "Use measured outcomes"
+        ]
+      }
+    },
+    {
+      "id": "02-prompt_vs_tool",
+      "chapter": "Set the passing test first",
+      "type": "prompt_vs_tool",
+      "heading": "Set the passing test first",
+      "subheading": "",
+      "narration": "Generate a starter suite with graduate init suite. Replace the examples with held out cases that never entered training. Run graduate locally against the candidate before registering a shrunk or fine tuned model. Read the graduate, hold or reject verdict alongside the individual failures. Watch for the non equivalent prompt trim signal. If one model lost the retry requirement to truncation, rerun with equivalent inputs before declaring a winner.",
+      "audioFile": "audio/31-graduate-colab-models-and-real-evals/02-prompt_vs_tool.mp3",
+      "durationSec": 25.776,
+      "durationInFrames": 797,
+      "visual": {
+        "prompt": "Check whether the smaller model still fixes our upload bug.",
+        "automatedSteps": [
+          "graduate init-suite --out suite.jsonl",
+          "graduate run \u00b7 held-out tasks",
+          "GRADUATE / HOLD / REJECT"
+        ],
+        "footer": "Check non_equivalent_prompt_trim"
+      }
+    },
+    {
+      "id": "03-terminal",
+      "chapter": "Recover a disconnected lab",
+      "type": "terminal",
+      "heading": "Recover a disconnected lab",
+      "subheading": "",
+      "narration": "If the hosted notebook disconnects, check the session list and identify the runtime Bridge owns. Avoid blind retries and confirm teardown explicitly. Read the Colab FAQ policy notice about remote proxies before using Colab serve. A dedicated, ephemeral single-tenant host VM is wiped before reuse, which helps isolation compared with shared APIs\u2014yet Colab remains external and non-TEE. Use sanitized examples throughout the experiment.",
+      "audioFile": "audio/31-graduate-colab-models-and-real-evals/03-terminal.mp3",
+      "durationSec": 30.408,
+      "durationInFrames": 936,
+      "visual": {
+        "command": "agy-bridge colab hosted --action sessions --json",
+        "lines": [
+          "Check Bridge ownership before recovery",
+          "Confirm teardown explicitly",
+          "colab serve \u00b7 FAQ remote-proxy notice"
+        ]
+      }
+    },
+    {
+      "id": "04-comparison",
+      "chapter": "Count successful tasks",
+      "type": "comparison",
+      "heading": "Count successful tasks",
+      "subheading": "",
+      "narration": "Tier one qualifies transport and tool support. A successful connection tells you very little about the patch. In tier two, run the same tasks across models or teams and rank recorded outcomes. Divide total known cost, including failed attempts, by the number of successes. If no task passes, there's no meaningful cost per success. Leave missing prices unknown so an unpriced provider cannot win by default.",
+      "audioFile": "audio/31-graduate-colab-models-and-real-evals/04-comparison.mp3",
+      "durationSec": 28.224,
+      "durationInFrames": 871,
+      "visual": {
+        "columns": [
+          "Decision",
+          "Evidence"
+        ],
+        "rows": [
+          [
+            "Tier 1",
+            "eval qualify",
+            "Transport and tools"
+          ],
+          [
+            "Tier 2",
+            "eval run / rank",
+            "Cost per successful task"
+          ],
+          [
+            "Import",
+            "eval ingest-otel",
+            "OpenTelemetry spans"
+          ],
+          [
+            "Feedback",
+            "eval history",
+            "pro recommend"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "05-trust_boundary",
+      "chapter": "Where can the test run?",
+      "type": "trust_boundary",
+      "heading": "Where can the test run?",
+      "subheading": "",
+      "narration": "Kaggle offers a free-tier weekly GPU or TPU quota. Check readiness, estimate fit and build a notebook bundle. This external service has no trusted execution guarantee and its pricing source remains unknown\u2014never value it at zero dollars. NVIDIA NIM is for prototyping only, with roughly forty requests per minute and unknown trial pricing. It's excluded from automatic production defaults. Keep secrets, private keys and regulated data off Colab, Kaggle and NVIDIA NIM.",
+      "audioFile": "audio/31-graduate-colab-models-and-real-evals/05-trust_boundary.mp3",
+      "durationSec": 31.368,
+      "durationInFrames": 965,
+      "visual": {
+        "items": [
+          {
+            "title": "Kaggle",
+            "detail": "kaggle status / fit / bundle \u00b7 pricing_source: unknown",
+            "tone": "caution"
+          },
+          {
+            "title": "NVIDIA NIM",
+            "detail": "connect nim \u00b7 prototyping_only \u00b7 ~40 RPM",
+            "tone": "caution"
+          },
+          {
+            "title": "Trial pricing",
+            "detail": "unknown_rate_limited_trial",
+            "tone": "caution"
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Close the feedback loop",
+      "type": "outro",
+      "heading": "Close the feedback loop",
+      "subheading": "",
+      "narration": "Bring in OpenTelemetry spans to compare observed runs. For a Harbor export, the secret scan fails closed. Read the Google Cloud Storage disclosure before sharing a bundle and review its contents yourself. Inspect evaluation history and use pro recommend to bring measured outcomes back into selection. For our upload fix, register the local candidate only after it passes the held out test with the full retry requirement intact.",
+      "audioFile": "audio/31-graduate-colab-models-and-real-evals/06-outro.mp3",
+      "durationSec": 25.368,
+      "durationInFrames": 785,
+      "visual": {
+        "takeaways": [
+          "Check for prompt trimming",
+          "Scan before eval export-harbor",
+          "Use measured outcomes"
+        ],
+        "nextEpisode": "Continue with your own held-out suite",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC, NEAR AI, or other third-party providers."
+      }
+    }
+  ]
+}

@@ -103,3 +103,9 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 - **`drift check` exits `2` on critical drift** — Review `tee_downgrades`, `removed_models`, and `affected_profiles`, update affected profiles, then either refresh the baseline or restore your previous `catalog_baseline.json`.
 - **Refusing symlink sidecar/hooks path** — Point `--dir` to a real directory without symlink components.
 - **Advisory hook never blocks on timeout** — Expected behavior since Antigravity CLI `1.5.25` (hooks fail open); rely on `GatewayProxy` DLP and `--strict-dlp` for enforcement.
+
+## Related Video Episodes
+
+| Episode | Topic | Status |
+|---|---|---|
+| 29 | Build Validated Multi-Provider Teams & Automated Watchdogs | [Watch Ep 29](https://youtu.be/9UGwFL_NYG4) |

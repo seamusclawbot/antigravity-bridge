@@ -100,3 +100,9 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 - **`--delegation-receipt requires --out PATH`** — Pass `--out <path>` so the response streams atomically to disk while stdout stays receipt-only.
 - **Blocked with exit `2` before dispatch** — Layer A detected secret material in `--context-file` or the assembled prompt under `--strict-dlp`. Remove or redact the secret before retrying.
 - **`privacy validate` returns `INVALID` (exit `2`)** — Inspect `violations` for unexpected external routes or `--dlp off|warn` on external hops.
+
+## Related Video Episodes
+
+| Episode | Topic | Status |
+|---|---|---|
+| 28 | Inspect Every AI Data Hop & Delegate Privately | [Watch Ep 28](https://youtu.be/GfQfr6qDklw) |

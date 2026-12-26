@@ -1,0 +1,143 @@
+{
+  "episodeNumber": "30",
+  "title": "Go 100% Offline With Gemma 4, LiteRT-LM & Local Search",
+  "subtitle": "Keep a code search and a short voice memo on your machine.",
+  "seriesName": "Antigravity Bridge v2.4–v2.6",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "thumbnailText": "SEARCH CODE ENTIRELY OFFLINE",
+  "scenes": [
+    {
+      "id": "01-title",
+      "chapter": "Search without a connection",
+      "type": "title",
+      "heading": "Search without a connection",
+      "subheading": "Keep a code search and a short voice memo on your machine.",
+      "narration": "You're on a flight with a repository, a short voice memo and a bug in the upload queue. You want to find the retry logic without sending a question or source code to a hosted service. Before boarding, stage the weights and inference binaries and start your local servers. We'll keep generation, embeddings and retrieval on loopback and check one easy way audio can break that promise.",
+      "visual": {
+        "badge": "EPISODE 30",
+        "highlights": [
+          "Keep both search steps local",
+          "Check WAV duration",
+          "Purge derivative data"
+        ]
+      }
+    },
+    {
+      "id": "02-prompt_vs_tool",
+      "chapter": "Keep retrieval on loopback",
+      "type": "prompt_vs_tool",
+      "heading": "Keep retrieval on loopback",
+      "subheading": "",
+      "narration": "Index the source directory using the local backend. EmbeddingGemma 2 turns overlapping chunks into vectors and Bridge saves them in SQLite. A separate index per model keeps incompatible vectors apart. The scanner skips environment files, recognized keys and binaries. Review ordinary source files for embedded secrets yourself. Repeat the local backend and per model options on the query and disable reranking to avoid sending candidate code to another service.",
+      "visual": {
+        "prompt": "Find where we retry a failed upload.",
+        "automatedSteps": [
+          "search index src --backend local --per-model-index",
+          "search query 'retry' --dir src --backend local --per-model-index --no-rerank",
+          "Skip .env and recognized keys"
+        ]
+      }
+    },
+    {
+      "id": "03-terminal",
+      "chapter": "Check the hardware first",
+      "type": "terminal",
+      "heading": "Check the hardware first",
+      "subheading": "",
+      "narration": "How do you choose a runtime before the trip? Run local model silicon for an offline inventory of accelerators and inference binaries. Add JSON for a machine readable report. Look for Apple Silicon and its Neural Engine, NVIDIA TensorRT for RTX or Intel OpenVINO support for the neural processor. Detection is a starting point. Test a representative prompt with your intended context length while you can still adjust the setup.",
+      "visual": {
+        "command": "agy-bridge local-model silicon --json",
+        "lines": [
+          "Apple Silicon · ANE",
+          "NVIDIA · TensorRT-RTX",
+          "Intel · OpenVINO NPU"
+        ]
+      }
+    },
+    {
+      "id": "04-comparison",
+      "chapter": "Prepare weights in advance",
+      "type": "comparison",
+      "heading": "Prepare weights in advance",
+      "subheading": "",
+      "narration": "Choose the corresponding hardware target in Colab fit during preparation. Remember that Colab is an external, non-TEE service, so keep inputs public or sanitized. If you're shrinking a Hugging Face model or fine tuning one, the LiteRT option attempts an additional export alongside formats such as GGUF and MLX. Check that the artifact actually exists. Load compatible weights in a local LiteRT LM server and use connect litert. Finish any hosted work and downloads before switching to the offline workflow.",
+      "visual": {
+        "columns": [
+          "Preparation",
+          "Destination"
+        ],
+        "rows": [
+          [
+            "colab fit",
+            "--target apple-ane",
+            "Apple"
+          ],
+          [
+            "colab fit",
+            "--target nvidia-rtx-16",
+            "NVIDIA"
+          ],
+          [
+            "colab fit",
+            "--target intel-npu",
+            "Intel"
+          ],
+          [
+            "Local runtime",
+            "connect litert",
+            "LiteRT-LM"
+          ],
+          [
+            ".litertlm",
+            "colab shrink-hf / finetune-hf",
+            "--litertlm"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "05-trust_boundary",
+      "chapter": "Where does the memo go?",
+      "type": "trust_boundary",
+      "heading": "Where does the memo go?",
+      "subheading": "",
+      "narration": "For the memo, Gemma 4 local audio accepts at most thirty seconds per segment. The local audio budget helper reads WAV duration offline. Compressed audio may return an unknown duration, so convert and split it before local inference. Bridge transcribe sends audio to a remote, TEE-classified Whisper model—still evidence-only with overall unverified until upstream verification contracts publish. That's an option for longer recordings only when sending them off the device is approved.",
+      "visual": {
+        "items": [
+          {
+            "title": "Gemma 4",
+            "detail": "inspect_local_audio_budget() · WAV ≤ 30 s",
+            "tone": "benefit"
+          },
+          {
+            "title": "transcribe",
+            "detail": "TEE-classified · overall: unverified · openai/whisper-large-v3",
+            "tone": "caution"
+          },
+          {
+            "title": "Network",
+            "detail": "--allow-lan extends beyond localhost",
+            "tone": "caution"
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Retire the index too",
+      "type": "outro",
+      "heading": "Retire the index too",
+      "subheading": "",
+      "narration": "Loopback inference makes zero cloud calls and relies on a machine you operate without hardware attestation. Allowing LAN hosts expands that boundary. Keep remote Auto safety checks out of the offline session too. Finally, inspect search status. Even after deleting a source file, its text can survive in the database. Point purge at the same index and remove matching paths, age out stale chunks or delete the whole index.",
+      "visual": {
+        "takeaways": [
+          "search status --dir . (or --index FILE)",
+          "search purge --dir . (or --index FILE)",
+          "Choose --path-pattern, --older-than or --all"
+        ],
+        "nextEpisode": "31 · Graduate a local model",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC, NEAR AI, or other third-party providers."
+      }
+    }
+  ]
+}

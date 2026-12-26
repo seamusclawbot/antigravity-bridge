@@ -31,7 +31,12 @@
     "render:ep23": "remotion render Episode23 ../renders/ep23-quotas-and-hard-spend-limits.mp4 --codec=h264",
     "render:ep24": "remotion render Episode24 ../renders/ep24-clean-swarm-collaboration.mp4 --codec=h264",
     "render:ep25": "remotion render Episode25 ../renders/ep25-custom-multi-provider-team.mp4 --codec=h264",
-    "render:ep26": "remotion render Episode26 ../renders/ep26-lightweight-side-pane-ui.mp4 --codec=h264"
+    "render:ep26": "remotion render Episode26 ../renders/ep26-lightweight-side-pane-ui.mp4 --codec=h264",
+    "render:ep27": "remotion render Episode27 ../renders/ep27-mobile-spend-caps-and-grok.mp4 --codec=h264",
+    "render:ep28": "remotion render Episode28 ../renders/ep28-inspect-data-hops-and-private-delegation.mp4 --codec=h264",
+    "render:ep29": "remotion render Episode29 ../renders/ep29-validated-teams-and-automated-watchdogs.mp4 --codec=h264",
+    "render:ep30": "remotion render Episode30 ../renders/ep30-offline-gemma4-litert-and-local-search.mp4 --codec=h264",
+    "render:ep31": "remotion render Episode31 ../renders/ep31-graduate-colab-models-and-real-evals.mp4 --codec=h264"
   },
   "dependencies": {
     "react": "^18.3.1",

@@ -115,3 +115,9 @@ Antigravity Bridge (`agy-bridge`) is an independent, unofficial, MIT-licensed co
 - **Exit code `2` on `eval run`:** Check that `--sandbox-mode` is one of `disposable_tempdir`, `worktree_only`, or `external_harbor`, and that `--max-workers` is `1` whenever any candidate or team role uses `nim`.
 - **Exit code `2` on `eval export-harbor`:** Remove the flagged secret kind from the referenced task ID before re-running (the secret value itself is never echoed).
 - **Empty `eval rank` output:** Pass `--record-history` on `eval run` or `eval ingest-otel`, or pass `--include-prototyping` to inspect `prototyping_only` tiers such as `nim`.
+
+## Related Video Episodes
+
+| Episode | Topic | Status |
+|---|---|---|
+| 31 | Graduate Open Models From Hosted Colab to Local & Real Evals | [Watch Ep 31](https://youtu.be/_LYVEO-14q8) |

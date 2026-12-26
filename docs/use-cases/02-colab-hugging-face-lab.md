@@ -197,3 +197,4 @@ See the [shrinking guide](../LLM_SHRINKING_GUIDE.md) for artifact selection.
 | 18 | Shrinking for Mac and edge computers | [Watch Ep 18](https://youtu.be/xgPVgNgP9FM) |
 | 19 | LoRA with sanitized data | [Watch Ep 19](https://youtu.be/LY5-RQmBxCs) |
 | 20 | Colab GPUs for AI, PyTorch and scientific computing | [Watch Ep 20](https://youtu.be/uEIpLA0_4U8) |
+| 31 | Graduate Open Models From Hosted Colab to Local & Real Evals | [Watch Ep 31](https://youtu.be/_LYVEO-14q8) |

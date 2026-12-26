@@ -23,19 +23,22 @@ LAUNCH_POSTS_PATH = REPO_ROOT / "docs" / "youtube-series" / "LAUNCH_POSTS.md"
 
 UC_EPISODES: dict[str, list[str]] = {
     "UC01": ["02", "03", "04", "05"],
-    "UC02": ["16", "17", "18", "19", "20"],
+    "UC02": ["16", "17", "18", "19", "20", "31"],
     "UC03": ["06"],
     "UC04": ["07"],
     "UC05": ["08"],
-    "UC06": ["09"],
+    "UC06": ["09", "30"],
     "UC07": ["12", "13"],
-    "UC08": ["14"],
-    "UC09": ["10", "11"],
-    "UC10": ["15", "23"],
+    "UC08": ["14", "30"],
+    "UC09": ["10", "11", "27"],
+    "UC10": ["15", "23", "27"],
     "UC11": ["01", "22"],
     "UC12": ["21"],
     "UC13": ["24", "25"],
-    "UC14": ["26"],
+    "UC14": ["26", "27"],
+    "UC16": ["28"],
+    "UC17": ["29"],
+    "UC18": ["31"],
 }
 
 
@@ -112,7 +115,8 @@ def sync_matrix(playlist_url: str, episodes: dict[str, str], dry_run: bool) -> b
             raise RuntimeError(f"Failed to match {uc_id} row in {MATRIX_PATH.relative_to(REPO_ROOT)}")
 
     if _is_real_url(playlist_url, kind="playlist"):
-        pl_line = f"> **YouTube Series Playlist:** [Complete 27-Episode Walkthrough]({playlist_url})<br>\n"
+        ep_count = sum(1 for v in episodes.values() if _is_real_url(v, kind="video"))
+        pl_line = f"> **YouTube Series Playlist:** [Complete {ep_count}-Episode Walkthrough]({playlist_url})<br>\n"
         if "YouTube Series Playlist:" in new:
             new = re.sub(
                 r"^> \*\*YouTube Series Playlist:\*\* .*?\n",
@@ -136,12 +140,15 @@ def sync_matrix(playlist_url: str, episodes: dict[str, str], dry_run: bool) -> b
     return False
 
 
-def sync_top_docs(playlist_url: str, ep00_url: str, dry_run: bool) -> None:
+def sync_top_docs(playlist_url: str, ep00_url: str, episodes: dict[str, str], dry_run: bool) -> None:
     if not _is_real_url(playlist_url):
         return
+    live_eps = sorted(k for k, v in episodes.items() if _is_real_url(v, kind="video"))
+    ep_count = len(live_eps)
+    last_ep = live_eps[-1] if live_eps else "26"
     # README.md Documentation table (idempotent: replace existing row or insert before matrix row)
     readme_orig = README_PATH.read_text(encoding="utf-8")
-    row = f"| [📺 27-Episode YouTube Series]({playlist_url}) | 2–3 minute prompt-first walkthroughs for all 14 Use Cases (`Ep 00`–`Ep 26`) |\n"
+    row = f"| [📺 {ep_count}-Episode YouTube Series]({playlist_url}) | 2–3 minute prompt-first walkthroughs for all 17 Use Cases (`Ep 00`–`Ep {last_ep}`) |\n"
     readme_row_re = re.compile(
         r"^\| \[📺 \d+-Episode YouTube Series\]\([^)]+\) \|[^\n]*\n",
         re.MULTILINE,
@@ -161,7 +168,7 @@ def sync_top_docs(playlist_url: str, ep00_url: str, dry_run: bool) -> None:
 
     # UserGuide.md companion docs line (idempotent: update existing link or plain text)
     ug_orig = USER_GUIDE_PATH.read_text(encoding="utf-8")
-    target_ug = f"the [27-episode YouTube walkthrough series]({playlist_url})."
+    target_ug = f"the [{ep_count}-episode YouTube walkthrough series]({playlist_url})."
     ug_link_re = re.compile(r"the \[\d+-episode YouTube walkthrough series\]\([^)]+\)(?: \(Ep 00–25 available, Ep 26 Planned\))?\.")
     if ug_link_re.search(ug_orig):
         ug_new = ug_link_re.sub(lambda _m: target_ug, ug_orig, count=1)
@@ -201,7 +208,7 @@ def main() -> int:
 
     sync_use_case_files(episodes, args.dry_run)
     sync_matrix(playlist_url, episodes, args.dry_run)
-    sync_top_docs(playlist_url, episodes.get("00", ""), args.dry_run)
+    sync_top_docs(playlist_url, episodes.get("00", ""), episodes, args.dry_run)
     print("Done." + (" (dry-run)" if args.dry_run else ""))
     return 0
 
