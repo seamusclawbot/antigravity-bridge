@@ -4,6 +4,35 @@ All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-25 (Draft)
+
+> *Draft release notes accumulated on branch `v2.5` (includes `v2.4` Phases 0–2 foundations). `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*
+
+### Added
+
+- **Enterprise Gateway Tools & Model Catalog Cleanup (`v2.5` Phase 1):**
+  - Added `agy-bridge gateway {inspect,generate,validate,capabilities}` (`src/agy_bridge/core/gateway.py`) for Enterprise Gateway `admin_settings.json` fragment generation and surface constraint diagnostics (`--hub`, ACP).
+  - Added opt-in `?format=antigravity` query support in `GatewayProxy` and replaced retired `openai/gpt-5-nano` with `openai/gpt-5.4-nano`.
+- **Offline Data-Flow Inspector & `UC16` Delegation Receipts (`v2.5` Phase 2):**
+  - Added `agy-bridge privacy {explain,simulate,validate}` (`src/agy_bridge/core/dataflow.py`) with zero secret echo, fresh-context delegation flags on `pro exec`, and path-free SHA-256 `UC16` delegation receipts (`docs/use-cases/16-privacy-preserving-delegation.md`).
+- **Direct Gemini Peer & Live CLI `statusLine` (`v2.5` Phase 3):**
+  - Added `connect gemini` and `profiles/gemini.json` (external non-TEE, unknown pricing) onto the shared provider descriptor registry.
+  - Added zero-network `agy-bridge statusline` (`src/agy_bridge/workflows/statusline.py`) with `--snippet` output.
+- **Model Drift, Deterministic Watchdogs & Desktop-App Sidecars (`v2.5` Phase 4):**
+  - Added `agy-bridge drift {snapshot,check}` (`src/agy_bridge/core/drift.py`) and observed-model aliasing checks in `GatewayProxy` debug logs.
+  - Added `agy-bridge watchdog {digest,leases,council-audit}` (`src/agy_bridge/workflows/watchdog.py`) and `agy-bridge sidecar {list,install,uninstall,hooks-template}` (`src/agy_bridge/peers/sidecars.py`), plus playbook `17` (`docs/use-cases/17-scheduled-watchdogs-and-model-drift.md`).
+- **MCP Hygiene, Inline Cards, `debug-hypotheses` & `Bridge Council` Marketplace (`v2.5` Phase 5):**
+  - Added audited MCP `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) to every tool across base, swarm, and UI surfaces.
+  - Added Workspace Trust guard (`--untrusted-workspace` / `AGY_WORKSPACE_TRUSTED=false`) blocking git diff execution and outside-cwd paths in `council_review`.
+  - Added `--template review|debug-hypotheses` to `council`, `diff-review`, and MCP `council_review` for ranked root-cause hypothesis generation with falsifying experiments.
+  - Added inline interactive MCP App cards (`ui://agy-bridge/council-card.html`, `ui://agy-bridge/privacy-card.html`) with exact SHA-256 CSP headers, sanitized `structuredContent`, and explicit **Attach** (`updateModelContext`) only — exposed solely when `--enable-ui` is active.
+  - Added `agy-bridge marketplace {build-council,validate}` (`src/agy_bridge/peers/marketplace.py`) generating the self-contained `bridge-council` Marketplace plugin (validated cleanly with `agy plugin validate --strict`, using server key `council` to stay within the 64-character tool-name limit).
+  - Expanded `.github/workflows/ci.yml` (`test` Marketplace validation + `dist-test` 3-resource checks) and `tests/test_use_case_matrix_coverage.py`.
+
+### Included Foundations (`v2.4` Phases 0–2)
+
+- `SpendFuse` parity, router ledger cost attribution, CLI `--` separator grammar, canonical trust & compiled execution plans, mobile fallback summary, MCP server-side auth guards, shared provider descriptor registry, capability-aware model discovery, `connect grok`, TTFT telemetry, and Dec 18 TEE allowlist checks.
+
 ## [2.3.0] - 2026-12-21
 
 ### Added

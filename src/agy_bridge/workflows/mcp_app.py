@@ -25,14 +25,51 @@ from .council import COUNCIL_PRESETS, is_model_tee, resolve_council_panel
 from .mcp_server import _load_offline_catalog, _resolve_gateway, _resolve_optional_api_key
 
 UI_RESOURCE_URI = "ui://agy-bridge/assistant.html"
+COUNCIL_CARD_URI = "ui://agy-bridge/council-card.html"
+PRIVACY_CARD_URI = "ui://agy-bridge/privacy-card.html"
 UI_RESOURCE_MIME = "text/html;profile=mcp-app"
 MAX_UI_HTML_BYTES = 10 * 1024 * 1024
+UI_RESOURCES: dict[str, tuple[str, str, str]] = {
+    UI_RESOURCE_URI: (
+        "assistant.html",
+        "Antigravity Bridge Assistant",
+        "Team, Usage and Checks",
+    ),
+    COUNCIL_CARD_URI: (
+        "council-card.html",
+        "Antigravity Bridge Council Card",
+        "Interactive Consensus vs. Unique Catches review card",
+    ),
+    PRIVACY_CARD_URI: (
+        "privacy-card.html",
+        "Antigravity Bridge Privacy Card",
+        "Sanitized two-layer DLP redaction preview card",
+    ),
+}
 UI_APP_TOOL_META = {"ui": {"visibility": ["app"]}}
 UI_ENTRYPOINT_TOOL_META = {
     "ui": {"resourceUri": UI_RESOURCE_URI},
     "com.google.antigravity/ui": {"entrypoints": [
         {"type": "aux_pane", "title": "Antigravity Bridge", "hideFloatingComposer": True}
     ]},
+}
+_LOCAL_RO_ANNOTATIONS = {
+    "readOnlyHint": True,
+    "destructiveHint": False,
+    "idempotentHint": True,
+    "openWorldHint": False,
+}
+_NET_RO_ANNOTATIONS = {
+    "readOnlyHint": True,
+    "destructiveHint": False,
+    "idempotentHint": True,
+    "openWorldHint": True,
+}
+_LOCAL_RW_ANNOTATIONS = {
+    "readOnlyHint": False,
+    "destructiveHint": False,
+    "idempotentHint": True,
+    "openWorldHint": False,
 }
 NOTE = "Budget is an advisory target, not a guaranteed proxy spend cap."
 OPEN = "open_agy_bridge_assistant"
@@ -42,28 +79,38 @@ class UIHtmlError(ValueError):
     """Static bundle validation messages safe to return to the client."""
 
 
-def load_ui_html(override_path: str | None = None) -> str:
-    override = override_path or os.environ.get("AGY_BRIDGE_UI_HTML")
-    source = Path(override) if override else resources.files("agy_bridge.resources").joinpath("assistant.html")
+def load_ui_resource_html(uri: str, override_path: str | None = None) -> str:
+    """Load a packaged MCP App HTML resource (with symlink and 10 MiB safety checks)."""
+    entry = UI_RESOURCES.get(uri)
+    if entry is None:
+        raise KeyError(f"Unknown UI resource: {uri}")
+    filename = entry[0]
+    label = "Assistant HTML" if uri == UI_RESOURCE_URI else f"UI resource {filename}"
+    override = (override_path or os.environ.get("AGY_BRIDGE_UI_HTML")) if uri == UI_RESOURCE_URI else None
+    source = Path(override) if override else resources.files("agy_bridge.resources").joinpath(filename)
     try:
         if isinstance(source, Path):
             if source.is_symlink():
-                raise UIHtmlError("Assistant HTML must be a regular non-symlink file")
+                raise UIHtmlError(f"{label} must be a regular non-symlink file")
             size = source.stat().st_size
             if not source.is_file():
-                raise UIHtmlError("Assistant HTML must be a regular non-symlink file")
+                raise UIHtmlError(f"{label} must be a regular non-symlink file")
             if size > MAX_UI_HTML_BYTES:
-                raise UIHtmlError("Assistant HTML exceeds 10 MiB")
+                raise UIHtmlError(f"{label} exceeds 10 MiB")
         with source.open("rb") as stream:
             data = stream.read(MAX_UI_HTML_BYTES + 1)
     except FileNotFoundError as exc:
-        raise FileNotFoundError("Missing assistant.html bundle. Build UI or use --ui-html.") from exc
+        raise FileNotFoundError(f"Missing {filename} bundle. Build UI or use --ui-html.") from exc
     if len(data) > MAX_UI_HTML_BYTES:
-        raise UIHtmlError("Assistant HTML exceeds 10 MiB")
+        raise UIHtmlError(f"{label} exceeds 10 MiB")
     html = data.decode("utf-8")
     if not html.strip():
-        raise UIHtmlError("Assistant HTML is empty")
+        raise UIHtmlError(f"{label} is empty")
     return html
+
+
+def load_ui_html(override_path: str | None = None) -> str:
+    return load_ui_resource_html(UI_RESOURCE_URI, override_path=override_path)
 
 
 def _enum(*choices):
@@ -78,25 +125,34 @@ TEAM = dict(mode=_enum("swarm", "council"), preset=STRING,
             dlp_mode=_enum(*DLP_MODES), budget_target_usd=BUDGET)
 
 
-def _tool(name, description, fields, required=()):
+def _tool(name, description, fields, required=(), *, annotations=None):
     schema = dict(type="object", properties=fields, required=list(required), additionalProperties=False)
     return dict(name=name, description=description, inputSchema=schema,
+                annotations=dict(annotations or _LOCAL_RO_ANNOTATIONS),
                 _meta=UI_ENTRYPOINT_TOOL_META if name == OPEN else UI_APP_TOOL_META)
 
 
 UI_TOOL_DEFS = [
-    _tool(OPEN, "Open Antigravity Bridge Assistant", dict(tab=_enum("team", "usage", "checks"))),
-    _tool("ui_team_state", "Read cached models and defaults", dict(mode=TEAM["mode"], search=STRING)),
-    _tool("ui_team_validate", "Validate team policy", TEAM, ["mode"]),
+    _tool(OPEN, "Open Antigravity Bridge Assistant", dict(tab=_enum("team", "usage", "checks")),
+          annotations=_LOCAL_RO_ANNOTATIONS),
+    _tool("ui_team_state", "Read cached models and defaults", dict(mode=TEAM["mode"], search=STRING),
+          annotations=_LOCAL_RO_ANNOTATIONS),
+    _tool("ui_team_validate", "Validate team policy", TEAM, ["mode"],
+          annotations=_LOCAL_RO_ANNOTATIONS),
     _tool("ui_team_save", "Save validated defaults",
-          dict(TEAM, expected_revision=dict(type="integer", minimum=0)), ["mode", "expected_revision"]),
+          dict(TEAM, expected_revision=dict(type="integer", minimum=0)), ["mode", "expected_revision"],
+          annotations=_LOCAL_RW_ANNOTATIONS),
     _tool("ui_usage_summary", "Summarize local ledger",
-          dict(window=_enum("24h", "7d", "30d"), group_by=_enum("peer", "model"), budget_target_usd=BUDGET)),
-    _tool("ui_quota_refresh", "Probe provider quotas", dict(timeout=dict(type="number"), check_local=BOOL)),
+          dict(window=_enum("24h", "7d", "30d"), group_by=_enum("peer", "model"), budget_target_usd=BUDGET),
+          annotations=_LOCAL_RO_ANNOTATIONS),
+    _tool("ui_quota_refresh", "Probe provider quotas", dict(timeout=dict(type="number"), check_local=BOOL),
+          annotations=_NET_RO_ANNOTATIONS),
     _tool("ui_readiness", "Check local readiness",
-          {k: TEAM[k] for k in ("mode", "panel", "tee_only", "dlp_mode")}),
+          {k: TEAM[k] for k in ("mode", "panel", "tee_only", "dlp_mode")},
+          annotations=_LOCAL_RO_ANNOTATIONS),
     _tool("ui_attestation_check", "Check trusted gateway evidence",
-          dict(model=STRING, provider=STRING, verify_crypto=BOOL, gateway=STRING)),
+          dict(model=STRING, provider=STRING, verify_crypto=BOOL, gateway=STRING),
+          annotations=_NET_RO_ANNOTATIONS),
 ]
 
 

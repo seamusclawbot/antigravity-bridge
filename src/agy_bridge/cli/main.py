@@ -61,7 +61,7 @@ from agy_bridge.core.launchers import (
 )
 from agy_bridge.core.ledger import cmd_ledger, cmd_pro_ledger, get_ledger_health
 from agy_bridge.core.quota import DEFAULT_QUOTA_TIMEOUT, cmd_quota
-from agy_bridge.workflows.council import COUNCIL_PRESETS, cmd_council, cmd_diff_review
+from agy_bridge.workflows.council import COUNCIL_PRESETS, COUNCIL_TEMPLATES, cmd_council, cmd_diff_review
 from agy_bridge.workflows.mcp_server import cmd_mcp_serve
 from agy_bridge.workflows.search import DEFAULT_EMBED_MODEL, DEFAULT_RERANK_MODEL, cmd_search
 from agy_bridge.workflows.transcribe import DEFAULT_TRANSCRIBE_MODEL, cmd_transcribe
@@ -1798,6 +1798,8 @@ def main(argv=None) -> int:
     def _add_council_flags(p):
         p.add_argument("--preset", choices=sorted(COUNCIL_PRESETS), default="frontier",
                        help="built-in review panel preset (default: frontier)")
+        p.add_argument("--template", choices=COUNCIL_TEMPLATES, default="review",
+                       help="review template: review (default) or debug-hypotheses")
         p.add_argument("--models", metavar="M1,M2,...", help="comma-separated override of 2-4 model IDs")
         p.add_argument("--tee-only", action="store_true", help="enforce 100%% hardware-TEE panel membership")
         p.add_argument("--files", nargs="+", metavar="PATH", help="include file contents in the review input")
@@ -1850,6 +1852,8 @@ def main(argv=None) -> int:
     p_mcp.add_argument("--print-config", dest="print_config", action="store_true", help="print ready-to-paste mcpServers JSON snippet and exit")
     p_mcp.add_argument("--enable-ui", action="store_true", help="enable Assistant MCP App")
     p_mcp.add_argument("--ui-html", help="override Assistant HTML resource")
+    p_mcp.add_argument("--untrusted-workspace", dest="untrusted_workspace", action="store_true",
+                       help="block git diff execution and outside-cwd paths in council_review")
     p_mcp.set_defaults(func=cmd_mcp_serve)
 
     p_vision = sub.add_parser(
@@ -3085,6 +3089,36 @@ def main(argv=None) -> int:
     p_sc_hooks.add_argument("--json", dest="json_out", action="store_true", help="emit template as JSON")
     p_sc_hooks.set_defaults(func=cmd_sidecar)
 
+    from agy_bridge.peers.marketplace import cmd_marketplace
+
+    p_mkt = sub.add_parser(
+        "marketplace",
+        parents=[common],
+        help="package and validate self-contained Antigravity Marketplace plugin bundles",
+    )
+    mkt_sub = p_mkt.add_subparsers(dest="marketplace_command")
+
+    p_mkt_build = mkt_sub.add_parser(
+        "build-council",
+        parents=[common],
+        help="generate the self-contained Bridge Council Marketplace plugin bundle",
+    )
+    p_mkt_build.add_argument("--out", required=True, help="output plugin directory")
+    p_mkt_build.add_argument("--force", action="store_true", help="overwrite existing plugin files")
+    p_mkt_build.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview without writing files")
+    p_mkt_build.add_argument("--json", dest="json_out", action="store_true", help="emit build summary as JSON")
+    p_mkt_build.set_defaults(func=cmd_marketplace)
+
+    p_mkt_val = mkt_sub.add_parser(
+        "validate",
+        parents=[common],
+        help="validate a Marketplace plugin directory (stdlib + optional agy plugin validate --strict)",
+    )
+    p_mkt_val.add_argument("--dir", required=True, help="plugin directory to validate")
+    p_mkt_val.add_argument("--no-agy-cli", dest="no_agy_cli", action="store_true", help="skip invoking external `agy plugin validate`")
+    p_mkt_val.add_argument("--json", dest="json_out", action="store_true", help="emit validation report as JSON")
+    p_mkt_val.set_defaults(func=cmd_marketplace)
+
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     run_passthrough_after_sep = None
     if raw_argv and raw_argv[0] == "run" and "--" in raw_argv:
@@ -3151,6 +3185,10 @@ def main(argv=None) -> int:
 
     if getattr(args, "command", None) == "sidecar" and not getattr(args, "sidecar_command", None):
         p_sidecar.print_help()
+        return 0
+
+    if getattr(args, "command", None) == "marketplace" and not getattr(args, "marketplace_command", None):
+        p_mkt.print_help()
         return 0
 
     # `--strict` is honoured inside _build, which returns non-zero on overflow.

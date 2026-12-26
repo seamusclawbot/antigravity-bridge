@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-63iA6AYkyKngmnL6n84R5tyBZDxZi3pHjsB2vJXD/VU='; style-src 'sha256-qeX7hCX/bVLUKO/Yvv56LKW615yAThu4v813yWTiRl4='">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bridge Council Review Card</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #18181b;
+  --muted: #52525b;
+  --border: #e4e4e7;
+  --surface: #f4f4f5;
+  --accent: #2563eb;
+  --accent-fg: #ffffff;
+  --critical: #dc2626;
+  --high: #ea580c;
+  --medium: #ca8a04;
+  --low: #0284c7;
+  --info: #64748b;
+}
+html[data-theme="dark"] {
+  --bg: #18181b;
+  --fg: #f4f4f5;
+  --muted: #a1a1aa;
+  --border: #27272a;
+  --surface: #202024;
+  --accent: #3b82f6;
+  --accent-fg: #ffffff;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 12px;
+  font: 13px/1.45 system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+}
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.title { font-size: 14px; font-weight: 600; margin: 0; }
+.meta { font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; }
+.badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  text-transform: uppercase;
+}
+.badge.sev-critical { color: var(--critical); border-color: var(--critical); }
+.badge.sev-high { color: var(--high); border-color: var(--high); }
+.badge.sev-medium { color: var(--medium); border-color: var(--medium); }
+.badge.sev-low { color: var(--low); border-color: var(--low); }
+.badge.sev-info { color: var(--info); border-color: var(--info); }
+.section { margin-top: 10px; }
+.section h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 6px; }
+.item {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px;
+  margin-bottom: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.item input[type="checkbox"] { margin-top: 2px; flex-shrink: 0; }
+.item-body { min-width: 0; flex: 1; }
+.item-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 600; }
+.item-loc { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; }
+.item-desc { margin: 4px 0 0; font-size: 12px; }
+.item-rec { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.empty { font-size: 12px; color: var(--muted); font-style: italic; margin: 4px 0; }
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+button {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: 12px/1.2 system-ui, -apple-system, sans-serif;
+  font-weight: 600;
+  cursor: pointer;
+}
+button.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.status { font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+  <div class="header">
+    <h1 class="title">Bridge Council Review</h1>
+    <span id="template-badge" class="badge">review</span>
+  </div>
+  <div id="meta" class="meta">Waiting for council results...</div>
+  <div id="sections"></div>
+  <div class="actions">
+    <button id="attach-btn" class="primary" type="button" disabled>Attach selected findings</button>
+    <button id="clear-btn" type="button" disabled>Clear</button>
+    <span id="status" class="status" role="status" aria-live="polite"></span>
+  </div>
+<script>
+(() => {
+  const PROTO_VER = "2025-06-18";
+  let nextId = 1;
+  let canAttach = false;
+  let currentReport = null;
+  const checkboxes = [];
+
+  const el = (id) => document.getElementById(id);
+  const make = (tag, text, cls) => {
+    const n = document.createElement(tag);
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    if (cls) n.className = cls;
+    return n;
+  };
+  const post = (packet) => {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(Object.assign({ jsonrpc: "2.0" }, packet), "*");
+    }
+  };
+  const setStatus = (msg) => { el("status").textContent = msg; };
+
+  function updateButtons() {
+    const anyChecked = checkboxes.some((c) => c.box.checked);
+    el("attach-btn").disabled = !(canAttach && currentReport && anyChecked);
+    el("clear-btn").disabled = !canAttach;
+    if (!canAttach && currentReport) {
+      setStatus("Host does not support manual context attachment.");
+    }
+  }
+
+  function renderFindingSection(container, heading, items, groupName, defaultChecked) {
+    const sec = make("div", "", "section");
+    sec.appendChild(make("h2", heading + " (" + items.length + ")"));
+    if (!items.length) {
+      sec.appendChild(make("p", "None reported.", "empty"));
+      container.appendChild(sec);
+      return;
+    }
+    items.forEach((item, idx) => {
+      const row = make("label", "", "item");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = defaultChecked;
+      box.addEventListener("change", updateButtons);
+      checkboxes.push({ box, group: groupName, item, index: idx });
+
+      const body = make("div", "", "item-body");
+      const head = make("div", "", "item-head");
+      const sev = String(item.severity || "medium").toLowerCase();
+      head.appendChild(make("span", sev, "badge sev-" + sev));
+      head.appendChild(make("span", item.title || "Untitled finding"));
+      body.appendChild(head);
+
+      const agreed = Array.isArray(item.agreed_by) ? item.agreed_by.join(", ") : "";
+      const locText = (item.location || "general") + (agreed ? " · " + agreed : "");
+      body.appendChild(make("div", locText, "item-loc"));
+      if (item.description) body.appendChild(make("p", item.description, "item-desc"));
+      if (item.recommendation) body.appendChild(make("p", "Fix: " + item.recommendation, "item-rec"));
+
+      row.appendChild(box);
+      row.appendChild(body);
+      sec.appendChild(row);
+    });
+    container.appendChild(sec);
+  }
+
+  function renderReport(report) {
+    currentReport = report;
+    checkboxes.length = 0;
+    const sections = el("sections");
+    while (sections.firstChild) sections.removeChild(sections.firstChild);
+
+    el("template-badge").textContent = String(report.template || "review");
+    const panel = Array.isArray(report.panel) ? report.panel : [];
+    const succ = Number(report.succeeded || 0);
+    const priv = report.privacy || {};
+    const metaText = [
+      "Panel: " + succ + "/" + panel.length + " succeeded",
+      priv.has_non_tee ? ("DLP: " + String(priv.dlp_mode || "warn") + " (hits=" + Number(priv.dlp_hits || 0) + ")") : "TEE panel",
+    ].join(" · ");
+    el("meta").textContent = metaText;
+
+    const consensus = Array.isArray(report.consensus_issues) ? report.consensus_issues : [];
+    const unique = Array.isArray(report.unique_catches) ? report.unique_catches : [];
+    renderFindingSection(sections, "Consensus Issues", consensus, "consensus", true);
+    renderFindingSection(sections, "Unique Catches", unique, "unique", false);
+    setStatus("");
+    updateButtons();
+  }
+
+  el("attach-btn").addEventListener("click", () => {
+    if (!canAttach || !currentReport) return;
+    const selected = checkboxes
+      .filter((c) => c.box.checked)
+      .map((c) => ({
+        group: c.group,
+        severity: c.item.severity || "medium",
+        title: c.item.title || "",
+        location: c.item.location || "general",
+        description: c.item.description || "",
+        recommendation: c.item.recommendation || "",
+        agreed_by: Array.isArray(c.item.agreed_by) ? c.item.agreed_by : [],
+      }));
+    if (!selected.length) return;
+    const payload = {
+      template: String(currentReport.template || "review"),
+      selected_count: selected.length,
+      findings: selected,
+    };
+    post({
+      id: nextId++,
+      method: "ui/update-model-context",
+      params: {
+        content: [{
+          type: "text",
+          text: JSON.stringify(payload, null, 2),
+          _meta: { "com.google.antigravity/ui": { label: "Council · " + selected.length + " selected" } },
+        }],
+      },
+    });
+    setStatus("Attached " + selected.length + " finding(s) to model context.");
+  });
+
+  el("clear-btn").addEventListener("click", () => {
+    if (!canAttach) return;
+    post({ id: nextId++, method: "ui/update-model-context", params: { content: [] } });
+    setStatus("Cleared attached findings.");
+  });
+
+  window.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || data.jsonrpc !== "2.0") return;
+    if (data.result && data.result.hostCapabilities) {
+      canAttach = Boolean(data.result.hostCapabilities.updateModelContext);
+      const ctx = data.result.hostContext;
+      if (ctx && ctx.theme) document.documentElement.dataset.theme = String(ctx.theme);
+      post({ method: "ui/notifications/initialized", params: {} });
+      updateButtons();
+      return;
+    }
+    if (data.method === "ui/notifications/host-context-changed" && data.params && data.params.theme) {
+      document.documentElement.dataset.theme = String(data.params.theme);
+      return;
+    }
+    if (data.method === "ui/notifications/tool-result" && data.params) {
+      const sc = data.params.structuredContent;
+      if (sc && typeof sc === "object") renderReport(sc);
+    }
+  });
+
+  post({
+    id: nextId++,
+    method: "ui/initialize",
+    params: {
+      protocolVersion: PROTO_VER,
+      appInfo: { name: "Bridge Council Card", version: "1.0.0" },
+      appCapabilities: {},
+    },
+  });
+})();
+</script>
+</body>
+</html>

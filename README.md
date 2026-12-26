@@ -80,11 +80,12 @@ export NEAR_AI_KEY="sk-..."
 | **Keep Gemini as main agent + add NEAR AI specialist subagents** *(Method 2)* | `agy-bridge pro setup` then open a new `agy` / IDE chat |
 | **Connect any local/cloud provider preset** (`ollama`, `mlx`, `openrouter`, `openai`, `anthropic`, `grok`, `gemini`) | `agy-bridge connect ollama` *(or `connect gemini --dlp redact`)* |
 | **Live CLI `statusLine` widget** *(zero-network context %, quota, trust, spend, Colab leases)* | `agy-bridge statusline --snippet` |
-| **Run multi-model adversarial review** (`frontier`, `tee-security`, `fast`) | `agy-bridge diff-review --staged` |
+| **Run multi-model adversarial review** (`frontier`, `tee-security`, `fast`, `--template debug-hypotheses`) | `agy-bridge diff-review --staged` |
+| **Package & validate `Bridge Council` Marketplace plugin** | `agy-bridge marketplace build-council --out ./dist/bridge-council` |
 | **Refresh floating `latest:*` frontier selectors** | `agy-bridge refresh-frontiers` |
 | **Private TEE vision / semantic search / voice transcription** | `agy-bridge vision`, `agy-bridge search`, `agy-bridge transcribe` |
 | **Unified cross-peer spend & local-savings ledger** | `agy-bridge ledger --by-peer --since 30d` |
-| **Expose TEE preflight, `privacy_filter`, and `council_review` via stdio MCP** | `agy-bridge mcp-serve` *(or `--print-config`)* |
+| **Expose TEE preflight, `privacy_filter`, and `council_review` via stdio MCP** | `agy-bridge mcp-serve` *(add `--enable-ui` for inline cards, `--untrusted-workspace` to block git diff)* |
 
 ---
 

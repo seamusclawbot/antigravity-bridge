@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+UXpHPq+TALafCu6gTxGiMS/v9HN6d6PLUnH7lXTdGI='; style-src 'sha256-mATOeEgwuwHMTw7STeG13/2LIbF12Z0MnLGDyBd/M28='">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bridge Privacy Filter Card</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #18181b;
+  --muted: #52525b;
+  --border: #e4e4e7;
+  --surface: #f4f4f5;
+  --accent: #2563eb;
+  --accent-fg: #ffffff;
+  --ok: #15803d;
+  --warn: #b45309;
+  --block: #b91c1c;
+}
+html[data-theme="dark"] {
+  --bg: #18181b;
+  --fg: #f4f4f5;
+  --muted: #a1a1aa;
+  --border: #27272a;
+  --surface: #202024;
+  --accent: #3b82f6;
+  --accent-fg: #ffffff;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --block: #f87171;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 12px;
+  font: 13px/1.45 system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+}
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.title { font-size: 14px; font-weight: 600; margin: 0; }
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  text-transform: uppercase;
+}
+.badge.ok { color: var(--ok); border-color: var(--ok); }
+.badge.warn { color: var(--warn); border-color: var(--warn); }
+.badge.block { color: var(--block); border-color: var(--block); }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.stat {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.stat-label { font-size: 11px; color: var(--muted); }
+.stat-value { font-size: 13px; font-weight: 600; margin-top: 2px; }
+.kinds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.preview-box {
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  font: 12px/1.4 ui-monospace, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow: auto;
+}
+.note { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+button {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: 12px/1.2 system-ui, -apple-system, sans-serif;
+  font-weight: 600;
+  cursor: pointer;
+}
+button.primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.status { font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+  <div class="header">
+    <h1 class="title">Bridge Privacy Filter</h1>
+    <span id="action-badge" class="badge">waiting</span>
+  </div>
+  <div id="stats" class="grid"></div>
+  <div id="kinds" class="kinds"></div>
+  <div id="preview-area"></div>
+  <div class="actions">
+    <button id="attach-btn" class="primary" type="button" disabled>Attach sanitized summary</button>
+    <button id="clear-btn" type="button" disabled>Clear</button>
+    <span id="status" class="status" role="status" aria-live="polite"></span>
+  </div>
+<script>
+(() => {
+  const PROTO_VER = "2025-06-18";
+  let nextId = 1;
+  let canAttach = false;
+  let currentSummary = null;
+
+  const el = (id) => document.getElementById(id);
+  const make = (tag, text, cls) => {
+    const n = document.createElement(tag);
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    if (cls) n.className = cls;
+    return n;
+  };
+  const post = (packet) => {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(Object.assign({ jsonrpc: "2.0" }, packet), "*");
+    }
+  };
+  const setStatus = (msg) => { el("status").textContent = msg; };
+
+  function updateButtons() {
+    el("attach-btn").disabled = !(canAttach && currentSummary);
+    el("clear-btn").disabled = !canAttach;
+    if (!canAttach && currentSummary) {
+      setStatus("Host does not support manual context attachment.");
+    }
+  }
+
+  function addStat(container, label, value) {
+    const box = make("div", "", "stat");
+    box.appendChild(make("div", label, "stat-label"));
+    box.appendChild(make("div", value, "stat-value"));
+    container.appendChild(box);
+  }
+
+  function renderResult(sc) {
+    currentSummary = sc;
+    const stats = el("stats");
+    const kinds = el("kinds");
+    const preview = el("preview-area");
+    while (stats.firstChild) stats.removeChild(stats.firstChild);
+    while (kinds.firstChild) kinds.removeChild(kinds.firstChild);
+    while (preview.firstChild) preview.removeChild(preview.firstChild);
+
+    const action = String(sc.action || (sc.blocked ? "block" : (sc.safe ? "allow" : "warn")));
+    const badge = el("action-badge");
+    badge.textContent = action;
+    badge.className = "badge " + (action === "block" ? "block" : (sc.safe ? "ok" : "warn"));
+
+    addStat(stats, "Mode", String(sc.mode || "warn"));
+    addStat(stats, "Findings", String(Number(sc.local_findings_count || 0)));
+    addStat(stats, "Input chars", String(Number(sc.input_length || 0)));
+    if (sc.tee_classifier && sc.tee_classifier.checked) {
+      addStat(stats, "TEE classifier", sc.tee_classifier.flagged ? "Flagged" : "Clear");
+    }
+
+    const kindMap = sc.finding_kinds && typeof sc.finding_kinds === "object" ? sc.finding_kinds : {};
+    Object.keys(kindMap).forEach((k) => {
+      kinds.appendChild(make("span", k + ": " + Number(kindMap[k] || 0), "badge"));
+    });
+
+    if (typeof sc.redacted_text === "string" && sc.redacted_text.length > 0) {
+      preview.appendChild(make("pre", sc.redacted_text, "preview-box"));
+      preview.appendChild(make("p", "Sanitized redaction preview (zero raw secret values).", "note"));
+    } else {
+      preview.appendChild(
+        make(
+          "p",
+          sc.safe
+            ? "No secret patterns detected. Raw input is never echoed in this card."
+            : "Raw input and secret matches are withheld. Re-run with mode='redact' for a sanitized preview.",
+          "note"
+        )
+      );
+    }
+    setStatus("");
+    updateButtons();
+  }
+
+  el("attach-btn").addEventListener("click", () => {
+    if (!canAttach || !currentSummary) return;
+    const sanitized = {
+      mode: String(currentSummary.mode || "warn"),
+      action: String(currentSummary.action || "warn"),
+      safe: Boolean(currentSummary.safe),
+      blocked: Boolean(currentSummary.blocked),
+      local_findings_count: Number(currentSummary.local_findings_count || 0),
+      finding_kinds: currentSummary.finding_kinds || {},
+      redacted_preview_length: Number(currentSummary.redacted_preview_length || 0),
+    };
+    if (currentSummary.tee_classifier && currentSummary.tee_classifier.checked) {
+      sanitized.tee_classifier = {
+        checked: true,
+        flagged: Boolean(currentSummary.tee_classifier.flagged),
+        categories: Array.isArray(currentSummary.tee_classifier.categories) ? currentSummary.tee_classifier.categories : [],
+      };
+    }
+    post({
+      id: nextId++,
+      method: "ui/update-model-context",
+      params: {
+        content: [{
+          type: "text",
+          text: JSON.stringify(sanitized, null, 2),
+          _meta: { "com.google.antigravity/ui": { label: "DLP · " + sanitized.action } },
+        }],
+      },
+    });
+    setStatus("Attached sanitized summary to model context.");
+  });
+
+  el("clear-btn").addEventListener("click", () => {
+    if (!canAttach) return;
+    post({ id: nextId++, method: "ui/update-model-context", params: { content: [] } });
+    setStatus("Cleared attached summary.");
+  });
+
+  window.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || data.jsonrpc !== "2.0") return;
+    if (data.result && data.result.hostCapabilities) {
+      canAttach = Boolean(data.result.hostCapabilities.updateModelContext);
+      const ctx = data.result.hostContext;
+      if (ctx && ctx.theme) document.documentElement.dataset.theme = String(ctx.theme);
+      post({ method: "ui/notifications/initialized", params: {} });
+      updateButtons();
+      return;
+    }
+    if (data.method === "ui/notifications/host-context-changed" && data.params && data.params.theme) {
+      document.documentElement.dataset.theme = String(data.params.theme);
+      return;
+    }
+    if (data.method === "ui/notifications/tool-result" && data.params) {
+      const sc = data.params.structuredContent;
+      if (sc && typeof sc === "object") renderResult(sc);
+    }
+  });
+
+  post({
+    id: nextId++,
+    method: "ui/initialize",
+    params: {
+      protocolVersion: PROTO_VER,
+      appInfo: { name: "Bridge Privacy Card", version: "1.0.0" },
+      appCapabilities: {},
+    },
+  });
+})();
+</script>
+</body>
+</html>

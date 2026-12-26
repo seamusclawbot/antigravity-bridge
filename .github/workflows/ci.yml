@@ -126,6 +126,12 @@ jobs:
           args = config["mcpServers"]["agy-bridge"]["args"]
           assert "--enable-ui" in args and "--enable-swarm-tools" not in args
           PY
+          MKT_DIR="${RUNNER_TEMP}/ci-bridge-council"
+          agy-bridge marketplace build-council --out "${MKT_DIR}" --json | python -c "import json,sys; d=json.load(sys.stdin); assert d['name']=='bridge-council' and len(d['written'])==6"
+          agy-bridge marketplace validate --dir "${MKT_DIR}" --no-agy-cli --json | python -c "import json,sys; d=json.load(sys.stdin); assert d['valid'] is True, d"
+          if command -v agy > /dev/null 2>&1; then
+            agy plugin validate --strict "${MKT_DIR}"
+          fi
 
       - name: Run offline build dry-run check with seeded catalog cache
         run: |
@@ -225,11 +231,15 @@ jobs:
 
           resources = files("agy_bridge.resources")
           bundle = resources.joinpath("assistant.html")
+          council_card = resources.joinpath("council-card.html")
+          privacy_card = resources.joinpath("privacy-card.html")
           logo = resources.joinpath("assets", "logo.svg")
-          assert bundle.is_file() and logo.is_file()
+          assert bundle.is_file() and council_card.is_file() and privacy_card.is_file() and logo.is_file()
           data = bundle.read_bytes()
           assert 0 < len(data) <= 10 * 1024 * 1024
           html = data.decode("utf-8")
+          council_html = council_card.read_bytes().decode("utf-8")
+          privacy_html = privacy_card.read_bytes().decode("utf-8")
           svg = logo.read_bytes().decode("utf-8")
           tree = ET.fromstring(svg)
           assert tree.tag.split("}")[-1] == "svg"
@@ -244,25 +254,29 @@ jobs:
           temp = Path(os.environ["RUNNER_TEMP"])
           cli = temp / "dist-venv/bin/agy-bridge"
           uri = "ui://agy-bridge/assistant.html"
+          council_uri = "ui://agy-bridge/council-card.html"
+          privacy_uri = "ui://agy-bridge/privacy-card.html"
           requests = [
               dict(id=1, method="initialize", params=dict(protocolVersion="2025-06-18",
                    capabilities={}, clientInfo=dict(name="wheel-test", version="1"))),
               dict(method="notifications/initialized", params={}),
               dict(id=2, method="resources/list", params={}),
               dict(id=3, method="resources/read", params=dict(uri=uri)),
+              dict(id=4, method="resources/read", params=dict(uri=council_uri)),
+              dict(id=5, method="resources/read", params=dict(uri=privacy_uri)),
           ]
           payload = "".join(json.dumps(dict(jsonrpc="2.0", **req)) + "\n" for req in requests)
           result = subprocess.run([cli, "mcp-serve", "--enable-ui"], cwd=temp,
                                   input=payload.encode(), stdout=subprocess.PIPE, timeout=30)
           assert result.returncode == 0
           replies = [json.loads(line) for line in result.stdout.splitlines()]
-          assert [r["id"] for r in replies] == [1, 2, 3]
+          assert [r["id"] for r in replies] == [1, 2, 3, 4, 5]
           assert all(r["jsonrpc"] == "2.0" for r in replies)
           assert "resources" in replies[0]["result"]["capabilities"]
-          resource, = replies[1]["result"]["resources"]
-          content, = replies[2]["result"]["contents"]
-          assert resource["uri"] == content["uri"] == uri
-          assert content["text"] == html
+          assert [r["uri"] for r in replies[1]["result"]["resources"]] == [uri, council_uri, privacy_uri]
+          assert replies[2]["result"]["contents"][0]["text"] == html
+          assert replies[3]["result"]["contents"][0]["text"] == council_html
+          assert replies[4]["result"]["contents"][0]["text"] == privacy_html
 
           root = temp / "dist-ui"
           def ui(action):

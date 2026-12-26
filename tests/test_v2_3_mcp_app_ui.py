@@ -116,8 +116,11 @@ def test_protocol_surface(ui, swarm):
     if not ui:
         assert listing["error"]["code"] == read["error"]["code"] == -32601
         return
-    resource, = listing["result"]["resources"]
-    assert (resource["uri"], resource["mimeType"]) == (URI, MIME)
+    assert [(r["uri"], r["mimeType"]) for r in listing["result"]["resources"]] == [
+        (URI, MIME),
+        (app.COUNCIL_CARD_URI, MIME),
+        (app.PRIVACY_CARD_URI, MIME),
+    ]
     content, = read["result"]["contents"]
     assert (content["uri"], content["mimeType"]) == (URI, MIME)
     assert 0 < len(content["text"].encode()) < 10 * 1024**2

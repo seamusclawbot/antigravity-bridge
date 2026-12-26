@@ -112,6 +112,11 @@ class TestUseCaseMatrixCoverage(unittest.TestCase):
                 "ui_team_save", "ui_usage_summary", "ui_quota_refresh", "ui_readiness",
                 "ui_attestation_check"}
         uri = "ui://agy-bridge/assistant.html"
+        expected_uris = [
+            "ui://agy-bridge/assistant.html",
+            "ui://agy-bridge/council-card.html",
+            "ui://agy-bridge/privacy-card.html",
+        ]
 
         def rpc(server, method, **params):
             return server.handle_request(dict(jsonrpc="2.0", id=1, method=method, params=params))
@@ -132,11 +137,12 @@ class TestUseCaseMatrixCoverage(unittest.TestCase):
                     for response in (listing, read):
                         self.assertEqual(response["error"]["code"], -32601)
                     continue
-                self.assertIn(f"`{uri}`", section)
-                self.assertEqual([r["uri"] for r in listing["result"]["resources"]], [uri])
-                content, = read["result"]["contents"]
-                self.assertEqual(content["uri"], uri)
-                self.assertTrue(content["text"].strip())
+                self.assertEqual([r["uri"] for r in listing["result"]["resources"]], expected_uris)
+                for res_uri in expected_uris:
+                    self.assertIn(f"`{res_uri}`", section)
+                    content, = rpc(server, "resources/read", uri=res_uri)["result"]["contents"]
+                    self.assertEqual(content["uri"], res_uri)
+                    self.assertTrue(content["text"].strip())
                 unknown = rpc(server, "resources/read", uri=uri + ".unknown")
                 self.assertEqual(unknown["error"]["code"], -32602)
                 with tempfile.TemporaryDirectory() as directory:

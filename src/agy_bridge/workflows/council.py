@@ -108,6 +108,8 @@ _STOPWORDS = frozenset({
     "it", "not", "can", "may", "should", "could", "would", "when", "if",
 })
 
+COUNCIL_TEMPLATES: tuple[str, ...] = ("review", "debug-hypotheses")
+
 _COUNCIL_SYSTEM_PROMPT = (
     "You are an adversarial code & architecture reviewer on a multi-model review council.\n"
     "Analyze the provided target carefully for bugs, security vulnerabilities, race conditions, "
@@ -126,6 +128,26 @@ _COUNCIL_SYSTEM_PROMPT = (
     "  ]\n"
     "}\n"
     "If no issues are found, return an empty findings array."
+)
+
+_COUNCIL_DEBUG_SYSTEM_PROMPT = (
+    "You are a root-cause debugging specialist on a multi-model diagnostic council.\n"
+    "Propose ranked, mutually distinct root-cause hypotheses for the reported failure, "
+    "error log, or diff. Avoid jumping to a single unverified fix.\n"
+    "Respond ONLY with valid JSON matching this schema:\n"
+    "{\n"
+    '  "summary": "1-3 sentence overall diagnostic assessment",\n'
+    '  "findings": [\n'
+    "    {\n"
+    '      "title": "Ranked hypothesis title (e.g. H1: ...)",\n'
+    '      "severity": "critical|high|medium|low|info",\n'
+    '      "location": "file:line or symbol (or general)",\n'
+    '      "description": "Root-cause mechanism and a concrete falsifying experiment to rule it in or out",\n'
+    '      "recommendation": "Minimal reproduction step and targeted verification or fix if confirmed"\n'
+    "    }\n"
+    "  ]\n"
+    "}\n"
+    "If no plausible hypotheses can be formed, return an empty findings array."
 )
 
 
@@ -519,6 +541,7 @@ def _invoke_panel_member(
     local_url: str | None = None,
     allow_lan: bool = False,
     timeout: float = 90.0,
+    system_prompt: str = _COUNCIL_SYSTEM_PROMPT,
 ) -> dict[str, Any]:
     """Invoke one panel member via NEAR AI, xAI/Grok CLI, or local OpenAI-compatible endpoint."""
     started = time.monotonic()
@@ -537,7 +560,7 @@ def _invoke_panel_member(
                 base_url=target_url,
                 api_key="",
                 model=target_model,
-                system_prompt=_COUNCIL_SYSTEM_PROMPT,
+                system_prompt=system_prompt,
                 user_prompt=review_text,
                 timeout=timeout,
                 allow_lan=allow_lan,
@@ -551,7 +574,7 @@ def _invoke_panel_member(
                     base_url=XAI_API_BASE_URL,
                     api_key=xai_key,
                     model=model,
-                    system_prompt=_COUNCIL_SYSTEM_PROMPT,
+                    system_prompt=system_prompt,
                     user_prompt=review_text,
                     timeout=timeout,
                     strip_reasoning_effort=True,
@@ -560,7 +583,7 @@ def _invoke_panel_member(
                 grok_bin = _find_grok_cli()
                 if grok_bin:
                     peer = "grok"
-                    combined_prompt = _COUNCIL_SYSTEM_PROMPT + "\n\n" + review_text
+                    combined_prompt = system_prompt + "\n\n" + review_text
                     proc = subprocess.run(
                         [
                             grok_bin,
@@ -591,7 +614,7 @@ def _invoke_panel_member(
                         base_url=gateway_url,
                         api_key=nearai_key,
                         model=f"x-ai/{model}",
-                        system_prompt=_COUNCIL_SYSTEM_PROMPT,
+                        system_prompt=system_prompt,
                         user_prompt=review_text,
                         timeout=timeout,
                     )
@@ -605,7 +628,7 @@ def _invoke_panel_member(
                 base_url=gateway_url,
                 api_key=nearai_key,
                 model=model,
-                system_prompt=_COUNCIL_SYSTEM_PROMPT,
+                system_prompt=system_prompt,
                 user_prompt=review_text,
                 timeout=timeout,
             )
@@ -815,9 +838,21 @@ def run_council(
     strict_dlp: bool = False,
     privacy_filter: bool = False,
     catalog: dict[str, Any] | None = None,
+    template: str = "review",
     invoker=_invoke_panel_member,
 ) -> dict[str, Any]:
     """Run privacy gate + concurrent fan-out + synthesis across 2-4 models."""
+    norm_template = (template or "review").strip().lower()
+    if norm_template not in COUNCIL_TEMPLATES:
+        raise ValueError(
+            f"Unknown council template {template!r} (expected: {', '.join(COUNCIL_TEMPLATES)})"
+        )
+    system_prompt = (
+        _COUNCIL_DEBUG_SYSTEM_PROMPT
+        if norm_template == "debug-hypotheses"
+        else _COUNCIL_SYSTEM_PROMPT
+    )
+
     gated_text, privacy_info = apply_council_privacy_gate(
         review_text,
         panel,
@@ -844,6 +879,7 @@ def run_council(
                 local_url=local_url,
                 allow_lan=allow_lan,
                 timeout=timeout,
+                system_prompt=system_prompt,
             )
         except Exception as exc:
             res = {
@@ -896,6 +932,7 @@ def run_council(
     succeeded = sum(1 for r in ordered_results if r.get("ok"))
 
     return {
+        "template": norm_template,
         "panel": panel,
         "succeeded": succeeded,
         "failed": len(panel) - succeeded,
@@ -911,6 +948,8 @@ def format_council_markdown(report: dict[str, Any]) -> str:
     lines: list[str] = []
     lines.append("# Antigravity Bridge Council Review")
     lines.append("")
+    if report.get("template") == "debug-hypotheses":
+        lines.append("- **Template:** `debug-hypotheses`")
     lines.append(
         f"- **Panel:** {', '.join(report.get('panel', []))} "
         f"({report.get('succeeded', 0)}/{len(report.get('panel', []))} succeeded)"
@@ -1027,6 +1066,14 @@ def cmd_council(args, *, default_diff: bool = False) -> int:
     preset = getattr(args, "preset", "frontier")
     models_csv = getattr(args, "models", None)
     tee_only = bool(getattr(args, "tee_only", False))
+    template = (getattr(args, "template", "review") or "review").strip().lower()
+    if template not in COUNCIL_TEMPLATES:
+        msg = f"Unknown council template {template!r} (expected: {', '.join(COUNCIL_TEMPLATES)})"
+        if ack_json:
+            _emit_council_error_ack(command_name, msg)
+            return 2
+        err(msg)
+        return 2
 
     try:
         panel = resolve_council_panel(
@@ -1097,6 +1144,7 @@ def cmd_council(args, *, default_diff: bool = False) -> int:
             strict_dlp=bool(getattr(args, "strict_dlp", False)),
             privacy_filter=bool(getattr(args, "privacy_filter", False)),
             catalog=catalog,
+            template=template,
         )
     except PermissionError as exc:
         if ack_json:

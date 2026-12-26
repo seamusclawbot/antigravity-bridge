@@ -36,6 +36,7 @@ from agy_bridge.core.privacy import (
 from agy_bridge.core.quota import collect_quota_snapshot
 from agy_bridge.workflows.council import (
     COUNCIL_PRESETS,
+    COUNCIL_TEMPLATES,
     collect_review_input,
     format_council_markdown,
     require_tee_model,
@@ -70,16 +71,32 @@ class _InvalidParamsError(ValueError):
     """Raised when tool or RPC parameters fail schema validation."""
 
 
-def _tool_text_result(payload: Any, *, is_error: bool = False) -> dict[str, Any]:
+def _tool_text_result(
+    payload: Any,
+    *,
+    is_error: bool = False,
+    structured_content: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Wrap a string or JSON-serializable object into an MCP tool call result."""
     if isinstance(payload, str):
         text = payload
     else:
         text = json.dumps(payload, indent=2, sort_keys=True)
-    return {
+    result: dict[str, Any] = {
         "content": [{"type": "text", "text": text}],
         "isError": bool(is_error),
     }
+    if structured_content is not None:
+        result["structuredContent"] = structured_content
+    return result
+
+
+_NET_RO_ANNOTATIONS = {
+    "readOnlyHint": True,
+    "destructiveHint": False,
+    "idempotentHint": True,
+    "openWorldHint": True,
+}
 
 
 def _require_bool(args: dict[str, Any], key: str, default: bool = False) -> bool:
@@ -180,6 +197,7 @@ def _require_timeout(args: dict[str, Any], key: str, default: float, lo: float, 
 _BASE_TOOL_DEFS: list[dict[str, Any]] = [
     {
         "name": "tee_attestation_preflight",
+        "annotations": dict(_NET_RO_ANNOTATIONS),
         "description": (
             "Verify NEAR AI Cloud TEE hardware attestation (nonce-bound report, "
             "TLS SPKI fingerprint, OHTTP signature, and optional cryptographic "
@@ -216,6 +234,7 @@ _BASE_TOOL_DEFS: list[dict[str, Any]] = [
     },
     {
         "name": "privacy_filter",
+        "annotations": dict(_NET_RO_ANNOTATIONS),
         "description": (
             "Scan and optionally redact secrets or PII in text/diffs using agy-bridge's "
             "two-layer DLP guardrail: Layer A (local regex + Shannon entropy scanner) and "
@@ -250,6 +269,7 @@ _BASE_TOOL_DEFS: list[dict[str, Any]] = [
     },
     {
         "name": "council_review",
+        "annotations": dict(_NET_RO_ANNOTATIONS),
         "description": (
             "Run a multi-model adversarial review (agy-bridge council) across 2-4 frontier or TEE "
             "models concurrently, synthesizing Consensus Issues vs. Unique Catches with automatic "
@@ -320,6 +340,12 @@ _BASE_TOOL_DEFS: list[dict[str, Any]] = [
                     "default": "markdown",
                     "description": "Return synthesized Markdown or structured JSON.",
                 },
+                "template": {
+                    "type": "string",
+                    "enum": list(COUNCIL_TEMPLATES),
+                    "default": "review",
+                    "description": "Review template: 'review' (default) or 'debug-hypotheses'.",
+                },
             },
             "additionalProperties": False,
         },
@@ -329,6 +355,7 @@ _BASE_TOOL_DEFS: list[dict[str, Any]] = [
 _SWARM_TOOL_DEFS: list[dict[str, Any]] = [
     {
         "name": "quota_status",
+        "annotations": dict(_NET_RO_ANNOTATIONS),
         "description": (
             "Read-only unified quota and local usage ledger snapshot from sanctioned CLIs "
             "(agy, colab, grok) and optional local endpoints. Exposes zero credentials or raw stderr."
@@ -357,6 +384,7 @@ _SWARM_TOOL_DEFS: list[dict[str, Any]] = [
     },
     {
         "name": "semantic_search",
+        "annotations": dict(_NET_RO_ANNOTATIONS),
         "description": (
             "Query a pre-built local SQLite semantic code index (read-only on disk, strictly "
             "root-jailed to server --search-root) using a remote NEAR AI TEE embedding call "
@@ -563,7 +591,72 @@ def _handle_privacy_filter(
         response["redacted_text"] = redacted_text
     if tee_result is not None:
         response["tee_classifier"] = tee_result
-    return _tool_text_result(response)
+
+    kind_counts: dict[str, int] = {}
+    for f in local_findings:
+        k = str(f.get("kind") or "secret")
+        kind_counts[k] = kind_counts.get(k, 0) + 1
+    action = "block" if blocked else ("redact" if mode == "redact" else ("warn" if has_findings else "allow"))
+    structured: dict[str, Any] = {
+        "mode": mode,
+        "action": action,
+        "safe": not has_findings,
+        "blocked": blocked,
+        "input_length": len(text),
+        "local_findings_count": len(local_findings),
+        "finding_kinds": kind_counts,
+        "redacted_preview_length": len(redacted_text) if redacted_text is not None else 0,
+    }
+    if redacted_text is not None:
+        structured["redacted_text"] = redacted_text[:8000]
+    if tee_result is not None:
+        structured["tee_classifier"] = {
+            "checked": bool(tee_result.get("checked")),
+            "flagged": bool(tee_result.get("flagged")),
+            "categories": [str(c) for c in (tee_result.get("categories") or [])],
+        }
+    return _tool_text_result(response, structured_content=structured)
+
+
+def _sanitize_council_finding(item: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "title": redact_secrets(str(item.get("title") or "")),
+        "severity": str(item.get("severity") or "medium"),
+        "location": redact_secrets(str(item.get("location") or "general")),
+        "description": redact_secrets(str(item.get("description") or "")),
+        "recommendation": redact_secrets(str(item.get("recommendation") or "")),
+        "agreed_by": [str(m) for m in (item.get("agreed_by") or [])],
+        "agreement_count": int(item.get("agreement_count") or len(item.get("agreed_by") or [])),
+    }
+
+
+def _build_council_structured_content(report: dict[str, Any], template: str) -> dict[str, Any]:
+    consensus = [_sanitize_council_finding(i) for i in (report.get("consensus_issues") or []) if isinstance(i, dict)]
+    unique = [_sanitize_council_finding(i) for i in (report.get("unique_catches") or []) if isinstance(i, dict)]
+    by_severity: dict[str, int] = {}
+    for issue in consensus + unique:
+        sev = issue["severity"]
+        by_severity[sev] = by_severity.get(sev, 0) + 1
+    priv = report.get("privacy") if isinstance(report.get("privacy"), dict) else {}
+    return {
+        "template": str(report.get("template") or template),
+        "panel": [str(m) for m in (report.get("panel") or [])],
+        "succeeded": int(report.get("succeeded") or 0),
+        "failed": int(report.get("failed") or 0),
+        "privacy": {
+            "has_non_tee": bool(priv.get("has_non_tee")),
+            "dlp_mode": str(priv.get("dlp_mode") or "warn"),
+            "dlp_hits": int(priv.get("dlp_hits") or priv.get("local_findings") or 0),
+            "privacy_filter_checked": bool(priv.get("privacy_filter_checked") or priv.get("tee_checked")),
+        },
+        "counts": {
+            "consensus": len(consensus),
+            "unique": len(unique),
+            "by_severity": by_severity,
+        },
+        "consensus_issues": consensus,
+        "unique_catches": unique,
+    }
 
 
 def _handle_council_review(
@@ -572,6 +665,7 @@ def _handle_council_review(
     default_gateway: str | None = None,
     local_url: str | None = None,
     allow_lan: bool = False,
+    untrusted_workspace: bool = False,
     **_unused: Any,
 ) -> dict[str, Any]:
     text = args.get("text")
@@ -584,6 +678,42 @@ def _handle_council_review(
     raw_cwd = args.get("cwd")
     if raw_cwd is not None and not isinstance(raw_cwd, str):
         raise _InvalidParamsError("'cwd' must be a string")
+    raw_template = args.get("template", "review")
+    if not isinstance(raw_template, str):
+        raise _InvalidParamsError("'template' must be a string")
+    template = raw_template.strip().lower()
+    if template not in COUNCIL_TEMPLATES:
+        raise _InvalidParamsError(
+            f"'template' must be one of: {', '.join(COUNCIL_TEMPLATES)}"
+        )
+
+    if untrusted_workspace:
+        if staged or (diff_range and diff_range.strip()):
+            return _tool_text_result(
+                {
+                    "error": (
+                        "Untrusted workspace guard blocked git diff execution "
+                        "('staged'/'diff_range'); provide explicit sanitized 'text' instead."
+                    )
+                },
+                is_error=True,
+            )
+        if raw_cwd and raw_cwd.strip():
+            server_cwd = Path.cwd().resolve()
+            target_cwd = Path(raw_cwd).expanduser().resolve()
+            try:
+                target_cwd.relative_to(server_cwd)
+            except ValueError:
+                return _tool_text_result(
+                    {
+                        "error": (
+                            "Untrusted workspace guard blocked 'cwd' outside "
+                            "server working directory."
+                        )
+                    },
+                    is_error=True,
+                )
+
     cwd_path = Path(raw_cwd).expanduser() if raw_cwd else None
 
     raw_panel = args.get("panel")
@@ -661,6 +791,7 @@ def _handle_council_review(
             strict_dlp=strict_dlp,
             privacy_filter=privacy_filter,
             catalog=catalog,
+            template=template,
         )
     except Exception as exc:
         return _tool_text_result(
@@ -668,9 +799,10 @@ def _handle_council_review(
             is_error=True,
         )
 
+    structured = _build_council_structured_content(report, template)
     if out_format == "json":
-        return _tool_text_result(report)
-    return _tool_text_result(format_council_markdown(report))
+        return _tool_text_result(report, structured_content=structured)
+    return _tool_text_result(format_council_markdown(report), structured_content=structured)
 
 
 _QUOTA_ALLOWED_KEYS = frozenset({"include_local", "offline", "timeout"})
@@ -984,6 +1116,7 @@ class McpServer:
         ui_html_path: str | None = None,
         enable_swarm_tools: bool = False,
         search_root: Path | None = None,
+        untrusted_workspace: bool = False,
         tool_handlers: dict[str, Callable[..., dict[str, Any]]] | None = None,
     ) -> None:
         self.stdin = stdin if stdin is not None else sys.stdin
@@ -994,6 +1127,9 @@ class McpServer:
         self.allow_lan = allow_lan
         self.enable_swarm_tools = bool(enable_swarm_tools)
         self.search_root = Path(search_root).expanduser().resolve() if search_root is not None else None
+        self.untrusted_workspace = bool(untrusted_workspace) or (
+            os.environ.get("AGY_WORKSPACE_TRUSTED", "").strip().lower() == "false"
+        )
         if tool_handlers is not None:
             self.tool_handlers = tool_handlers
         elif self.enable_swarm_tools:
@@ -1002,11 +1138,25 @@ class McpServer:
             self.tool_handlers = dict(_BASE_TOOL_HANDLERS)
         self.enable_ui = enable_ui
         self.ui_html_path = ui_html_path
-        self._tool_defs = list(_BASE_TOOL_DEFS)
+        # Copy dicts so attaching inline _meta when enable_ui=True never mutates module globals.
+        self._tool_defs = [dict(t) for t in _BASE_TOOL_DEFS]
         if self.enable_swarm_tools:
-            self._tool_defs.extend(_SWARM_TOOL_DEFS)
+            self._tool_defs.extend(dict(t) for t in _SWARM_TOOL_DEFS)
         if enable_ui:
-            from .mcp_app import UI_TOOL_DEFS, UI_HANDLERS
+            from .mcp_app import (
+                COUNCIL_CARD_URI,
+                PRIVACY_CARD_URI,
+                UI_HANDLERS,
+                UI_TOOL_DEFS,
+            )
+            inline_uris = {
+                "council_review": COUNCIL_CARD_URI,
+                "privacy_filter": PRIVACY_CARD_URI,
+            }
+            for tool_def in self._tool_defs:
+                card_uri = inline_uris.get(tool_def.get("name", ""))
+                if card_uri:
+                    tool_def["_meta"] = {"ui": {"resourceUri": card_uri}}
             self._tool_defs.extend(UI_TOOL_DEFS)
             self.tool_handlers = {**self.tool_handlers, **UI_HANDLERS}
         self._handlers = self.tool_handlers
@@ -1077,23 +1227,45 @@ class McpServer:
             return {"jsonrpc": "2.0", "id": req_id, "result": {}}
 
         if self.enable_ui and method in ("resources/list", "resources/read"):
-            from .mcp_app import UI_RESOURCE_URI, UI_RESOURCE_MIME, UIHtmlError, load_ui_html
-            resource = {"uri": UI_RESOURCE_URI, "mimeType": UI_RESOURCE_MIME,
-                        "_meta": {"ui": {"prefersBorder": False}}}
+            from .mcp_app import (
+                UI_RESOURCES,
+                UI_RESOURCE_MIME,
+                UI_RESOURCE_URI,
+                UIHtmlError,
+                load_ui_resource_html,
+            )
             if method == "resources/list":
-                resource.update(name="Antigravity Bridge Assistant", description="Team, Usage and Checks")
-                result = {"resources": [resource]}
+                listed = [
+                    {
+                        "uri": uri,
+                        "mimeType": UI_RESOURCE_MIME,
+                        "name": name,
+                        "description": desc,
+                        "_meta": {"ui": {"prefersBorder": False}},
+                    }
+                    for uri, (_filename, name, desc) in UI_RESOURCES.items()
+                ]
+                result = {"resources": listed}
             else:
-                if params.get("uri") != UI_RESOURCE_URI:
+                req_uri = params.get("uri")
+                entry = UI_RESOURCES.get(req_uri) if isinstance(req_uri, str) else None
+                if entry is None:
                     return self._error_response(req_id, _ERR_INVALID_PARAMS, "Unknown UI resource")
+                filename, _name, _desc = entry
+                resource = {
+                    "uri": req_uri,
+                    "mimeType": UI_RESOURCE_MIME,
+                    "_meta": {"ui": {"prefersBorder": False}},
+                }
                 try:
-                    resource["text"] = load_ui_html(self.ui_html_path)
-                except (OSError, ValueError, ImportError) as exc:
-                    reason = "Cannot read Assistant HTML"
+                    resource["text"] = load_ui_resource_html(req_uri, self.ui_html_path)
+                except (OSError, ValueError, ImportError, KeyError) as exc:
+                    label = "Assistant HTML" if req_uri == UI_RESOURCE_URI else f"UI resource {filename}"
+                    reason = f"Cannot read {label}"
                     if isinstance(exc, FileNotFoundError):
-                        reason = "Missing assistant.html bundle"
+                        reason = f"Missing {filename} bundle"
                     elif isinstance(exc, UnicodeDecodeError):
-                        reason = "Assistant HTML contains invalid UTF-8"
+                        reason = f"{label} contains invalid UTF-8"
                     elif isinstance(exc, UIHtmlError):
                         reason = str(exc)
                     return self._error_response(
@@ -1130,6 +1302,7 @@ class McpServer:
                     local_url=self.local_url,
                     allow_lan=self.allow_lan,
                     search_root=self.search_root,
+                    untrusted_workspace=self.untrusted_workspace,
                 )
             except _InvalidParamsError as exc:
                 return self._error_response(req_id, _ERR_INVALID_PARAMS, str(exc))
@@ -1236,5 +1409,6 @@ def cmd_mcp_serve(args) -> int:
         enable_ui=getattr(args, "enable_ui", False),
         ui_html_path=getattr(args, "ui_html", None),
         search_root=search_root_path,
+        untrusted_workspace=bool(getattr(args, "untrusted_workspace", False)),
     )
     return server.serve()
