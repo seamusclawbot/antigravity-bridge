@@ -60,6 +60,7 @@ EPISODE_THEME: dict[str, tuple[str, str]] = {
     "29": ("TEAMS & WATCHDOGS", "#bb9af7"),
     "30": ("OFFLINE GEMMA 4", "#9ece6a"),
     "31": ("GRADUATE & EVALS", "#e0af68"),
+    "32": ("v2.7–v2.8 RELEASE", "#73daca"),
 }
 
 COMMON_CSS = """

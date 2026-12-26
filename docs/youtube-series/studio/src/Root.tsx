@@ -32,6 +32,7 @@ import ep28Manifest from "../../28-inspect-data-hops-and-private-delegation/rend
 import ep29Manifest from "../../29-validated-teams-and-automated-watchdogs/render_manifest.json";
 import ep30Manifest from "../../30-offline-gemma4-litert-and-local-search/render_manifest.json";
 import ep31Manifest from "../../31-graduate-colab-models-and-real-evals/render_manifest.json";
+import ep32Manifest from "../../32-compat-cloudrun-attest-and-v28/render_manifest.json";
 import { EpisodeComposition } from "./EpisodeComposition";
 import { RenderManifest } from "./types";
 
@@ -68,6 +69,7 @@ const EPISODES: Array<{ id: string; manifest: RenderManifest }> = [
   { id: "Episode29", manifest: ep29Manifest as RenderManifest },
   { id: "Episode30", manifest: ep30Manifest as RenderManifest },
   { id: "Episode31", manifest: ep31Manifest as RenderManifest },
+  { id: "Episode32", manifest: ep32Manifest as RenderManifest },
 ];
 
 export const RemotionRoot: React.FC = () => {

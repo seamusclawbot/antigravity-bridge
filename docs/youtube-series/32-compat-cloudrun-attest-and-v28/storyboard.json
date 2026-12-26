@@ -1,0 +1,163 @@
+{
+  "episodeNumber": "32",
+  "title": "Scale, Interoperate & Verify With Antigravity Bridge v2.7–v2.8",
+  "subtitle": "Compatibility snapshots, async batch, Cloud Run GPUs, A2A/MCP auth, hardware verifiers, and live dogfooding polish.",
+  "seriesName": "Antigravity Bridge v2.7–v2.8",
+  "repoUrl": "github.com/seamusclawbot/antigravity-bridge",
+  "thumbnailText": "SCALE & VERIFY v2.8",
+  "scenes": [
+    {
+      "id": "01-title",
+      "chapter": "Can this job leave your laptop?",
+      "type": "title",
+      "heading": "Can this job leave your laptop?",
+      "subheading": "v2.7.0–v2.8.1  ·  Python 3.10+  ·  dependencies = []",
+      "narration": "Your team has a thousand bug reports to classify by morning. Can you send them in one batch? Should you spin up a GPU? And what evidence would you need before sending a private report? From v2.7.0 through v2.8.1, Antigravity Bridge gives you ways to answer those questions. The core still runs on Python 3.10 or newer with just the standard library.",
+      "visual": {
+        "badge": "EPISODE 32",
+        "highlights": [
+          "Check compatibility",
+          "Scale to zero",
+          "Verify hardware"
+        ]
+      }
+    },
+    {
+      "id": "02-prompt_vs_tool",
+      "chapter": "Check the snapshot first",
+      "type": "prompt_vs_tool",
+      "heading": "Check the snapshot first",
+      "subheading": "",
+      "narration": "Run agy-bridge compat check. Inspect the SHA-256 integrity result and look for staleness warnings before trusting the model list. Layer A strips secrets, paths and email addresses on export. Use compat diff to see what changed between snapshots. Planning a migration? Start with the written guides. Jules retires December thirty first, twenty twenty six. Firebase Studio retires March twenty second, twenty twenty seven.",
+      "visual": {
+        "prompt": "Will our tools still work after migration?",
+        "automatedSteps": [
+          "agy-bridge compat {export, check, diff}",
+          "docs/migrations/jules-sunset.md · Dec 31, 2026",
+          "docs/migrations/firebase-studio.md · Mar 22, 2027"
+        ],
+        "footer": "SHA-256 integrity · freshness warnings"
+      }
+    },
+    {
+      "id": "03-terminal",
+      "chapter": "Batch or a dedicated peer?",
+      "type": "terminal",
+      "heading": "Batch or a dedicated peer?",
+      "subheading": "",
+      "narration": "For overnight work, batch submit runs mandatory Layer A DLP before upload. Choose block or redact. Job manifests use mode 0o600. Check status, then fetch the results or cancel a pending job. Batch billing stays separate from SpendFuse. For interactive requests, plan a Cloud Run GPU peer running vLLM. Planning creates zero resources. Deploy and retire require confirmation. Probe without credentials and expect IAM to return 401 or 403. The service scales to zero. Pricing stays unknown. Limiting instances still leaves your dollar spend uncapped.",
+      "visual": {
+        "command": "agy-bridge cloudrun plan --project demo-project --model demo-model --json",
+        "lines": [
+          "resources_created: 0 (plan only)   scale_to_zero: true",
+          "cloudrun {deploy, probe, retire}",
+          "IAM · unauthenticated probe → 401 / 403",
+          "batch {submit, status, fetch, cancel}",
+          "batch submit --dlp block|redact · mode 0o600"
+        ],
+        "callout": "Pricing unknown · --max-instances sets no hard USD cap"
+      }
+    },
+    {
+      "id": "04-comparison",
+      "chapter": "Who can call which tools?",
+      "type": "comparison",
+      "heading": "Who can call which tools?",
+      "subheading": "v2.8.0–v2.8.1 · Live spend and retry diagnostics",
+      "narration": "Export and validate an A2A agent card. Check adapter status before generating a snippet for the optional SDK or ADK. On the MCP server, restrict tools and mark outside callers external. The Watch-status HTTP transport requires explicit opt-in and refuses the UI. Live testing also improved accounting. SpendFuse settles non-router pre-response errors at zero while keeping reservations without usage. The statusline shows live session spend alongside the model. For known HTTP 400 token-key or parallel-tool mismatches, Bridge adjusts once and retries. After a timeout, pro exec tailors advice to reasoning effort without silently billing another attempt.",
+      "visual": {
+        "columns": [
+          "Command or setting",
+          "Effect"
+        ],
+        "rows": [
+          [
+            "A2A",
+            "a2a export / validate",
+            "Read-only agent card"
+          ],
+          [
+            "[sdk] / [adk]",
+            "adapter status / snippet",
+            "Optional adapters"
+          ],
+          [
+            "mcp-serve",
+            "--allow-tools",
+            "--caller-role external"
+          ],
+          [
+            "HTTP · Watch",
+            "--transport http --allow-http-mcp",
+            "Refuses --enable-ui"
+          ],
+          [
+            "Live spend",
+            "AGY_BRIDGE_SPEND_FILE",
+            "statusline --show-model"
+          ],
+          [
+            "History",
+            "ledger --window 24h",
+            "Last 24 hours"
+          ],
+          [
+            "pro exec",
+            "--reasoning-effort low",
+            "Effort-aware empty / timeout hints"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "05-trust_boundary",
+      "chapter": "What did the verifier prove?",
+      "type": "trust_boundary",
+      "heading": "What did the verifier prove?",
+      "subheading": "",
+      "narration": "Install the optional verifiers. On H100 Confidential Space, attest gcp-cs checks OIDC and EAT claims about workload identity and TEE state. That leaves a question open. Did this workload actually process your report? You still lack an inference receipt. With attest ita, pin Intel Trust Authority policy IDs and TDX measurements when checking the JWT. NEAR AI remains unverified pending upstream publication of chained model-to-Gateway proof and production policy IDs. Batch, eval decisions and Cloud Run GPU are non-TEE. Never substitute eval decisions for the Layer B TEE privacy filter.",
+      "visual": {
+        "badge": "[verifiers]",
+        "items": [
+          {
+            "title": "attest gcp-cs · H100",
+            "detail": "workload_identity_and_tee_state · inference_receipt_verified: false",
+            "tone": "benefit"
+          },
+          {
+            "title": "attest ita · Intel Trust Authority",
+            "detail": "JWT · --policy-id (repeatable) · TDX pins",
+            "tone": "benefit"
+          },
+          {
+            "title": "NEAR AI · overall: unverified",
+            "detail": "Missing model-to-Gateway chain and production ITA_POLICY_IDS",
+            "tone": "caution"
+          },
+          {
+            "title": "Non-TEE",
+            "detail": "Batch · eval decisions · Cloud Run GPU. Keep Layer-B TEE privacy-filter.",
+            "tone": "caution"
+          }
+        ]
+      }
+    },
+    {
+      "id": "06-outro",
+      "chapter": "Try one synthetic report",
+      "type": "outro",
+      "heading": "Try one synthetic report",
+      "subheading": "",
+      "narration": "Take one invented bug report and walk through the checks offline. Run compat check, inspect the Cloud Run plan for zero resources, then export the agent card. Before sending real data, decide which fields can leave your machine, who can call the tools and what proof your team requires.",
+      "visual": {
+        "takeaways": [
+          "Check snapshot freshness",
+          "Review billing before upload",
+          "Match proof to the request"
+        ],
+        "nextEpisode": "compat check → cloudrun plan → a2a export",
+        "disclaimer": "Independent MIT community project. Unaffiliated with Google LLC, NEAR AI, or other third-party providers."
+      }
+    }
+  ]
+}

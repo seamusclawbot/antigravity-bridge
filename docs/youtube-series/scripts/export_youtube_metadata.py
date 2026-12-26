@@ -69,6 +69,11 @@ EPISODE_META: dict[str, tuple[str, str | None, str]] = {
         "Google Colab GPUs & Hugging Face Lab",
         "colab hosted, kaggle gpu, model graduation, llm evals, opentelemetry, cloud harbor, nvidia nim",
     ),
+    "32": (
+        "docs/USE_CASE_MATRIX.md",
+        "Local LLMs, Multi-Model Review & Peer Subscriptions",
+        "compat snapshot, jules migration, firebase studio, async batch, cloud run gpu, a2a, mcp auth, confidential space, intel trust authority, spendfuse, statusline",
+    ),
 }
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Resumable overnight Remotion batch renderer for the 32-episode YouTube series.
+# Resumable overnight Remotion batch renderer for the 33-episode YouTube series.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -48,6 +48,7 @@ EPISODES=(
   "Episode29:ep29-validated-teams-and-automated-watchdogs.mp4"
   "Episode30:ep30-offline-gemma4-litert-and-local-search.mp4"
   "Episode31:ep31-graduate-colab-models-and-real-evals.mp4"
+  "Episode32:ep32-compat-cloudrun-attest-and-v28.mp4"
 )
 
 usage() {
