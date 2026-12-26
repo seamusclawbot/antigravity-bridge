@@ -4,29 +4,9 @@ All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.6.0] - 2026-12-25 (Draft)
+## [2.6.0] - 2026-12-25
 
-> *Draft release notes accumulated on branch `v2.6`. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only; optional ML/SDK/Harbor extras isolated).*
-
-### Added
-
-- **Local Silicon, LiteRT-LM & Offline Multimodal Search (`v2.6` Phase 1):**
-  - Added `connect litert` preset, offline `agy-bridge local-model silicon`, `colab fit --target apple-ane|nvidia-rtx-16|intel-npu`, and optional `--litertlm` export on `colab shrink-hf`/`finetune-hf`.
-  - Added local `EmbeddingGemma 2` code search (`search index|query --backend local --per-model-index --rebuild`), `search status`, `search purge`, and offline 30s Gemma 4 WAV audio budget helper (`inspect_local_audio_budget()`).
-- **Hosted Colab Lifecycle, Kaggle Sibling & `UC22` Graduation (`v2.6` Phase 2):**
-  - Added ownership-safe `colab hosted` session tracking (`colab_sessions.json`, no blind retries, confirm-gated runtime deletion), `colab serve` remote-proxy policy notice, and `watchdog.run_lease_watchdog()`.
-  - Added `agy-bridge kaggle {status,fit,bundle}` (external non-TEE, `pricing_source="unknown"`) and `agy-bridge graduate {init-suite,run}` held-out local acceptance harness (`GRADUATE`/`HOLD`/`REJECT`).
-- **`UC18` Empirical Cross-Provider Benchmarking & NVIDIA NIM Tier (`v2.6` Phase 3):**
-  - Added `connect nim` (`NVIDIA_API_KEY`, non-TEE, ~40 RPM max, `unknown_rate_limited_trial`, excluded from production defaults).
-  - Added `agy-bridge eval {qualify,run,rank,export-harbor,ingest-otel,history}` (`src/agy_bridge/workflows/eval_bench.py`) with Tier 1 qualification, Tier 2 honest cost-per-successful-task & team evals, secret-gated Cloud Harbor export (w/ GCS disclosure), OTel span ingestion, and `0o600` locked `eval_history.jsonl` feeding `pro recommend` (`docs/use-cases/18-empirical-cross-provider-benchmarking.md`).
-- **Runtime-Evidence Council, Full-Page Command Center (`global`) & Custom `file` Viewers (`v2.6` Phase 4):**
-  - Added repeatable `--evidence [KIND:]PATH` (`pytest`, `chrome-devtools`, `android`, `log`, `json`; symlink-safe, bounded, Layer-A redacted) to `council` and `diff-review`, plus inline `evidence_text`/`evidence_kind` on MCP `council_review`, with explicit `static_review_only` vs. `runtime_evidence_attached` reporting.
-  - Added `open_agy_bridge_command_center` (`ui://agy-bridge/command-center.html`, `global` dashboard aggregating team, 24h usage, readiness, eval rankings, and read-only Colab leases/sessions; no `updateModelContext`/`sendMessage`) and `open_agy_bridge_file_viewer` (`ui://agy-bridge/file-viewer.html`, read-only redacted viewer for `.agy-profile.json`, `.attest.json`, and `.council.json` with symlink, `2 MiB`, and untrusted-workspace guards).
-  - Expanded `.github/workflows/ci.yml` (`dist-test` 5-resource wheel checks) and MCP UI test assertions (`3/5/13/15` tools, `5` `ui://` HTML resources).
-
-## [2.5.0] - 2026-12-25 (Draft)
-
-> *Draft release notes accumulated on branch `v2.5` (includes `v2.4` Phases 0–2 foundations). `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*
+> *Consolidates the `v2.4`, `v2.5`, and `v2.6` development milestones into the first tagged release after `v2.3.0`. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only; optional ML/SDK/Harbor/verifier/E2EE extras isolated).*
 
 ### Added
 
@@ -47,11 +27,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Added `--template review|debug-hypotheses` to `council`, `diff-review`, and MCP `council_review` for ranked root-cause hypothesis generation with falsifying experiments.
   - Added inline interactive MCP App cards (`ui://agy-bridge/council-card.html`, `ui://agy-bridge/privacy-card.html`) with exact SHA-256 CSP headers, sanitized `structuredContent`, and explicit **Attach** (`updateModelContext`) only — exposed solely when `--enable-ui` is active.
   - Added `agy-bridge marketplace {build-council,validate}` (`src/agy_bridge/peers/marketplace.py`) generating the self-contained `bridge-council` Marketplace plugin (validated cleanly with `agy plugin validate --strict`, using server key `council` to stay within the 64-character tool-name limit).
-  - Expanded `.github/workflows/ci.yml` (`test` Marketplace validation + `dist-test` 3-resource checks) and `tests/test_use_case_matrix_coverage.py`.
+  - Expanded `.github/workflows/ci.yml` (`test` Marketplace validation) and `tests/test_use_case_matrix_coverage.py`.
+- **Local Silicon, LiteRT-LM & Offline Multimodal Search (`v2.6` Phase 1):**
+  - Added `connect litert` preset, offline `agy-bridge local-model silicon`, `colab fit --target apple-ane|nvidia-rtx-16|intel-npu`, and optional `--litertlm` export on `colab shrink-hf`/`finetune-hf`.
+  - Added local `EmbeddingGemma 2` code search (`search index|query --backend local --per-model-index --rebuild`), `search status`, `search purge`, and offline 30s Gemma 4 WAV audio budget helper (`inspect_local_audio_budget()`).
+- **Hosted Colab Lifecycle, Kaggle Sibling & `UC22` Graduation (`v2.6` Phase 2):**
+  - Added ownership-safe `colab hosted` session tracking (`colab_sessions.json`, no blind retries, confirm-gated runtime deletion), `colab serve` remote-proxy policy notice, and `watchdog.run_lease_watchdog()`.
+  - Added `agy-bridge kaggle {status,fit,bundle}` (external non-TEE, `pricing_source="unknown"`) and `agy-bridge graduate {init-suite,run}` held-out local acceptance harness (`GRADUATE`/`HOLD`/`REJECT`).
+- **`UC18` Empirical Cross-Provider Benchmarking & NVIDIA NIM Tier (`v2.6` Phase 3):**
+  - Added `connect nim` (`NVIDIA_API_KEY`, non-TEE, ~40 RPM max, `unknown_rate_limited_trial`, excluded from production defaults).
+  - Added `agy-bridge eval {qualify,run,rank,export-harbor,ingest-otel,history}` (`src/agy_bridge/workflows/eval_bench.py`) with Tier 1 qualification, Tier 2 honest cost-per-successful-task & team evals, secret-gated Cloud Harbor export (w/ GCS disclosure), OTel span ingestion, and `0o600` locked `eval_history.jsonl` feeding `pro recommend` (`docs/use-cases/18-empirical-cross-provider-benchmarking.md`).
+- **Runtime-Evidence Council, Full-Page Command Center (`global`) & Custom `file` Viewers (`v2.6` Phase 4):**
+  - Added repeatable `--evidence [KIND:]PATH` (`pytest`, `chrome-devtools`, `android`, `log`, `json`; symlink-safe, bounded, Layer-A redacted) to `council` and `diff-review`, plus inline `evidence_text`/`evidence_kind` on MCP `council_review`, with explicit `static_review_only` vs. `runtime_evidence_attached` reporting.
+  - Added `open_agy_bridge_command_center` (`ui://agy-bridge/command-center.html`, `global` dashboard aggregating team, 24h usage, readiness, eval rankings, and read-only Colab leases/sessions; no `updateModelContext`/`sendMessage`) and `open_agy_bridge_file_viewer` (`ui://agy-bridge/file-viewer.html`, read-only redacted viewer for `.agy-profile.json`, `.attest.json`, and `.council.json` with symlink, `2 MiB`, and untrusted-workspace guards).
+  - Expanded `.github/workflows/ci.yml` (`dist-test` 5-resource wheel checks) and MCP UI test assertions (`3/5/13/15` tools, `5` `ui://` HTML resources).
 
 ### Included Foundations (`v2.4` Phases 0–2)
 
 - `SpendFuse` parity, router ledger cost attribution, CLI `--` separator grammar, canonical trust & compiled execution plans, mobile fallback summary, MCP server-side auth guards, shared provider descriptor registry, capability-aware model discovery, `connect grok`, TTFT telemetry, and Dec 18 TEE allowlist checks.
+
+### Compatibility and safeguards
+
+Default MCP and CLI behavior remain unchanged when optional flags (`--enable-ui`, `--enable-swarm-tools`) are omitted. The `private` profile remains fail-closed, untrusted-workspace guards confine MCP path access, and external non-TEE tiers (Gemini, Grok, Kaggle, NVIDIA NIM) keep honest `unknown` pricing labels (never coerced to `$0.00`). New UI cards, the `global` Command Center, and the `file` viewer ship as strict SHA-256 CSP static HTML (`default-src 'none'`, zero `innerHTML`), and `src/agy_bridge/resources/assistant.html` is unchanged.
+
+### Release verification
+
+- Full pytest suite: `.venv/bin/python -m pytest -q` → `465 passed, 1 skipped, 4 subtests passed in 46.31s`.
+- Stdlib compilation (`py_compile`) and shell script syntax (`bash -n` on `bin/nearai-*` and `examples/*.sh`): exit `0`.
+- Isolated wheel `dist-test` (`antigravity_bridge-2.6.0-py3-none-any.whl`): `agy-bridge --version` / `nearai-agy --version` → `nearai_agy.py 2.6.0`, `10` shipped/seeded profiles, `5` packaged `ui://` HTML resources verified via `mcp-serve --enable-ui`, `ui setup|status|uninstall` (`plugin.json` version `2.6.0`), and `bridge-council` Marketplace build/validate (`valid: true`, `errors: []`, `warnings: []`, `agy_cli: {ran: true, returncode: 0, findings: []}`).
+- Drift check: `git diff --exit-code -- src/agy_bridge/resources/assistant.html` → exit `0`.
 
 ## [2.3.0] - 2026-12-21
 

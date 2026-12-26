@@ -1,6 +1,6 @@
 # Antigravity Bridge (`agy-bridge`) — Living Use-Case & Command Coverage Matrix
 
-> **Status:** Living Governance Artifact (`v2.3.0` Baseline)<br>
+> **Status:** Living Governance Artifact (`v2.6.0` Baseline)<br>
 > **Repository:** `seamusclawbot/antigravity-bridge`  
 > **YouTube Series Playlist:** [Complete 27-Episode Walkthrough](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ)<br>
 > **Canonical Entry Point:** `agy-bridge` (source-checkout / legacy compatibility shims: `./nearai_agy.py`, `nearai-agy`)  
@@ -29,7 +29,7 @@
 
 ## Section 1 — Master Use-Case & Sub-Flow Matrix
 
-*(Baseline `v2.3.0` cross-verified against `src/agy_bridge/`.)*
+*(Baseline `v2.6.0` cross-verified against `src/agy_bridge/`.)*
 
 | ID | Use Case & Sub-Flows | Representative User Prompts | Commands, Profiles, Plugins & Skills | Doc File | Video Status & URL | Synced Version |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |

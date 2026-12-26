@@ -10,6 +10,7 @@
 - **v2.1** exposed bridge workflows to external agents through a stdio MCP server.
 - **v2.2** added quota reports, per-session spend caps, worktree accounting, review artifacts, native Swarm integration, Colab leases and virtual routing.
 - **v2.3.0** adds the opt-in Antigravity Bridge Assistant. Developers can compare teams, inspect recorded costs and check readiness beside the conversation. Run `agy-bridge ui setup` and invoke `open_agy_bridge_assistant` in the Desktop App or IDE.
+- **v2.6.0** consolidates the `v2.4`–`v2.6` milestones: `SpendFuse` parity, canonical trust labels and compiled execution plans, Enterprise Gateway / `privacy` / `drift` / `watchdog` / `sidecar` / `statusline` / `eval` / `kaggle` / `graduate` workflows, `connect grok|gemini|litert|nim`, the `bridge-council` Marketplace plugin, runtime-evidence Council reviews, the full-page `global` Bridge Command Center, and read-only `file` artifact viewers (`pyproject.toml` remains `dependencies = []`).
 
 Preferences stay UI-scoped. Explicit **Attach** adds context without submitting work. Quota and gateway/default attestation probes are manual. TEE evidence alone leaves `overall: unverified` and cannot certify each selected model. The budget target is advisory. Configure `--max-spend-usd` for per-session SpendFuse enforcement.
 
