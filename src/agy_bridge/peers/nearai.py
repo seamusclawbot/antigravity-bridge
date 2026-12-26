@@ -2627,15 +2627,23 @@ def _is_reasoning_effort_error(status: int, detail: str) -> bool:
 def _die_empty_pro_exec_stream(model: str, timeout: int, truncation_reason: str,
                                reasoning_chars: int, finish_reason: str,
                                stream_error: str, e2ee: bool = False,
-                               partial: bool = False) -> None:
+                               partial: bool = False,
+                               reasoning_effort: str | None = None) -> None:
     prefix = "E2EE stream" if e2ee else "Stream"
+    eff = (reasoning_effort or "").strip().lower()
     if stream_error:
         die("Upstream NEAR AI %s error (%s): %s" % (prefix.lower(), model, stream_error[:240]))
     if truncation_reason == "timeout":
+        if eff == "none":
+            timeout_hint = "retry with a higher --timeout or a smaller input chunk"
+        elif eff == "low":
+            timeout_hint = "retry with --reasoning-effort none, a higher --timeout, or a smaller input chunk"
+        else:
+            timeout_hint = "retry with a higher --timeout, --reasoning-effort none, --reasoning-effort low, or a smaller input chunk"
         die(
             "%s reached --timeout (%ds) %s "
-            "(model=%s, reasoning_chars=%d; retry with a higher --timeout, --reasoning-effort low, or a smaller input chunk)"
-            % (prefix, timeout, "mid-response (output truncated)" if partial else "before emitting content", model, reasoning_chars)
+            "(model=%s, reasoning_chars=%d; %s)"
+            % (prefix, timeout, "mid-response (output truncated)" if partial else "before emitting content", model, reasoning_chars, timeout_hint)
         )
     if truncation_reason == "byte_limit":
         die(
@@ -2655,7 +2663,17 @@ def _die_empty_pro_exec_stream(model: str, timeout: int, truncation_reason: str,
         )
     hint = ""
     if finish_reason == "length":
-        hint = "; output budget exhausted (retry with higher --max-tokens or --reasoning-effort low)"
+        if eff == "none":
+            hint = "; output budget exhausted (retry with higher --max-tokens or a smaller input chunk)"
+        elif eff == "low" and reasoning_chars > 0:
+            hint = (
+                "; output budget exhausted during reasoning even under --reasoning-effort low "
+                "(retry with --reasoning-effort none, higher --max-tokens, or a smaller input chunk)"
+            )
+        elif eff == "low":
+            hint = "; output budget exhausted (retry with --reasoning-effort none, higher --max-tokens, or a smaller input chunk)"
+        else:
+            hint = "; output budget exhausted (retry with --reasoning-effort none, --reasoning-effort low, or higher --max-tokens)"
     die(
         "Upstream NEAR AI model (%s) returned empty content "
         "(finish_reason=%s, reasoning_chars=%d)%s"
@@ -3078,6 +3096,7 @@ def cmd_pro_exec(args) -> int:
                                         model, timeout, truncation_reason, reasoning_chars,
                                         finish_reason, stream_error, e2ee=True,
                                         partial=bool(accumulated),
+                                        reasoning_effort=reasoning_effort,
                                     )
                                 return _finish_ok(model, ptok, ctok, used_e2ee=True, used_stream=True)
                             else:
@@ -3121,7 +3140,8 @@ def cmd_pro_exec(args) -> int:
                                             )
                                             return 1
                                         _die_empty_pro_exec_stream(
-                                            model, timeout, "", reasoning_chars, finish_reason, "", e2ee=True
+                                            model, timeout, "", reasoning_chars, finish_reason, "", e2ee=True,
+                                            reasoning_effort=reasoning_effort,
                                         )
                                     _emit_block(content)
                                 record_ledger_entry(model, ptok, ctok, caller="pro exec (e2ee)")
@@ -3229,6 +3249,7 @@ def cmd_pro_exec(args) -> int:
                                 model, timeout, truncation_reason, reasoning_chars,
                                 finish_reason, stream_error, e2ee=False,
                                 partial=bool(accumulated),
+                                reasoning_effort=reasoning_effort,
                             )
                         return _finish_ok(model, ptok, ctok, used_e2ee=False, used_stream=True)
                     else:
@@ -3267,7 +3288,8 @@ def cmd_pro_exec(args) -> int:
                                     )
                                     return 1
                                 _die_empty_pro_exec_stream(
-                                    model, timeout, "", reasoning_chars, finish_reason, "", e2ee=False
+                                    model, timeout, "", reasoning_chars, finish_reason, "", e2ee=False,
+                                    reasoning_effort=reasoning_effort,
                                 )
                             _emit_block(content)
                         record_ledger_entry(model, ptok, ctok, caller="pro exec")
