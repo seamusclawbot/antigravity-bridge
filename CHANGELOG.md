@@ -4,6 +4,30 @@ All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.3] - 2026-12-26
+
+> *Live-verified NVIDIA NIM router profile update replacing retired HTTP `410 Gone` models with Nemotron 3.5 routes, plus isolated E2EE and verifier checks and distribution readiness verification. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*
+
+### Fixed & Improved
+
+- **NVIDIA NIM router profiles (`profiles/nim.json`, `src/agy_bridge/data/profiles/nim.json`):**
+  - Replaced `nvidia/llama-3.3-nemotron-super-49b-v1` and `meta/llama-3.1-70b-instruct` (EOL 2026-08-26, HTTP `410 Gone`) with live-verified Nemotron 3.5 models.
+  - `nim/nemotron-super` → `nvidia/nemotron-3.5-super-vl-120b-a12b` (chat HTTP `200` in 1179ms, tool calling HTTP `200` with `tool_calls=['ping']` in 592ms, fallback `nim/nemotron-lightning`).
+  - `nim/nemotron-lightning` → `nvidia/nemotron-3.5-lightning-30b-a3b` (chat HTTP `200` in 1675ms, tool calling HTTP `200` with `tool_calls=['ping']` in 629ms, fallback `[]`).
+  - Preserved external/non-TEE prototyping settings (`attestation_required: false`, `policy: general`, `e2ee: false`, `free: false`).
+- **Tests (`tests/test_v2_8_2_dogfooding_polish.py`):**
+  - Strengthened `test_nim` with explicit `physical_model_id`, `fallback_models`, and `tiers` assertions.
+
+### Verification
+
+- Full stdlib-only pytest suite: `.venv/bin/python -m pytest -q` → `569 passed, 8 skipped, 31 subtests passed in 62.13s`.
+- Targeted NIM suite → `29 passed, 4 subtests passed in 9.24s`.
+- Isolated `[e2ee,verifiers]` temporary venv (`nearai-inference-sdk 0.6.0`): verifier/attestation suite → `39 passed, 55 subtests passed in 8.80s` (`0 skipped`).
+  - Live `verify-chat` (`Qwen/Qwen3.8-27B`) verified gateway/model TDX quotes, GPU evidence, and OHTTP/TLS/request bindings. The result remained `overall: unverified` (ITA HTTP `429` rate limit, `2` `model_attestation` candidates).
+  - Live E2EE v4 round-trip → HTTP `200` in 5326ms.
+- Distribution dry-runs: `bridge-council` Marketplace bundle passed `agy plugin validate --strict` (rc `0`). `uv build` produced a pre-bump `2.8.2` dry-run wheel and sdist with `11` profiles, `5` HTML resources, `compat_snapshot.json`, and zero core `Requires-Dist` entries.
+- Independent NEAR AI TEE diff audit (`deepseek-ai/DeepSeek-V4.1-Flash-1017 --tee --reasoning-effort none`): PASS.
+
 ## [2.8.2] - 2026-12-26
 
 > *Dogfooding polish release fixing false-positive `intel-npu` silicon detection, surfacing `ttft_ms` latency telemetry and ANSI-aligned tables in `ledger`, adding fail-closed AMD SEV-SNP attestation evidence detection, shipping the NVIDIA NIM router profile (`11` profiles), and refreshing Method 2 docs. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*
