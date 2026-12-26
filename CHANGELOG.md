@@ -4,6 +4,37 @@ All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.1] - 2026-12-26
+
+> *Adds Track 5 (`B-04`): optional `[verifiers]`-only GCP Confidential Space (H100) OIDC/EAT verifier, optional caller-pinned Intel Trust Authority (ITA) JWT verifier, and CLI TDX measurement pinning flags. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only; optional `[verifiers]`, `[e2ee]`, `[sdk]`, `[adk]`, and `[dev]` extras strictly isolated).*
+
+### Added
+
+- **GCP Confidential Space (H100) OIDC/EAT verifier (`B-04`):**
+  - Added `src/agy_bridge/attestation/verifiers/gcp_confidential_space.py` (stdlib-only at import time, lazy `PyJWT`) plus backwards-compatibility shim `verifiers/gcp_confidential_space.py`.
+  - Verifies `confidentialcomputing.googleapis.com` `RS256` tokens against allowlisted Google JWKS (`www.googleapis.com`, `confidentialcomputing.googleapis.com`), `kid`, `iss`, `aud`, `exp`/`nbf`, `eat_nonce` (string or list), `hwmodel`, `dbgstat == "disabled-since-boot"`, `secboot`, `swname`, pinned `submods.container.image_digest`, `submods.nvidia_gpu.cc_mode == "ON"`, and GPU `hwmodel == "GCP_NVIDIA_H100"`.
+  - Explicitly labels results `verification_scope: "workload_identity_and_tee_state"` and `inference_receipt_verified: false` (does not prove per-invocation inference receipts unless the workload itself signs request/response hashes).
+- **Caller-pinned Intel Trust Authority (ITA) JWT verifier & TDX measurement pinning (`B-04`):**
+  - Added `src/agy_bridge/attestation/verifiers/ita.py` (stdlib-only at import time, lazy `PyJWT`) plus `verifiers/ita.py` shim verifying `PS384`/`RS256` JWTs from allowlisted `portal[.eu].trustauthority.intel.com/certs` JWKS with `jku` matching, cross-region issuer locking, caller-pinned `policy_ids` (1–10), `policy_ids_unmatched` rejection, explicit non-debug checks, `attester_tcb_status`, flat/nested TDX measurement pins (`mr_td`/`mr_config_id`/`rt_mr3`), optional nonce matching, and aggregate `verify_ita_response()`.
+  - Wired `expected_model_measurements`, `ita_policy_ids`, `ita_jwks_url`, `ita_policy_must_match`, and `ita_jwks_fetch_fn` into `collect_evidence()` / `verify_chat_completion()` (aborting before `/chat/completions` on failed ITA preflight).
+- **CLI exposure:**
+  - Added `agy-bridge attest {gcp-cs,ita}` with bounded regular non-symlink `--token-file` / `--token-stdin` input guards.
+  - Added `--pin-{,model-}{mr-td,mr-config-id,rt-mr3}`, `--ita-policy-id`, `--ita-jwks-url`, and `--pccs-url` to `attest-route-check`, `attest-evidence`, and `verify-chat` (fail-closed without `--verify-crypto` or when combined with `--no-verify-crypto`).
+- **Tests, CI & documentation:**
+  - Added `tests/test_v2_7_phase5_attestation.py` (Python 3.10-safe `tomllib` guard, zero literal JWTs, full positive and fail-closed negative-test matrices for both GCP Confidential Space H100 and caller-pinned ITA JWTs).
+  - Updated `.github/workflows/ci.yml` (`tests/test_v2_7_phase5_attestation.py` crypto test run and `attest` `--help` checks), `docs/USE_CASE_MATRIX.md` (`52` top-level / `89` nested), `docs/use-cases/07-private-routing-attestation-e2ee.md`, and `SECURITY.md`.
+
+### Compatibility and safeguards
+
+`pyproject.toml` keeps `dependencies = []` (Python 3.10+ stdlib only). Core imports never pull in `PyJWT` or `cryptography`. NEAR AI `overall` remains `"unverified"` unconditionally while end-to-end chained model-to-Gateway proof and vendor-published production `ITA_POLICY_IDS` remain open upstream. `src/agy_bridge/resources/assistant.html` is unchanged.
+
+### Release verification
+
+- Full stdlib-only pytest suite: `.venv/bin/python -m pytest -q` → `520 passed, 8 skipped, 27 subtests passed in 51.23s`.
+- Cryptographic Track 5 matrix (`PyJWT` + `cryptography`): `PYTHONPATH=src:. /usr/local/bin/python3 -m pytest -v tests/test_v2_7_phase5_attestation.py` → `17 passed, 55 subtests passed in 1.05s` (`0 skipped`).
+- `py_compile`, `bash -n` on `bin/nearai-*` and `examples/*.sh`, and `git diff --exit-code -- src/agy_bridge/resources/assistant.html` → exit `0`.
+- Isolated wheel `dist-test` (`antigravity_bridge-2.7.1-py3-none-any.whl`): `agy-bridge --version` / `nearai-agy --version` → `nearai_agy.py 2.7.1`, `10` shipped/seeded profiles, `5` packaged `ui://` HTML resources, `compat_snapshot.json` SHA-256 integrity (`7` models, `freshness: current`), `a2a export --json` (`version: 2.7.1`), `adapter status --json` (`core_dependencies: []`), and `attest {,--help,gcp-cs --help,ita --help}` verified.
+
 ## [2.7.0] - 2026-12-26
 
 > *Consolidates `v2.7` Tracks 1–4: compatibility snapshots & sunset migration guides, DLP-gated async batch offload & sanitized Decisions API eval, scale-to-zero Cloud Run GPU vLLM peer, and A2A/SDK/ADK interoperability with server-side MCP auth and `Watch`-status Streamable HTTP MCP. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only; optional `[verifiers]`, `[e2ee]`, `[sdk]`, `[adk]`, and `[dev]` extras strictly isolated). Track 5 (`B-04` hardware-attested verification contracts) is deferred to `v2.7.1`/`v2.8`.*
