@@ -58,6 +58,11 @@ Antigravity Bridge lets you use cloud, local, and specialist AI models together 
 git clone https://github.com/seamusclawbot/antigravity-bridge.git && cd antigravity-bridge
 
 # Mode B: Optional pip install (puts `agy-bridge` and `nearai-agy` CLIs on PATH)
+pip install agy-bridge
+# pip install "agy-bridge[verifiers]"
+# pip install "agy-bridge[e2ee]"
+
+# Editable installs from the cloned repository
 # pip install -e .                 # stdlib-only core (run `agy-bridge run frontier`, `agy-bridge connect ollama`, etc.)
 # pip install -e ".[verifiers]"    # include optional TDX/NRAS/OHTTP/signature verifiers
 # pip install -e ".[e2ee]"         # include optional E2EE v4 transport (Python 3.12+)
@@ -84,7 +89,7 @@ export NEAR_AI_KEY="sk-..."
 | **Connect any local/cloud provider preset** (`ollama`, `mlx`, `litert`, `openrouter`, `openai`, `anthropic`, `grok`, `gemini`) | `agy-bridge connect ollama` *(or `connect litert` / `connect gemini --dlp redact`)* |
 | **Live CLI `statusLine` widget** *(zero-network context %, quota, trust, spend, Colab leases)* | `agy-bridge statusline --snippet` |
 | **Run multi-model adversarial review** (`frontier`, `tee-security`, `fast`, `--template debug-hypotheses`) | `agy-bridge diff-review --staged` |
-| **Package & validate `Bridge Council` Marketplace plugin** | `agy-bridge marketplace build-council --out ./dist/bridge-council` |
+| **Package & validate `Bridge Council` Marketplace plugin** | `agy-bridge marketplace build-council --out ./dist/bridge-council` or download `bridge-council-vX.Y.Z.zip` attached to [GitHub Releases](https://github.com/seamusclawbot/antigravity-bridge/releases). |
 | **Refresh floating `latest:*` frontier selectors** | `agy-bridge refresh-frontiers` |
 | **Private TEE vision / semantic search / voice transcription** | `agy-bridge vision`, `agy-bridge search`, `agy-bridge transcribe` |
 | **Unified cross-peer spend & local-savings ledger** | `agy-bridge ledger --by-peer --since 30d` |

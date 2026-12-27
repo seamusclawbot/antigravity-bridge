@@ -241,11 +241,11 @@ class TestV27Phase4Adapters(unittest.TestCase):
         with mock.patch("importlib.import_module", side_effect=_block_optional):
             with self.assertRaises(ImportError) as ctx_sdk:
                 adapter.build_antigravity_sdk_config()
-            self.assertIn("antigravity-bridge[sdk]", str(ctx_sdk.exception))
+            self.assertIn("agy-bridge[sdk]", str(ctx_sdk.exception))
 
             with self.assertRaises(ImportError) as ctx_adk:
                 adapter.build_adk_mcp_toolset()
-            self.assertIn("antigravity-bridge[adk]", str(ctx_adk.exception))
+            self.assertIn("agy-bridge[adk]", str(ctx_adk.exception))
 
     def test_mock_sdk_and_adk_factories_and_http_token_guard(self) -> None:
         calls: dict[str, object] = {}

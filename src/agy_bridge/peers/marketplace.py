@@ -33,7 +33,7 @@ screening, and hardware-TEE attestation preflight for Google Antigravity.
 
 ## Prerequisites
 
-- Python 3.10+ with `antigravity-bridge` (`agy-bridge`) installed on `PATH`.
+- Python 3.10+ with `agy-bridge` on `PATH` (install with `pip install agy-bridge`).
 - Optional: `NEAR_AI_KEY` for NEAR AI models / Layer B TEE `privacy-filter`.
 - Optional: `XAI_API_KEY` or `grok` CLI for Grok panel participation.
 

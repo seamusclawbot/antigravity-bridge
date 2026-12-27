@@ -50,13 +50,13 @@ def probe_sdk_adk_adapters() -> dict[str, Any]:
                 "installed": sdk_installed,
                 "modules_checked": ["google.antigravity", "google_antigravity"],
                 "extra": "sdk",
-                "install_hint": 'pip install "antigravity-bridge[sdk]"',
+                "install_hint": 'pip install "agy-bridge[sdk]"',
             },
             "google_adk": {
                 "installed": adk_installed,
                 "modules_checked": ["google.adk"],
                 "extra": "adk",
-                "install_hint": 'pip install "antigravity-bridge[adk]"',
+                "install_hint": 'pip install "agy-bridge[adk]"',
             },
         },
     }
@@ -272,7 +272,7 @@ class BridgeRouterAdapter:
                 except ImportError as exc:
                     raise ImportError(
                         'Optional dependency "google-antigravity" is not installed. '
-                        'Install with: pip install "antigravity-bridge[sdk]"'
+                        'Install with: pip install "agy-bridge[sdk]"'
                     ) from exc
 
         kwargs: dict[str, Any] = {
@@ -319,7 +319,7 @@ class BridgeRouterAdapter:
             except ImportError as exc:
                 raise ImportError(
                     'Optional dependency "google-adk" is not installed. '
-                    'Install with: pip install "antigravity-bridge[adk]"'
+                    'Install with: pip install "agy-bridge[adk]"'
                 ) from exc
 
         tool_filter = list(self.allow_tools) if self.allow_tools else None
@@ -354,7 +354,7 @@ class BridgeRouterAdapter:
                 "model": self.local_openai_spec(base_url=base_url, model=model),
                 "mcp": self.mcp_stdio_spec(),
                 "extra": "sdk",
-                "install_hint": 'pip install "antigravity-bridge[sdk]"',
+                "install_hint": 'pip install "agy-bridge[sdk]"',
             }
             code = (
                 "from agy_bridge.adapters import BridgeRouterAdapter\n"
@@ -375,7 +375,7 @@ class BridgeRouterAdapter:
             spec = self.adk_integration_spec(base_url=base_url, model=model, mcp_transport="stdio")
             spec["target"] = "adk"
             spec["extra"] = "adk"
-            spec["install_hint"] = 'pip install "antigravity-bridge[adk]"'
+            spec["install_hint"] = 'pip install "agy-bridge[adk]"'
             code = (
                 "from agy_bridge.adapters import BridgeRouterAdapter\n"
                 "\n"

@@ -397,7 +397,7 @@ def _run_router_profile(
         if not e2ee_ok:
             sys.stderr.write(
                 "agy-bridge: router profile '%s' includes E2EE route(s), but nearai-inference-sdk is not installed.\n"
-                "  Install with: pip install 'antigravity-bridge[e2ee]'\n" % profile_name
+                "  Install with: pip install 'agy-bridge[e2ee]'\n" % profile_name
             )
             return 1
 
@@ -1126,7 +1126,7 @@ def cmd_doctor(args) -> int:
         if is_e2ee_available():
             print("  e2ee sdk    : %s" % green("nearai-inference-sdk %s (E2EE v4 ready)" % (e2ee_sdk_version() or "installed")))
         else:
-            print("  e2ee sdk    : %s" % dim("not installed (optional: pip install 'antigravity-bridge[e2ee]')"))
+            print("  e2ee sdk    : %s" % dim("not installed (optional: pip install 'agy-bridge[e2ee]')"))
     except Exception:
         print("  e2ee sdk    : %s" % dim("unavailable"))
 
