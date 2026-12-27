@@ -18,6 +18,7 @@
 - **v2.8.2** fixes false-positive `intel-npu` detection on non-Linux hosts, surfaces nearest-rank `ttft_ms` latency stats with ANSI-aligned tables in `ledger`, adds fail-closed AMD SEV-SNP evidence detection (keeping `overall: unverified` and ignoring hint-only claims), ships byte-identical `nim.json` prototyping router profiles (`11` shipped profiles), and updates Method 2 docs for Gemini 4 and `/voice`.
 - **v2.8.3** replaces retired NVIDIA NIM models with live-verified Nemotron 3.5 Super and Lightning routes for non-TEE prototyping, strengthens router tests, and checks isolated E2EE, attestation, and distribution readiness.
 - **v2.8.4** renames the PyPI distribution to `agy-bridge`, automates publishing through OIDC Trusted Publishing, and attaches the Bridge Council Marketplace zip and SHA-256 checksums to GitHub Releases.
+- **v2.8.5** pins GitHub Actions and release build tools, verifies SHA-256 checksums across jobs, attests Bridge Council zip provenance, and limits PyPI Trusted Publishing to the `pypi` environment.
 
 Preferences stay UI-scoped. Explicit **Attach** adds context without submitting work. Quota and gateway/default attestation probes are manual. TEE evidence alone leaves `overall: unverified` and cannot certify each selected model. The budget target is advisory. Configure `--max-spend-usd` for per-session SpendFuse enforcement.
 

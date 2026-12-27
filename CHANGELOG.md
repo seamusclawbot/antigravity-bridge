@@ -4,6 +4,26 @@ All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.5] - 2026-12-27
+
+> *This supply-chain hardening release exercises SHA-pinned GitHub Actions, pinned build tools with build isolation disabled, cross-job SHA-256 verification, build provenance attestation for Bridge Council zip assets, and environment-scoped PyPI Trusted Publishing (`environment: pypi`). `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*
+
+### Security & Hardening
+
+- **GitHub Actions & release pipeline (`cf844a2`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/dependabot.yml`):**
+  - Pinned all 17 `uses:` references to 40-character commit SHAs and upgraded to `checkout@v7.0.1`, `setup-python@v7.1.0`, `setup-node@v7.2.0`, `upload-artifact@v7.0.2`, `download-artifact@v8.0.2`, `attest-build-provenance@v4.2.2`, and `gh-action-pypi-publish@release/v1`.
+  - Pinned release build tools (`pip==26.3.1`, `build==1.6.1`, `twine==7.0.0`, `setuptools==84.2.1`, `wheel==0.48.0`) and enabled `--no-isolation`.
+  - Added cross-job verification against `SHA256SUMS.txt` before publishing, attesting, or uploading assets. Added the `attest-release-assets` job with `actions/attest-build-provenance` and removed `--clobber` from release uploads.
+  - Added weekly Dependabot updates.
+- **Repository & PyPI controls:**
+  - Enabled the selected-actions allowlist, mandatory SHA pinning, Dependabot security updates, Private Vulnerability Reporting, and `delete_branch_on_merge`.
+  - Activated three rulesets (`protect-main`, `require-ci-on-main`, `protect-release-tags`). Restricted the GitHub `pypi` environment to `v*` tags and bound the PyPI Trusted Publisher exclusively to `environment: pypi`.
+
+### Verification
+
+- CI run `52156442379` (`cf844a2`) → `6/6` green on SHA-pinned v7 Actions.
+- Prior full stdlib-only suite (`9b812cf`) → `568 passed`, 1 flaky timing race (passed on rerun in `0.91s`), `8 skipped`, `31 subtests passed`.
+
 ## [2.8.4] - 2026-12-27
 
 > *Publishes the PyPI distribution as `agy-bridge` to avoid a name collision with the unrelated third-party `antigravity-bridge` package on PyPI. Automates OIDC publishing to PyPI and packages the Bridge Council Marketplace zip and `SHA256SUMS.txt` as GitHub Release assets. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*

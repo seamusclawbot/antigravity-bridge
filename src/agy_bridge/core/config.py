@@ -29,7 +29,7 @@ import urllib.request
 from pathlib import Path
 from agy_bridge.attestation.evidence import redact_secrets
 
-VERSION = "2.8.4"
+VERSION = "2.8.5"
 
 DEFAULT_GATEWAY = "https://cloud-api.near.ai/v1"
 DEFAULT_TTL = 3600

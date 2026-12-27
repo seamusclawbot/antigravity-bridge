@@ -579,6 +579,7 @@ never written into a generated launcher.
   - **Dogfooding Polish (`v2.8.2`):** Fixes false-positive `intel-npu` silicon detection on non-Linux hosts, adds nearest-rank `ttft_ms` telemetry and ANSI-aligned tables to `ledger`, adds fail-closed AMD SEV-SNP evidence detection (hint-only claims rejected, `overall: unverified`), ships byte-identical `profiles/nim.json` (`11` shipped profiles), and refreshes Method 2 docs for Gemini 4 and `/voice`.
   - **NVIDIA NIM Router Refresh (`v2.8.3`):** Routes `nim/nemotron-super` and `nim/nemotron-lightning` to live-verified Nemotron 3.5 models, preserves non-TEE prototyping settings, and adds explicit model, fallback, and tier assertions.
   - **PyPI and Marketplace Releases (`v2.8.4`):** Publishes `agy-bridge` to PyPI via OIDC Trusted Publishing and attaches `bridge-council-vX.Y.Z.zip` and `SHA256SUMS.txt` to each GitHub Release.
+  - **Release Supply Chain Security (`v2.8.5`):** Pins GitHub Actions by commit SHA and build tools by version, verifies `SHA256SUMS.txt` across jobs, attests provenance for `bridge-council-vX.Y.Z.zip`, and restricts PyPI Trusted Publishing to `environment: pypi`.
 - Only Python's standard library is used, and the core package targets Python 3.10+.
 - The generated bash avoids `"${arr[@]}"` on empty arrays because bash 3.2 (the
   macOS default) treats that as an unbound-variable error under `set -u`.
