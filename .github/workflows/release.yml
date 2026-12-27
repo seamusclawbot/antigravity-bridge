@@ -16,14 +16,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: python -m pip install --upgrade pip && pip install build twine
-      - run: python -m build --outdir dist && twine check --strict dist/*
+      - run: python -m pip install --no-cache-dir pip==26.3.1 build==1.6.1 twine==7.0.0 setuptools==84.2.1 wheel==0.48.0
+      - run: python -m build --no-isolation --outdir dist && twine check --strict dist/*
       - name: Verify wheel metadata and package data
         run: |
           python - <<'PY'
@@ -83,11 +83,11 @@ jobs:
           unzip -t "$assets/$archive"
           (cd "${GITHUB_WORKSPACE}/dist" && sha256sum *.whl *.tar.gz) > "$assets/SHA256SUMS.txt"
           (cd "$assets" && sha256sum "$archive") >> "$assets/SHA256SUMS.txt"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pypi-dist
           path: dist/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-assets
           path: release-assets/
@@ -103,24 +103,60 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pypi-dist
           path: dist
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release-assets
+      - name: Verify wheel and sdist checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && grep -E '\.(whl|tar\.gz)$' ../release-assets/SHA256SUMS.txt | sha256sum -c -)
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+
+  attest-release-assets:
+    needs: [build, publish-pypi]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: release-assets
+      - name: Verify Bridge Council ZIP checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd release-assets && grep -F "bridge-council-${GITHUB_REF_NAME}.zip" SHA256SUMS.txt | sha256sum -c -)
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release-assets/bridge-council-*.zip
 
   attach-release-assets:
-    needs: build
+    needs: [build, publish-pypi, attest-release-assets]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-assets
           path: release-assets
-      - run: gh release upload "${GITHUB_REF_NAME}" release-assets/* --clobber
+      - name: Verify Bridge Council ZIP checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd release-assets && grep -F "bridge-council-${GITHUB_REF_NAME}.zip" SHA256SUMS.txt | sha256sum -c -)
+      - run: gh release upload "${GITHUB_REF_NAME}" release-assets/*
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
