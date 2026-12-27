@@ -4,6 +4,26 @@ All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.4] - 2026-12-27
+
+> *Publishes the PyPI distribution as `agy-bridge` to avoid a name collision with the unrelated third-party `antigravity-bridge` package on PyPI. Automates OIDC publishing to PyPI and packages the Bridge Council Marketplace zip and `SHA256SUMS.txt` as GitHub Release assets. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*
+
+### Added & Changed
+
+- **PyPI distribution rename (`pyproject.toml`, install hints in `src/agy_bridge/`, `tests/test_v2_7_phase4_interop.py`, `README.md`, `SECURITY.md`):**
+  - Renamed `[project].name` to `agy-bridge`. Kept the GitHub repository `seamusclawbot/antigravity-bridge`, import package `agy_bridge`, CLI commands `agy-bridge` and `nearai-agy`, and all optional extras unchanged.
+  - Aligned the `[e2ee]` SDK hint in `SECURITY.md` with `nearai-inference-sdk>=0.5.0`.
+- **Automated release workflow (`.github/workflows/release.yml`):**
+  - On GitHub Release publication, builds the wheel and sdist, runs `twine check --strict`, and cross-checks the tag against the versions in `pyproject.toml` and the wheel.
+  - Asserts zero core `Requires-Dist` entries and verifies the required `Provides-Extra` entries (`verifiers`, `e2ee`, `sdk`, `adk`, `dev`).
+  - Validates the Bridge Council Marketplace bundle, creates `bridge-council-vX.Y.Z.zip` and `SHA256SUMS.txt`, publishes to PyPI via OIDC Trusted Publishing (`environment: pypi`), and attaches the assets to the GitHub Release.
+
+### Verification
+
+- Dry-run `uv build` produced `agy_bridge-2.8.3-py3-none-any.whl` (pre-bump `Name: agy-bridge`, `8` optional extra `Requires-Dist` lines, zero core dependencies).
+- Targeted packaging, interop, Marketplace, and hygiene tests → `25 passed in 3.89s`. Python 3.10 AST checks passed. Zero remaining `antigravity-bridge[` strings in `src/`, `tests/`, `SECURITY.md`, or `README.md`. YAML, Bash, and Python syntax checks passed for `release.yml`.
+- Independent NEAR AI TEE audit (`deepseek-ai/DeepSeek-V4.1-Flash-1017 --tee --reasoning-effort none`): hardened `release.yml` with a concurrency guard, `set -euo pipefail`, a `pyproject.toml` vs tag cross-check, and `Provides-Extra` verification.
+
 ## [2.8.3] - 2026-12-26
 
 > *Live-verified NVIDIA NIM router profile update replacing retired HTTP `410 Gone` models with Nemotron 3.5 routes, plus isolated E2EE and verifier checks and distribution readiness verification. `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*
