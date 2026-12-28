@@ -27,8 +27,8 @@ Static leaderboards and synthetic token-price tables rarely tell you which model
 
 ```sh
 agy-bridge eval qualify --offline --json
-agy-bridge eval qualify --candidates nearai:deepseek-ai/DeepSeek-V4.1-Flash-1017,nim:meta/llama-3.1-70b-instruct --task-class agentic --json
-agy-bridge connect nim --model meta/llama-3.1-70b-instruct --dlp redact --dry-run --json
+agy-bridge eval qualify --candidates nearai:deepseek-ai/DeepSeek-V4.1-Flash-1017,nim:nvidia/nemotron-3.5-super-vl-120b-a12b --task-class agentic --json
+agy-bridge connect nim --model nvidia/nemotron-3.5-super-vl-120b-a12b --dlp redact --dry-run --json
 ```
 
 ### UC18.2 · Tier 2 Cost-per-Successful-Task & Team Evals (`eval run`)
