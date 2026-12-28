@@ -218,7 +218,7 @@ To ensure none of the ideas from our initial design & brainstorming session are 
 
 ## 6. Session Workflow Convention
 
-1. Start each phase in a **fresh Antigravity session** using the copy-paste prompt in [`ResumeWork.md`](../../ResumeWork.md).
+1. Start each phase in a **fresh Antigravity session** using the copy-paste prompt in [`ResumeWork.md`](../maintainers/ResumeWork.md).
 2. Complete deliverables + offline unit tests + live verification for that phase.
 3. Update `ResumeWork.md` at the end of the session with:
    - What shipped (files, commits, test counts, live verification notes).

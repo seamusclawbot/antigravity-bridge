@@ -73,13 +73,13 @@ src/agy_bridge/
 
 ## 3. Session-Per-Phase Baton Workflow (`ResumeWork.md`)
 
-Each phase below is sized to execute cleanly in **one dedicated chat session** using [`ResumeWork.md`](../../ResumeWork.md) as the baton between sessions:
+Each phase below is sized to execute cleanly in **one dedicated chat session** using [`ResumeWork.md`](../maintainers/ResumeWork.md) as the baton between sessions:
 
 1. **Start of Session:** Agent reads `ResumeWork.md` + the target phase in this plan, verifies git branch (`v2`) and baseline `pytest`, and executes only that phase.
 2. **End of Session (Mandatory Exit Gate):**
    - Run `py_compile`, `./.venv/bin/pytest -v`, and any phase-specific smoke/plugin checks.
    - Commit clean, atomic work to branch `v2`.
-   - Update [`ResumeWork.md`](../../ResumeWork.md) with: (a) what was completed and verified, (b) any new technical invariants or gotchas discovered, and (c) the updated **Ideal Prompt to Resume Work** pointing directly to the *next* phase.
+   - Update [`ResumeWork.md`](../maintainers/ResumeWork.md) with: (a) what was completed and verified, (b) any new technical invariants or gotchas discovered, and (c) the updated **Ideal Prompt to Resume Work** pointing directly to the *next* phase.
 
 ---
 

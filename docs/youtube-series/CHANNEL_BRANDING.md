@@ -22,15 +22,15 @@
 ### Channel Description (Copy-Paste)
 
 ```text
-Keep your IDE. Choose your intelligence. Control your costs.
+Unlock more models, specialist agents, multi-provider teams, and GPU workflows inside Google Antigravity.
 
-Antigravity Bridge (agy-bridge) is an open-source, zero-dependency Python bridge that connects Google Antigravity (CLI, IDE & Desktop App) with NEAR AI Cloud (including TEE-classified, open-weight, abliterated, and frontier models), local/LAN servers (Ollama, MLX, LM Studio, llama-server), Google Colab GPUs & Hugging Face, Codex CLI, Claude Code, Grok (xAI), Two-Layer DLP, and stdio MCP.
-
-Every video in the 34-episode developer series pairs plain-English Antigravity prompts with a permanent GitHub Use-Case Playbook (commands, trust boundaries, and cost accounting).
+Antigravity Bridge (agy-bridge) extends Google Antigravity (CLI, IDE & Desktop App) so you can keep Gemini in charge while delegating to specialist agents (NEAR AI, Codex, Claude Code, Grok), connect local Ollama/MLX/LiteRT servers, run multi-model code reviews and /swarm teams with hard spend caps, and use Google Colab or Cloud GPUs.
 
 Start here:
+• 3-Minute Quick Start: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/QUICKSTART.md
+• Video Guide by Outcome: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/videos/README.md
+• 6 Core Workflows: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/workflows/README.md
 • GitHub Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
-• Living Use-Case Matrix & 17 Playbooks: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md
 
 Disclaimer: Antigravity Bridge is an independent, unofficial, MIT-licensed community project and is not affiliated with, endorsed by, or sponsored by Google LLC or NEAR AI.
 ```
@@ -39,9 +39,10 @@ Disclaimer: Antigravity Bridge is an independent, unofficial, MIT-licensed commu
 
 | Link Title | URL |
 | :--- | :--- |
+| `3-Minute Quick Start` | `https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/QUICKSTART.md` |
+| `6 Core Workflows` | `https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/workflows/README.md` |
+| `Video Guide by Task` | `https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/videos/README.md` |
 | `GitHub Repository` | `https://github.com/seamusclawbot/antigravity-bridge` |
-| `17 Use-Case Playbooks` | `https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/USE_CASE_MATRIX.md` |
-| `User Guide` | `https://github.com/seamusclawbot/antigravity-bridge/blob/main/UserGuide.md` |
 
 ---
 
@@ -72,10 +73,22 @@ Disclaimer: Antigravity Bridge is an independent, unofficial, MIT-licensed commu
 
 | Playlist Title | Episodes | Notes |
 | :--- | :--- | :--- |
-| **Antigravity Bridge — Complete 34-Episode Guide** | `00` → `33` (in order) | Enable **"Set as official series for this playlist"** in Playlist Settings |
-| **Google Colab GPUs & Hugging Face Lab** | `00`, `16`, `17`, `18`, `19`, `20`, `31` | Great standalone shareable arc for HF/Colab users |
-| **Private AI, Two-Layer DLP, TEE Attestation & E2EE** | `00`, `11`, `12`, `13`, `14`, `28` | Security & privacy-focused viewers |
-| **Local LLMs, Multi-Model Review & Peer Subscriptions** | `00`, `06`, `07`, `08`, `09`, `10`, `21`, `26`, `27`, `29`, `30`, `32`, `33` | Everyday multi-model coding workflows |
+| **Start Using Antigravity Bridge** | Anchor Demos 1–3, `00`, `03`, `09`, `04` | Primary entry playlist for new Antigravity users |
+| **Local Models, Specialists & Subscriptions** | `04`, `07`, `08`, `09`, `10`, `21`, `30` | Ollama/MLX/LAN, Codex, Claude Code, Grok & MCP |
+| **Multi-Model Reviews, `/swarm` Teams & Side-Pane UI** | `06`, `24`, `25`, `26`, `29` | Council diff reviews, `/swarm` routing & Assistant UI |
+| **Google Colab GPUs & Hugging Face Lab** | `16`, `17`, `18`, `19`, `20`, `31` | HF model fit, live serving, GGUF shrinking, LoRA & evals |
+| **Privacy, Two-Layer DLP, Spend Caps & TEEs** | `11`, `12`, `13`, `14`, `15`, `23`, `27`, `28` | Data-flow inspection, DLP, SpendFuse & attestation limits |
+| **Antigravity Bridge — Complete 34-Episode Archive** | `00` → `33` (in order; `32`–`33` are Release Roundups) | Clean 3-sentence description linking to `docs/QUICKSTART.md` and `docs/videos/README.md` |
+
+### Main Playlist Description (`PLJzVZZT1DsoQ` — Copy-Paste After Pushing `main`)
+
+```text
+Walkthroughs for Antigravity Bridge (agy-bridge) — unlock local Ollama/MLX models, specialist agent delegation alongside Gemini (NEAR AI, Codex, Claude Code, Grok), multi-provider code reviews, /swarm teams, Colab GPUs, and hard spend caps in Google Antigravity.
+
+• 3-Minute Quick Start (pip install agy-bridge): https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/QUICKSTART.md
+• Browse Videos by Task: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/videos/README.md
+• 6 Core Workflows: https://github.com/seamusclawbot/antigravity-bridge/blob/main/docs/workflows/README.md
+```
 
 ---
 

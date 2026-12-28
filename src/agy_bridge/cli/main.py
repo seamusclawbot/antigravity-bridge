@@ -1033,7 +1033,7 @@ def cmd_doctor(args) -> int:
         return _run_doctor_swarm(args)
     cfg = load_config()
     print()
-    print(bold("nearai_agy %s" % VERSION))
+    print(bold("agy-bridge %s" % VERSION))
     print("  python      : %s" % sys.version.split()[0])
     print("  tool dir    : %s" % TOOL_DIR)
 
@@ -1483,17 +1483,73 @@ def add_filter_args(p, chat_default=True) -> None:
                    help="include image/embedding/rerank/systemone models too")
 
 
-def build_parser() -> argparse.ArgumentParser:
+class BridgeParser(argparse.ArgumentParser):
+    groups = (
+        ("Get started", "doctor init connect run"),
+        ("Specialists, reviews & UI", "pro diff-review council ui"),
+        ("GPUs, evaluation & local hardware", "colab local-model eval graduate"),
+        ("Privacy, spend & status", "privacy ledger quota statusline"),
+    )
+
+    def format_help(self):
+        return self._grouped_help(False)
+
+    def format_help_all(self):
+        return self._grouped_help(True)
+
+    def _grouped_help(self, expanded):
+        groups = list(self.groups)
+        if expanded:
+            aliases = "attestation-evidence sync_settings profiles test-systems"
+            groups.extend([
+                ("Profiles and diagnostics", "list list-profiles pick build refresh-frontiers "
+                 "probe verify sync-settings smoke-test systems-test"),
+                ("Attestation and utilities", "attest attest-route-check attest-evidence "
+                 "verify-chat vision search transcribe"),
+                ("Providers and integrations", "codex claude grok gateway mcp-serve a2a "
+                 "adapter sidecar marketplace"),
+            ])
+            listed = set(aliases.split())
+            for _, names in groups:
+                listed.update(names.split())
+            groups.extend([
+                ("Compute and monitoring", " ".join(sorted(self.commands.choices.keys() - listed))),
+                ("Compatibility aliases", aliases),
+            ])
+        descriptions = {a.dest: a.help.replace("%%", "%")
+                        for a in self.commands._get_subactions()}
+        formatter = self._get_formatter()
+        formatter.add_usage(self.usage, self._actions, [])
+        formatter.add_text(self.description)
+        formatter.start_section("options")
+        formatter.add_arguments(self._optionals._group_actions)
+        formatter.end_section()
+        lines = [formatter.format_help().rstrip()]
+        for title, names in groups:
+            lines.append(f"\n{title}:")
+            for name in names.split():
+                canonical = self.commands.choices[name].prog.split()[-1]
+                description = descriptions.get(name, f"alias for {canonical}")
+                lines.append(f"  {name:<21} {description}")
+        lines.append("\nRun 'agy-bridge <command> --help' for command flags, "
+                     "or 'agy-bridge --help-all' for all 48 commands.")
+        return "\n".join(lines) + "\n"
+
+
+def build_parser() -> BridgeParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--refresh", action="store_true", help="bypass the cache")
     common.add_argument("--offline", action="store_true", help="never touch the network")
 
-    parser = argparse.ArgumentParser(
-        prog="nearai_agy.py",
-        description="Build self-healing Antigravity CLI launchers for NEAR AI models.",
+    parser = BridgeParser(
+        prog="agy-bridge",
+        description="Extend Google Antigravity (CLI, IDE, and Desktop App) with additional models, specialist agents, multi-provider teams, and GPU compute.",
     )
-    parser.add_argument("--version", action="version", version="nearai_agy.py " + VERSION)
-    sub = parser.add_subparsers(dest="command")
+    parser.add_argument("--version", action="version", version="agy-bridge " + VERSION)
+    parser.add_argument("--help-all", action="store_true",
+                        help="show all commands including advanced workflows and compatibility aliases")
+    sub = parser.add_subparsers(dest="command", metavar="COMMAND", parser_class=argparse.ArgumentParser)
+    parser.commands = sub
 
     p_run = sub.add_parser("run", parents=[common], help="run Antigravity CLI, IDE, or Desktop App with a profile")
     p_run.add_argument("profile", help="profile name or path (e.g. qwen, anthropic)")
@@ -2806,7 +2862,10 @@ def build_parser() -> argparse.ArgumentParser:
     priv_sub = p_privacy.add_subparsers(dest="privacy_command")
 
     p_priv_explain = priv_sub.add_parser("explain", parents=[common], help="enumerate primary and secondary data-flow hops offline")
-    p_priv_explain.add_argument("--profile", default=None, help="profile name to inspect (default: frontier)")
+    profile_choice = p_priv_explain.add_mutually_exclusive_group()
+    profile_choice.add_argument("profile", nargs="?", default=argparse.SUPPRESS,
+                                help="profile name to inspect")
+    profile_choice.add_argument("--profile", default=None, help="profile name to inspect (default: frontier)")
     p_priv_explain.add_argument("--file", default=None, help="explicit profile JSON path")
     p_priv_explain.add_argument("--dlp", choices=["off", "warn", "redact", "block"], default="warn", help="effective DLP mode (default: warn)")
     p_priv_explain.add_argument("--privacy-filter", dest="privacy_filter", action="store_true", help="include Layer B TEE privacy-filter hop when external hops exist")
@@ -3799,6 +3858,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     parser = build_parser()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
+    for token in raw_argv:
+        if token == "--":
+            break
+        if token == "--help-all":
+            print(parser.format_help_all(), end="")
+            return 0
     run_passthrough_after_sep = None
     if raw_argv and raw_argv[0] == "run" and "--" in raw_argv:
         sep_idx = raw_argv.index("--")

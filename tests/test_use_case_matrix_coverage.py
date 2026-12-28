@@ -1,4 +1,4 @@
-"""Offline CLI, profile, MCP, and playbook drift checks for docs/USE_CASE_MATRIX.md."""
+"""Offline CLI, profile, MCP, and playbook drift checks for docs/reference/capability-matrix.md."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from agy_bridge.peers.local import CONNECT_PRESET_NAMES
 from agy_bridge.workflows.mcp_server import McpServer
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-MATRIX_PATH = REPO_ROOT / "docs" / "USE_CASE_MATRIX.md"
+MATRIX_PATH = REPO_ROOT / "docs" / "reference" / "capability-matrix.md"
 README_PATH = REPO_ROOT / "README.md"
 USE_CASES_DIR = REPO_ROOT / "docs" / "use-cases"
 PROFILES_DIR = REPO_ROOT / "profiles"
@@ -64,6 +64,18 @@ class TestUseCaseMatrixCoverage(unittest.TestCase):
         extra = sorted(documented - live)
         self.assertEqual(missing, [], f"Undocumented top-level CLI commands: {missing}")
         self.assertEqual(extra, [], f"Stale top-level CLI commands in matrix: {extra}")
+
+    def test_grouped_help_and_privacy_preview(self) -> None:
+        short = self.parser.format_help()
+        expanded = self.parser.format_help_all()
+        self.assertIn("context %", short)
+        self.assertNotIn("Compatibility aliases", short)
+        self.assertIn("Compatibility aliases", expanded)
+        for command in self.parser.commands.choices:
+            self.assertRegex(expanded, rf"(?m)^  {re.escape(command)}\s")
+        for args in (["lite"], ["--profile", "lite"]):
+            parsed = self.parser.parse_args(["privacy", "explain", *args, "--json"])
+            self.assertEqual(parsed.profile, "lite")
 
     def test_all_nested_subcommands_documented(self) -> None:
         sub_action = next(
@@ -165,14 +177,20 @@ class TestUseCaseMatrixCoverage(unittest.TestCase):
     def test_all_use_case_playbooks_linked_and_present(self) -> None:
         on_disk = sorted(p.name for p in USE_CASES_DIR.glob("*.md"))
         self.assertGreaterEqual(len(on_disk), 14)
-        matrix_links = sorted(set(re.findall(r"\(use-cases/([0-9a-z-]+\.md)\)", self.matrix_text)))
+        matrix_links = sorted(set(re.findall(r"\(\.\./use-cases/([0-9a-z-]+\.md)\)", self.matrix_text)))
         self.assertEqual(matrix_links, on_disk)
-        for name in on_disk:
-            self.assertIn(
-                f"docs/use-cases/{name}",
-                self.readme_text,
-                f"Playbook docs/use-cases/{name} is not linked from README.md",
-            )
+
+    def test_readme_links_to_first_steps_and_workflows(self) -> None:
+        self.assertIn("(docs/QUICKSTART.md)", self.readme_text)
+        for name in (
+            "connect-a-model",
+            "add-a-specialist",
+            "review-code",
+            "build-a-swarm",
+            "use-a-gpu",
+            "control-data-and-spend",
+        ):
+            self.assertIn(f"(docs/workflows/{name}.md)", self.readme_text)
 
 
 if __name__ == "__main__":

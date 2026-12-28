@@ -13,7 +13,7 @@ REPO_BASE_URL = "https://github.com/seamusclawbot/antigravity-bridge"
 
 # Map episode number -> (playbook_path, topic_playlist_or_None, extra_tags)
 EPISODE_META: dict[str, tuple[str, str | None, str]] = {
-    "00": ("docs/USE_CASE_MATRIX.md", "All Playlists (Series Opener)", "antigravity bridge, google antigravity, near ai, ai coding, llm routing, overview"),
+    "00": ("docs/QUICKSTART.md", "All Playlists (Series Opener)", "antigravity bridge, google antigravity, near ai, ai coding, llm routing, overview"),
     "01": ("docs/use-cases/11-onboarding-and-diagnostics.md", None, "antigravity setup, agy-bridge init, doctor, context budget, python stdlib"),
     "02": ("docs/use-cases/01-nearai-models-and-routing.md", None, "near ai, llm catalog, open weight models, qwen, deepseek, glm, frontier models"),
     "03": ("docs/use-cases/01-nearai-models-and-routing.md", None, "antigravity ide, antigravity cli, desktop app, isolated session, profiles"),
@@ -70,13 +70,13 @@ EPISODE_META: dict[str, tuple[str, str | None, str]] = {
         "colab hosted, kaggle gpu, model graduation, llm evals, opentelemetry, cloud harbor, nvidia nim",
     ),
     "32": (
-        "docs/USE_CASE_MATRIX.md",
-        "Local LLMs, Multi-Model Review & Peer Subscriptions",
+        "CHANGELOG.md",
+        "Release Roundups & Project History",
         "compat snapshot, jules migration, firebase studio, async batch, cloud run gpu, a2a, mcp auth, confidential space, intel trust authority, spendfuse, statusline",
     ),
     "33": (
-        "docs/USE_CASE_MATRIX.md",
-        "Local LLMs, Multi-Model Review & Peer Subscriptions",
+        "docs/QUICKSTART.md",
+        "Release Roundups & Project History",
         "pypi, agy-bridge, supply chain security, slsa, pep 740, oidc trusted publishing, nvidia nim, nemotron 3.5, ttft, sev-snp, github actions",
     ),
 }
@@ -98,7 +98,8 @@ def build_metadata_markdown() -> str:
         "",
         f"- **Episodes:** {len(manifests)} (`00`–`{last_ep}`)",
         f"- **Repository:** {REPO_BASE_URL}",
-        f"- **Living Use-Case Matrix:** {REPO_BASE_URL}/blob/main/docs/USE_CASE_MATRIX.md",
+        f"- **3-Minute Quick Start:** {REPO_BASE_URL}/blob/main/docs/QUICKSTART.md",
+        f"- **Video Guide by Task:** {REPO_BASE_URL}/blob/main/docs/videos/README.md",
         "- **Channel Branding Guide:** [`CHANNEL_BRANDING.md`](CHANNEL_BRANDING.md)",
         "",
         "---",
@@ -145,8 +146,8 @@ def build_metadata_markdown() -> str:
         lines.append(f"- **Tags:** `{tags}`")
         lines.append(f"- **Pinned Comment:** `{pin}`")
         lines.extend(["", "```text", subtitle, "", *links])
-        matrix_label = "Full Use-Case Matrix" if int(ep_num) >= 27 else "Full 14-Use-Case Matrix"
-        lines.append(f"{matrix_label}: {REPO_BASE_URL}/blob/main/docs/USE_CASE_MATRIX.md")
+        lines.append(f"3-Minute Quick Start: {REPO_BASE_URL}/blob/main/docs/QUICKSTART.md")
+        lines.append(f"Workflows & Video Guide: {REPO_BASE_URL}/blob/main/docs/videos/README.md")
         lines.append(f"Repository (MIT): {REPO_BASE_URL}")
         lines.append("")
         lines.append("Chapters:")

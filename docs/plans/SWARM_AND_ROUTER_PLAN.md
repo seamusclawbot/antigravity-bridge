@@ -2,7 +2,7 @@
 
 > **Status:** Peer-Reviewed Implementation Blueprint (Ready for Phase-by-Phase Execution)  
 > **Authors:** Gemini 4 Neon (Architecture & Specification) · Peer-Reviewed by **GPT-6.3 Astra** (`codex exec --sandbox read-only --model gpt-6.3-astra`)  
-> **Target Audience:** Junior / fast execution models running one atomic phase per fresh session via [`ResumeWork.md`](../../ResumeWork.md).  
+> **Target Audience:** Junior / fast execution models running one atomic phase per fresh session via [`ResumeWork.md`](../maintainers/ResumeWork.md).
 > **Baseline:** `v2.1.0` (`178` passing offline tests in `./.venv/bin/pytest -v`; Python 3.10+ stdlib-only core, `dependencies = []`).
 
 ---

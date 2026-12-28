@@ -20,6 +20,8 @@ build/
 config.json
 *.key
 ResumeWork.md
+PhaseBaton.md
+ThingsToDo.md
 bin/nearai-custom
 
 # YouTube video studio build & rendered media artifacts

@@ -2,7 +2,7 @@
 
 > **Status:** Peer-Reviewed & Approved (Ready for Gate-by-Gate Execution)  
 > **Authors:** Gemini 4 Neon (Architecture & Release Planning) · Peer-Reviewed by **GPT-6.3 Astra** (`codex exec --sandbox read-only --model gpt-6.3-astra`)  
-> **Target Audience:** Fast / less-capable execution models running **one atomic gate per fresh chat session** via [`ResumeWork.md`](../../ResumeWork.md).  
+> **Target Audience:** Fast / less-capable execution models running **one atomic gate per fresh chat session** via [`ResumeWork.md`](../maintainers/ResumeWork.md).
 > **Baseline:** `main` at `4c781df` (9 commits ahead of `origin/main` `ccd2188`, `v2.1.0`). All 8 implementation phases (`S1.1`–`S2.4`) of [`SWARM_AND_ROUTER_PLAN.md`](SWARM_AND_ROUTER_PLAN.md) are merged locally (`264 passed, 1 skipped, 1 pre-existing secret-hygiene failure`).
 
 ---
@@ -11,7 +11,7 @@
 
 This living document closes every gap between **feature-complete (`S1.1`–`S2.4`)** and **release-ready (`v2.2.0`)**, incorporating all **18 verified GPT-6.3 Astra peer-review findings** (4 Blocker, 6 High, 7 Medium, 1 Low, plus R1.1 confirmation).
 
-1. **Session-per-Gate Baton Workflow:** Execute **one gate (`R1`–`R5`) per fresh chat session**, using [`ResumeWork.md`](../../ResumeWork.md) as the baton. At the end of each gate: run its verification commands, check off completed boxes here, commit on `main`, and update `ResumeWork.md` Section 6.1 for the next gate.
+1. **Session-per-Gate Baton Workflow:** Execute **one gate (`R1`–`R5`) per fresh chat session**, using [`ResumeWork.md`](../maintainers/ResumeWork.md) as the baton. At the end of each gate: run its verification commands, check off completed boxes here, commit on `main`, and update `ResumeWork.md` Section 6.1 for the next gate.
 2. **User-Perspective, Prompt-First UX:** Every playbook, skill, and YouTube episode must be written **outside-in from the developer's problem**, never as an inside-out tour of flags and internal mode names:
    - Open with a concrete situation and a 1-sentence plain-English prompt (`38–40px` hero card above clearly secondary CLI output).
    - Contrast *"What you prompt"* against *"Everything `agy-bridge` automates behind the scenes."*
@@ -252,7 +252,7 @@ git ls-files bin/ | wc -l   # Expected: 33
   - Create and push annotated tag `v2.2.0` (`git tag -a v2.2.0 -m "v2.2.0: Quotas, SpendFuse, Swarm Integration & Virtual Router"`). *(Done.)*
   - Publish GitHub Release `v2.2.0` (optionally upload refreshed `docs/youtube-series/renders/branding/github-social-preview-1280x640.png`). *(Done: `https://github.com/seamusclawbot/antigravity-bridge/releases/tag/v2.2.0`.)*
   - Now that `/blob/main/docs/use-cases/...` links are live, flip `Ep 23`, `Ep 24`, and `Ep 25` from `Unlisted` → **`Public`** in YouTube Studio. *(Done: `Bqh-hRteHR4`, `wcwPQrf-7P0`, `mKnWTbjLbBc` all `Public`.)*
-  - Update [`ResumeWork.md`](../../ResumeWork.md) with completed `v2.2.0` release evidence. *(Done.)*
+  - Update [`ResumeWork.md`](../maintainers/ResumeWork.md) with completed `v2.2.0` release evidence. *(Done.)*
 
 ---
 

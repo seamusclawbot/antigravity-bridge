@@ -64,3 +64,9 @@ Normal E2E skips when Chromium is missing. Strict E2E fails and is required for 
 Follow the [CI dist-test job](.github/workflows/ci.yml) to install the wheel in a fresh environment outside the checkout. With disposable configuration, check the installed logo and read `ui://agy-bridge/assistant.html` over stdio with UI enabled. Confirm the MIME type and packaged content.
 
 Repeat the [live acceptance checks](docs/plans/LIGHTWEIGHT_GUI_MCP_APP_ACCEPTANCE_TESTS.md) in both Desktop App and IDE. Record versions, plugin lifecycle, pane rendering, stale attachment recovery and manual probe behavior separately from mocked browser results.
+
+## Documentation changes
+
+Run `pytest tests/docs/ -v` before submitting reader-facing changes. The
+[documentation acceptance guide](docs/maintainers/documentation-acceptance.md)
+covers executable examples, clean-room scenarios and optional editorial reviews.
