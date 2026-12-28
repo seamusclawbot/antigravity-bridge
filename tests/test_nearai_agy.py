@@ -2530,6 +2530,148 @@ class TestPhaseAHardeningAndE2EE(unittest.TestCase):
             rec0 = json.loads(lines[0])
             self.assertNotIn("secret_q", rec0.get("path", ""))
 
+    def test_gateway_proxy_shutdown_drains_in_flight_post_response_work(self):
+        import http.client
+        import time
+        import urllib.request
+        from agy_bridge.core import proxy as proxy_mod
+
+        real_append = proxy_mod._append_private_line
+
+        # 1. Delayed post-response debug log write & generator close complete before __exit__ returns
+        closed_flag = {"closed": False}
+
+        class ClosingMockE2EE:
+            def send(self, method, url, headers=None, body=None, timeout=None):
+                def _gen():
+                    try:
+                        yield b'{"choices":[{"message":{"content":"ok"}}]}'
+                    finally:
+                        closed_flag["closed"] = True
+                return 200, "application/json", _gen()
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = Path(tmpdir) / "proxy.jsonl"
+
+            def _slow_append(path, line, *args, **kwargs):
+                if Path(path) == log_path:
+                    time.sleep(0.15)
+                return real_append(path, line, *args, **kwargs)
+
+            with mock.patch.object(proxy_mod, "_append_private_line", side_effect=_slow_append):
+                with n.GatewayProxy(
+                    "https://cloud-api.near.ai/v1",
+                    "sk-test-key",
+                    debug_log_path=log_path,
+                    e2ee=True,
+                    e2ee_transport=ClosingMockE2EE(),
+                ) as proxy:
+                    for _ in range(2):
+                        req = urllib.request.Request(
+                            proxy.gateway_url + "/chat/completions",
+                            data=json.dumps(
+                                {"model": "Qwen/Qwen3.8-27B", "messages": [{"role": "user", "content": "hi"}]}
+                            ).encode("utf-8"),
+                            headers={
+                                "Authorization": "Bearer " + proxy.session_token,
+                                "Content-Type": "application/json",
+                            },
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(req, timeout=5) as resp:
+                            self.assertEqual(resp.status, 200)
+                            resp.read()
+            self.assertTrue(closed_flag["closed"])
+            lines = [ln for ln in log_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertEqual(len(lines), 2)
+
+        # 2. Idle HTTP/1.1 keep-alive connection does not stall shutdown
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = Path(tmpdir) / "keepalive.jsonl"
+            proxy = n.GatewayProxy(
+                "https://cloud-api.near.ai/v1",
+                "sk-test-key",
+                debug_log_path=log_path,
+                e2ee=True,
+                e2ee_transport=ClosingMockE2EE(),
+            ).start()
+            conn = http.client.HTTPConnection("127.0.0.1", proxy.port, timeout=5)
+            try:
+                body = json.dumps(
+                    {"model": "Qwen/Qwen3.8-27B", "messages": [{"role": "user", "content": "hi"}]}
+                ).encode("utf-8")
+                conn.request(
+                    "POST",
+                    "/v1/chat/completions",
+                    body=body,
+                    headers={
+                        "Authorization": "Bearer " + proxy.session_token,
+                        "Content-Type": "application/json",
+                    },
+                )
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                resp.read()
+                t_start = time.monotonic()
+                proxy.shutdown()
+                elapsed = time.monotonic() - t_start
+            finally:
+                conn.close()
+            self.assertLess(elapsed, 1.0)
+            lines = [ln for ln in log_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertEqual(len(lines), 1)
+
+        # 3. drain_timeout bounds shutdown even if a handler is stuck in flight
+        entered = threading.Event()
+        release = threading.Event()
+
+        class BlockingMockE2EE:
+            def send(self, method, url, headers=None, body=None, timeout=None):
+                entered.set()
+                release.wait(timeout=5.0)
+                return 200, "application/json", iter([b'{"choices":[{"message":{"content":"ok"}}]}'])
+
+        proxy = n.GatewayProxy(
+            "https://cloud-api.near.ai/v1",
+            "sk-test-key",
+            e2ee=True,
+            e2ee_transport=BlockingMockE2EE(),
+        ).start()
+        req_done = threading.Event()
+
+        def _send_blocking():
+            try:
+                req = urllib.request.Request(
+                    proxy.gateway_url + "/chat/completions",
+                    data=json.dumps(
+                        {"model": "Qwen/Qwen3.8-27B", "messages": [{"role": "user", "content": "hi"}]}
+                    ).encode("utf-8"),
+                    headers={
+                        "Authorization": "Bearer " + proxy.session_token,
+                        "Content-Type": "application/json",
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    resp.read()
+            except Exception:
+                pass
+            finally:
+                req_done.set()
+
+        t = threading.Thread(target=_send_blocking, daemon=True)
+        t.start()
+        try:
+            self.assertTrue(entered.wait(timeout=3.0))
+            t_start = time.monotonic()
+            proxy.shutdown(drain_timeout=0.15)
+            elapsed = time.monotonic() - t_start
+            self.assertLess(elapsed, 1.5)
+        finally:
+            release.set()
+            req_done.wait(timeout=3.0)
+            t.join(timeout=3.0)
+
 
 class TestPhase13ModeBServingBridge(unittest.TestCase):
     def test_validate_gateway_url_loopback_lan_https_and_ssrf(self):
