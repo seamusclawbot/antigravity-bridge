@@ -6,7 +6,7 @@
 > - Avatar (`800×800`): `docs/youtube-series/renders/branding/channel-avatar-800x800.png`
 > - Banner (`2560×1440`, safe-zone centered): `docs/youtube-series/renders/branding/channel-banner-2560x1440.png`
 > - GitHub Social Preview (`1280×640`): `docs/youtube-series/renders/branding/github-social-preview-1280x640.png`
-> - 33 episode thumbnails (`1280×720`) for Ep 00–32 in `docs/youtube-series/renders/thumbnails/`
+> - 34 episode thumbnails (`1280×720`) for Ep 00–33 in `docs/youtube-series/renders/thumbnails/`
 > - The banner and GitHub social preview read **Developer Walkthrough Series** and omit episode and use-case counts.
 > *(Regenerate anytime via `python3 docs/youtube-series/scripts/generate_branding_assets.py`.)*
 
@@ -26,7 +26,7 @@ Keep your IDE. Choose your intelligence. Control your costs.
 
 Antigravity Bridge (agy-bridge) is an open-source, zero-dependency Python bridge that connects Google Antigravity (CLI, IDE & Desktop App) with NEAR AI Cloud (including TEE-classified, open-weight, abliterated, and frontier models), local/LAN servers (Ollama, MLX, LM Studio, llama-server), Google Colab GPUs & Hugging Face, Codex CLI, Claude Code, Grok (xAI), Two-Layer DLP, and stdio MCP.
 
-Every video in the 33-episode developer series pairs plain-English Antigravity prompts with a permanent GitHub Use-Case Playbook (commands, trust boundaries, and cost accounting).
+Every video in the 34-episode developer series pairs plain-English Antigravity prompts with a permanent GitHub Use-Case Playbook (commands, trust boundaries, and cost accounting).
 
 Start here:
 • GitHub Repository (MIT): https://github.com/seamusclawbot/antigravity-bridge
@@ -62,7 +62,7 @@ Disclaimer: Antigravity Bridge is an independent, unofficial, MIT-licensed commu
    - **Channel trailer for people who haven't subscribed:** `Episode 00 — What Is Antigravity Bridge? — Original Overview`
    - **Featured video for returning subscribers:** `Episode 00` (or `Episode 16 — Browse Hugging Face & Run Any Model on a Colab GPU`)
    - **Featured sections:**
-     1. Single Playlist: `Antigravity Bridge — Complete 33-Episode Guide`
+     1. Single Playlist: `Antigravity Bridge — Complete 34-Episode Guide`
      2. Single Playlist: `Google Colab GPUs & Hugging Face Lab`
      3. Single Playlist: `Private AI, Two-Layer DLP & TEE Attestation`
 
@@ -72,10 +72,10 @@ Disclaimer: Antigravity Bridge is an independent, unofficial, MIT-licensed commu
 
 | Playlist Title | Episodes | Notes |
 | :--- | :--- | :--- |
-| **Antigravity Bridge — Complete 33-Episode Guide** | `00` → `32` (in order) | Enable **"Set as official series for this playlist"** in Playlist Settings |
+| **Antigravity Bridge — Complete 34-Episode Guide** | `00` → `33` (in order) | Enable **"Set as official series for this playlist"** in Playlist Settings |
 | **Google Colab GPUs & Hugging Face Lab** | `00`, `16`, `17`, `18`, `19`, `20`, `31` | Great standalone shareable arc for HF/Colab users |
 | **Private AI, Two-Layer DLP, TEE Attestation & E2EE** | `00`, `11`, `12`, `13`, `14`, `28` | Security & privacy-focused viewers |
-| **Local LLMs, Multi-Model Review & Peer Subscriptions** | `00`, `06`, `07`, `08`, `09`, `10`, `21`, `26`, `27`, `29`, `30`, `32` | Everyday multi-model coding workflows |
+| **Local LLMs, Multi-Model Review & Peer Subscriptions** | `00`, `06`, `07`, `08`, `09`, `10`, `21`, `26`, `27`, `29`, `30`, `32`, `33` | Everyday multi-model coding workflows |
 
 ---
 

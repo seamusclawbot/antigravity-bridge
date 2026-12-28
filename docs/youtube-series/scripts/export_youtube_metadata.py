@@ -74,6 +74,11 @@ EPISODE_META: dict[str, tuple[str, str | None, str]] = {
         "Local LLMs, Multi-Model Review & Peer Subscriptions",
         "compat snapshot, jules migration, firebase studio, async batch, cloud run gpu, a2a, mcp auth, confidential space, intel trust authority, spendfuse, statusline",
     ),
+    "33": (
+        "docs/USE_CASE_MATRIX.md",
+        "Local LLMs, Multi-Model Review & Peer Subscriptions",
+        "pypi, agy-bridge, supply chain security, slsa, pep 740, oidc trusted publishing, nvidia nim, nemotron 3.5, ttft, sev-snp, github actions",
+    ),
 }
 
 
