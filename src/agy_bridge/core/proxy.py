@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import getpass
 import hmac
@@ -244,6 +245,32 @@ class _BoundedThreadingHTTPServer(http.server.ThreadingHTTPServer):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._sem = threading.BoundedSemaphore(self.max_active_requests)
+        self._in_flight_lock = threading.Lock()
+        self._in_flight_cond = threading.Condition(self._in_flight_lock)
+        self._in_flight_requests = 0
+        self._shutting_down = False
+
+    @contextlib.contextmanager
+    def track_in_flight_request(self):
+        with self._in_flight_cond:
+            self._in_flight_requests += 1
+        try:
+            yield
+        finally:
+            with self._in_flight_cond:
+                self._in_flight_requests = max(0, self._in_flight_requests - 1)
+                if self._in_flight_requests == 0:
+                    self._in_flight_cond.notify_all()
+
+    def wait_for_in_flight_requests(self, timeout: float = 5.0) -> bool:
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        with self._in_flight_cond:
+            while self._in_flight_requests > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._in_flight_cond.wait(timeout=remaining)
+            return True
 
     def process_request(self, request, client_address):
         if not self._sem.acquire(blocking=False):
@@ -2107,7 +2134,19 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
             return self._send_upstream_error(last_error_code, last_err_ct, last_err_data)
         return self._reject(last_error_code, last_error_msg)
 
+    def _run_tracked_request(self, fn):
+        tracker = getattr(self.server, "track_in_flight_request", None)
+        with (tracker() if callable(tracker) else contextlib.nullcontext()):
+            try:
+                return fn()
+            finally:
+                if getattr(self.server, "_shutting_down", False):
+                    self.close_connection = True
+
     def do_GET(self):
+        return self._run_tracked_request(self._handle_get)
+
+    def _handle_get(self):
         if not self._authorized():
             return self._reject(403, "Forbidden: invalid loopback session token")
         if self._reject_unexpected_body():
@@ -2120,6 +2159,9 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         self._forward("GET")
 
     def do_HEAD(self):
+        return self._run_tracked_request(self._handle_head)
+
+    def _handle_head(self):
         if not self._authorized():
             return self._reject(403, "Forbidden: invalid loopback session token")
         if self._reject_unexpected_body():
@@ -2132,6 +2174,9 @@ class GatewayProxyHandler(http.server.BaseHTTPRequestHandler):
         self._forward("HEAD")
 
     def do_POST(self):
+        return self._run_tracked_request(self._handle_post)
+
+    def _handle_post(self):
         self._param_retries = set()
         self._last_forward_zero_cost = False
         if not self._authorized():
@@ -2316,14 +2361,18 @@ class GatewayProxy:
         self.thread.start()
         return self
 
-    def shutdown(self):
-        if self.server:
-            self.server.shutdown()
-            self.server.server_close()
-            self.server = None
+    def shutdown(self, drain_timeout: float = 5.0):
+        server = self.server
+        self.server = None
+        if server is not None:
+            server._shutting_down = True
+            server.shutdown()
         if self.thread:
             self.thread.join(timeout=5)
             self.thread = None
+        if server is not None:
+            server.wait_for_in_flight_requests(timeout=drain_timeout)
+            server.server_close()
         if self._owns_e2ee_transport and self._e2ee_transport is not None:
             try:
                 self._e2ee_transport.close()
