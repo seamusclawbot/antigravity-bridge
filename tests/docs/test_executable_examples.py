@@ -24,6 +24,7 @@ def examples():
 
 LOCAL = "connect ollama --model qwen2.5-coder:7b --dry-run --json"
 SAFE = {
+    "suppliers-local-silicon": "local-model silicon --json",
     "readme-local-preview": LOCAL,
     "quickstart-local-preview": LOCAL,
     "workflow-connect-preview": LOCAL,
@@ -57,6 +58,9 @@ def test_example(tmp_path, scenario, argv):
         if argv[1] == "connect":
             assert data["default_model"] == argv[argv.index("--model") + 1]
             assert not data["auth_configured"]
+        elif argv[1] == "local-model":
+            assert data["offline"] is True
+            assert isinstance(data["accelerators"], list)
         elif argv[1] == "privacy":
             assert data["profile_name"] == "frontier"
         else:

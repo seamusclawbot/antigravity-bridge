@@ -2,9 +2,19 @@
 
 Keep your main conversation with Gemini and give a second model one question to investigate. You can compare the answer before letting anyone edit the project.
 
+[Supported Model Suppliers](../guides/model-suppliers.md) — Compare accounts, costs and privacy.
+
 **Before you start** — Have Google Antigravity installed, Python 3.10+ and the [bridge](../QUICKSTART.md). Configure `NEAR_AI_KEY` for NEAR AI specialists. Subscription integrations need their respective authenticated clients or credentials. No local inference server is required.
 
-## Install the specialist plugin
+Just ask Antigravity to check readiness and guide you through sign-in or secure key setup.
+
+> "Set up Codex CLI so that it will work with Antigravity Bridge."
+
+For the example below, ask instead
+
+> "Set up NEAR AI specialists so Gemini can delegate to nearai-deepseek."
+
+## Optional manual NEAR AI plugin setup
 
 Run `agy-bridge pro setup --dry-run` from your usual shell. Inspect the proposed destination and agent definitions. If the editor runs under another account, resolve that difference before installing.
 
@@ -45,7 +55,7 @@ Check the registered name in the output. Start another chat and use that exact n
 
 ## Reuse an existing account
 
-Choose one integration and inspect its setup summary before opening the next conversation.
+Choose Codex CLI, Claude CLI or Grok Build (`grok` CLI) and inspect its setup summary before opening the next conversation.
 
 | Command | Account to check |
 |---|---|

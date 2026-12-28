@@ -48,4 +48,4 @@ Check that each worker has a distinct assignment. For a [staged review](review-c
 
 Run `agy-bridge ledger --by-worktree` to compare recorded activity across worker checkouts. Workers sharing a checkout may appear together. Use session identifiers to investigate unexpected totals.
 
-**Undo / Reset** — Stop workers, release your reservation through `agy-bridge colab lease release`, close the session and uninstall the optional plugin with `agy-bridge pro uninstall` if no longer needed.
+**Undo / Reset** — Stop workers, release your reservation with the full release command above, close the session and uninstall the optional plugin with `agy-bridge pro uninstall` if no longer needed.

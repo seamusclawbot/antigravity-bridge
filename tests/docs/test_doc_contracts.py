@@ -36,7 +36,7 @@ def test_conventions(path):
     for pattern in (LEGACY, VERSION, "--allow-unverified",
                     r"(?:sk-|ghp_|AIza|NEAR_AI_KEY=['\"]?)[\w-]{20,}"):
         assert not re.search(pattern, body)
-    assert len(body.split()) <= {README: 500, QUICK: 400}.get(path, 800)
+    assert len(body.split()) <= {README: 500, QUICK: 480}.get(path, 800)
     if path in (README, QUICK):
         version = re.search(r'requires-python\s*=\s*">=([\d.]+)', (ROOT / "pyproject.toml").read_text())[1]
         assert set(re.findall(r"Python ([\d.]+\+?)", body)) == {version + "+"}

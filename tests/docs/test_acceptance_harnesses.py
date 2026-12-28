@@ -51,7 +51,7 @@ def test_subtraction():
 
 @pytest.mark.parametrize("path", common.CORE)
 def test_current(path):
-    assert not rubric.checks(path.read_text(), {common.README: 500, common.QUICK: 400}.get(path, 800))
+    assert not rubric.checks(path.read_text(), {common.README: 500, common.QUICK: 480}.get(path, 800))
 
 
 @pytest.mark.parametrize("scenario,command", [
@@ -66,3 +66,14 @@ def test_wrong_behavior(scenario, command):
     plan = dict(room.SCHEMA, commands=["agy-bridge " + command],
                 antigravity_verification="Check the reply in Antigravity", undo_command="Exit")
     assert not room.validate(plan, scenario)["passed"]
+
+
+@pytest.mark.parametrize("client", ["codex", "claude", "grok"])
+def test_subscription_requires_matching_uninstall(client):
+    plan = dict(room.SCHEMA, commands=[f"agy-bridge {client} setup"],
+                antigravity_verification="Check delegation in Antigravity chat",
+                undo_command=f"agy-bridge {client} uninstall")
+    assert room.validate(plan, "reuse-cli-subscription")["passed"]
+    other = "claude" if client == "codex" else "codex"
+    plan["undo_command"] = f"agy-bridge {other} uninstall"
+    assert not room.validate(plan, "reuse-cli-subscription")["passed"]

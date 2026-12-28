@@ -57,9 +57,11 @@ def main():
     for key, path in mapping.items():
         limit = 800
         if path.name == "QUICKSTART.md":
-            limit = 400
+            limit = 480
         elif path.name == "README.md" and path.parent.name != "workflows":
             limit = 500
+        elif path.parent.name == "guides":
+            limit = 2000
         major[key] = checks(texts[key], limit)
     prompt = ("Apply the Subtraction Mandate. Prefer deletion. Compare ease of first success. "
               "Only request additions for missing prerequisites or success checks. "

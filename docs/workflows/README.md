@@ -2,6 +2,8 @@
 
 Start with the decision you want to make in your current project. Each path includes a small experiment you can check before changing how you work.
 
+[Supported Model Suppliers](../guides/model-suppliers.md) — Compare accounts, costs and privacy.
+
 **Before you start** — Have Google Antigravity installed, Python 3.10+ and the [bridge CLI](../QUICKSTART.md). The initial checks need no API key or server. Choose a running model server for local inference or credentials for the providers you intend to call.
 
 ## Where are you stuck?

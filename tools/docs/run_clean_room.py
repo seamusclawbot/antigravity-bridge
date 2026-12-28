@@ -13,6 +13,7 @@ else:
     import common as docs
 
 GOALS = {
+    "reuse-cli-subscription": "Keep Gemini in charge and attach an existing Codex CLI, Claude CLI, or Grok Build subscription without creating a metered API key, then remove it.",
     "local-zero-key": "Launch Ollama locally without a cloud key.",
     "keep-gemini-specialist": "Keep Gemini in charge and install a specialist, then remove it.",
     "multi-model-diff-review": "Get multiple model reviews of a staged Git diff.",
@@ -85,6 +86,10 @@ def validate(plan, scenario):
                 matched |= pair == ["connect", "ollama"]
             elif scenario == "keep-gemini-specialist":
                 matched |= pair == ["pro", "setup"] and shlex.split(undo) == ["agy-bridge", "pro", "uninstall"]
+            elif scenario == "reuse-cli-subscription":
+                matched |= (argv[1] in {"codex", "claude", "grok"}
+                            and argv == ["agy-bridge", argv[1], "setup"]
+                            and shlex.split(undo) == ["agy-bridge", argv[1], "uninstall"])
             elif scenario == "multi-model-diff-review":
                 matched |= argv[1] in ("diff-review", "council") and "--staged" in argv
             elif scenario == "private-fail-closed":

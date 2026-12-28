@@ -2,6 +2,8 @@
 
 Keep Gemini in charge in the CLI, IDE, or Desktop App and delegate specific questions to specialist agents. Antigravity Bridge lets you compare multi-provider reviews, assemble native `/swarm` teams, and use local or cloud GPUs with explicit privacy and spend controls.
 
+[Supported Model Suppliers](docs/guides/model-suppliers.md) — Compare accounts, costs and privacy.
+
 **Before you start** — Install Google Antigravity and Python 3.10+. The preview needs no API key or local server.
 
 ## Install & Check
@@ -16,7 +18,7 @@ This installs the bridge in your active Python environment.
 agy-bridge doctor
 ```
 
-Check that the report finds Antigravity. Missing credentials for unused providers can wait.
+Check that the report finds Antigravity. Once installed, ask Antigravity to configure any [supported model supplier](docs/guides/model-suppliers.md) (“Set up Codex CLI so that it works with Antigravity Bridge”) and it will guide you through sign-in or key setup.
 
 Preview a local coding model before downloading weights or changing your setup.
 
