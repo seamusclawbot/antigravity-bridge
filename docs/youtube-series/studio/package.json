@@ -37,7 +37,8 @@
     "render:ep29": "remotion render Episode29 ../renders/ep29-validated-teams-and-automated-watchdogs.mp4 --codec=h264",
     "render:ep30": "remotion render Episode30 ../renders/ep30-offline-gemma4-litert-and-local-search.mp4 --codec=h264",
     "render:ep31": "remotion render Episode31 ../renders/ep31-graduate-colab-models-and-real-evals.mp4 --codec=h264",
-    "render:ep32": "remotion render Episode32 ../renders/ep32-compat-cloudrun-attest-and-v28.mp4 --codec=h264"
+    "render:ep32": "remotion render Episode32 ../renders/ep32-compat-cloudrun-attest-and-v28.mp4 --codec=h264",
+    "render:ep33": "remotion render Episode33 ../renders/ep33-pypi-supply-chain-and-nim-v28.mp4 --codec=h264"
   },
   "dependencies": {
     "react": "^18.3.1",

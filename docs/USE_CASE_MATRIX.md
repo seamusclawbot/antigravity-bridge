@@ -2,7 +2,7 @@
 
 > **Status:** Living Governance Artifact (`v2.7.0` Baseline)<br>
 > **Repository:** `seamusclawbot/antigravity-bridge`  
-> **YouTube Series Playlist:** [Complete 33-Episode Walkthrough](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ)<br>
+> **YouTube Series Playlist:** [Complete 34-Episode Walkthrough](https://www.youtube.com/playlist?list=PLJzVZZT1DsoQ)<br>
 > **Canonical Entry Point:** `agy-bridge` (source-checkout / legacy compatibility shims: `./nearai_agy.py`, `nearai-agy`)  
 > **Governance Rule:** Every new feature, CLI command, profile, peer plugin, skill, or MCP tool added to `antigravity-bridge` must either **add a Use Case**, **expand an existing Use Case / sub-flow**, or **be classified explicitly as Core Setup/Health or Legacy/Compat** here—keeping repository documentation (`docs/use-cases/*.md`) and the YouTube Introduction Series synchronized across releases.
 
@@ -264,9 +264,9 @@ The six families generate `11` agents and `18` default skills plus the opt-in `a
 | `claude` peer vs. `connect anthropic` vs. `anthropic` profile | Local `claude` CLI OAuth vs. direct Anthropic API vs. NEAR AI hosted Claude | **Keep & Highlight** (clarify via 3-route diagram in **UC09**) |
 | `--tee-only` vs. `--private-only`; `probe --tools` vs. `--validate-tools`; `probe --strip-effort` vs. `--what-if`; `--direct` vs. `--no-proxy` | Flag aliases | **Keep as Alias / De-emphasize in Videos** (use canonical `--tee-only`, `--validate-tools`, `--what-if`, `--direct`) |
 
-### C. 33-Episode Series Blueprint (`Ep 00`–`26` Core + `Ep 27`–`32` Follow-Ons)
+### C. 34-Episode Series Blueprint (`Ep 00`–`26` Core + `Ep 27`–`33` Follow-Ons)
 
-**33 total videos** (`00` introduction + `32` instructional episodes covering `v2.1`–`v2.8.1` capabilities).
+**34 total videos** (`00` introduction + `33` instructional episodes covering `v2.1`–`v2.8.5` capabilities).
 
 | Ep | Episode Title | Coverage | Status |
 | :---: | :--- | :--- | :--- |
@@ -303,3 +303,4 @@ The six families generate `11` agents and `18` default skills plus the opt-in `a
 | **30** | Go 100% Offline With Gemma 4, LiteRT-LM & Local Search | `UC06`, `UC08` | [Watch Ep 30](https://youtu.be/l_Ual7H8vNY) |
 | **31** | Graduate Open Models From Hosted Colab to Local & Real Evals | `UC02.8`, `UC06.4`, `UC18` | [Watch Ep 31](https://youtu.be/_LYVEO-14q8) |
 | **32** | Scale, Interoperate & Verify With Antigravity Bridge v2.7–v2.8 | `v2.7.0`–`v2.8.1` (`compat`, `batch`, `cloudrun`, `a2a`/`adapter`/MCP, `attest`, `v2.8` polish) | [Watch Ep 32](https://youtu.be/CbZ4eqbvSSE) |
+| **33** | PyPI, Provenance & Nemotron 3.5 in v2.8.2–v2.8.5 | `v2.8.2`–`v2.8.5` (PyPI `agy-bridge`, OIDC/PEP 740/SLSA, SHA-pinned Actions, Nemotron 3.5 NIM, TTFT, SEV-SNP) | [Watch Ep 33](https://youtu.be/04tkRrOwtg8) |
