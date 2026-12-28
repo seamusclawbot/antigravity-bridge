@@ -4,6 +4,29 @@ All notable changes to `antigravity-bridge` (formerly `nearai-antigravity`) are 
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.6] - 2026-12-28
+
+> *Adds graceful in-flight request draining on `GatewayProxy` shutdown, restructures onboarding around prompt-first Antigravity workflows and subscription CLI model suppliers, adds a 5-layer documentation acceptance suite, and syncs YouTube Ep 33 (`v2.8.2`–`v2.8.5`). `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*
+
+### Fixed & Improved
+
+- **`GatewayProxy` graceful shutdown (`92355c9`, `src/agy_bridge/core/proxy.py`, `tests/test_nearai_agy.py`):**
+  - Drains in-flight request handlers cleanly on `GatewayProxy` shutdown so active requests finish settling before the server closes.
+- **Prompt-first onboarding, Model Suppliers guide & 5-layer doc acceptance suite (`fca357b`, `3f9419c`, `a21246c`, `README.md`, `docs/QUICKSTART.md`, `docs/guides/model-suppliers.md`, `docs/workflows/`, `tests/docs/`, `tools/docs/`):**
+  - Streamlined `README.md`, `docs/QUICKSTART.md`, and `docs/workflows/` around Antigravity-first workflows and clear undo/verification steps.
+  - Added `docs/guides/model-suppliers.md` covering local/LAN servers, existing CLI subscriptions (Codex CLI, Claude CLI, Grok Build), NEAR AI Cloud TEE models, cloud GPUs, and direct APIs.
+  - Added the 5-layer documentation acceptance suite (`tests/docs/`, `tools/docs/run_clean_room.py`, `tools/docs/evaluate_rubric.py`).
+  - Clarified `docs/QUICKSTART.md` prerequisites for NEAR AI Cloud credits and local Ollama availability based on live rubric review.
+- **YouTube series (`3af9c02`, `docs/youtube-series/`):**
+  - Published Ep 33 (`v2.8.2`–`v2.8.5`) assets and synchronized 34-episode links.
+
+### Verification
+
+- Full stdlib-only pytest suite: `.venv/bin/python -m pytest -q` → `628 passed, 8 skipped, 31 subtests passed in 65.92s`.
+- Live Layer 3 clean-room checks (`reuse-cli-subscription` on `Qwen/Qwen3.8-27B`, `local-zero-key` on `deepseek-ai/DeepSeek-V4.1-Flash-1017`): both passed (`slop_score: 1/10`, `stalls: []`).
+- Live Layer 4 prose rubric review (`deepseek-ai/DeepSeek-V4.1-Flash-1017`): `major: []` across all core onboarding pages; both prerequisite clarifications applied to `docs/QUICKSTART.md`.
+- `compat_snapshot.json` SHA-256 verified (`bridge_version: 2.8.6`), `git diff --check` clean, `assistant.html` untouched.
+
 ## [2.8.5] - 2026-12-27
 
 > *This supply-chain hardening release exercises SHA-pinned GitHub Actions, pinned build tools with build isolation disabled, cross-job SHA-256 verification, build provenance attestation for Bridge Council zip assets, and environment-scoped PyPI Trusted Publishing (`environment: pypi`). `pyproject.toml` remains at `dependencies = []` (Python 3.10+ stdlib only).*

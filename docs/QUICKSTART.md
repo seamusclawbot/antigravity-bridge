@@ -2,7 +2,7 @@
 
 Try a specialist or code locally.
 
-**Before you start** — Have Google Antigravity installed and Python 3.10+ on your path.
+**Before you start** — Have Google Antigravity and Python 3.10+ on your path. Option A needs a NEAR AI Cloud API key with credits; Option B needs Ollama installed.
 
 ## 1. Install and verify
 
@@ -73,7 +73,7 @@ Optional preview.
 agy-bridge connect ollama --model qwen2.5-coder:7b --dry-run --json
 ```
 
-Confirm `"default_model": "qwen2.5-coder:7b"` in the JSON output. Start `ollama serve`, then run `ollama pull qwen2.5-coder:7b` in another terminal.
+Confirm `"default_model": "qwen2.5-coder:7b"` in the JSON output. Start `ollama serve` if not already running, then run `ollama pull qwen2.5-coder:7b`.
 
 ```bash
 agy-bridge connect ollama
